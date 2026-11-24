@@ -157,7 +157,7 @@ public class ReporteLiquidacionesExcel extends ReporteXLS {
 		HSSFRow rowHeader = sheet.createRow(index);
 
 		HSSFCell cell0H = rowHeader.createCell(0);
-		cell0H.setCellValue(new HSSFRichTextString("Número"));
+		cell0H.setCellValue(new HSSFRichTextString("Id Liquidación"));
 		cell0H.setCellStyle(styleBold);
 
 		HSSFCell cell1Hp = rowHeader.createCell(1);
@@ -173,7 +173,7 @@ public class ReporteLiquidacionesExcel extends ReporteXLS {
 		cell1H.setCellStyle(styleBold);
 
 		HSSFCell cell2H = rowHeader.createCell(4);
-		cell2H.setCellValue(new HSSFRichTextString("Desc. Prestad."));
+		cell2H.setCellValue(new HSSFRichTextString("Nombre Prestador"));
 		cell2H.setCellStyle(styleBold);
 
 		HSSFCell cell3H = rowHeader.createCell(5);
@@ -181,7 +181,7 @@ public class ReporteLiquidacionesExcel extends ReporteXLS {
 		cell3H.setCellStyle(styleBold);
 
 		HSSFCell cell4H = rowHeader.createCell(6);
-		cell4H.setCellValue(new HSSFRichTextString("Fecha"));
+		cell4H.setCellValue(new HSSFRichTextString("Período"));
 		cell4H.setCellStyle(styleBold);
 
 		HSSFCell cell5H = rowHeader.createCell(7);
@@ -206,7 +206,7 @@ public class ReporteLiquidacionesExcel extends ReporteXLS {
 		
 		
 		HSSFCell cell72H = rowHeader.createCell(12);
-		cell72H.setCellValue(new HSSFRichTextString("Alta Fecha"));
+		cell72H.setCellValue(new HSSFRichTextString("Fecha Liquidación"));
 		cell72H.setCellStyle(styleBold);
 		
 		HSSFCell cell8H = rowHeader.createCell(13);
@@ -306,8 +306,7 @@ public class ReporteLiquidacionesExcel extends ReporteXLS {
 		cell3.setCellStyle(styleMoney);
 
 		HSSFCell cell4 = rowHeader.createCell(6);
-		cell4.setCellValue(new HSSFRichTextString(liquidacion.getFecha()
-				.toString()));
+		cell4.setCellValue(new HSSFRichTextString(liquidacion.getPeriodo() != null ? new SimpleDateFormat("dd/MM/yyyy").format(liquidacion.getPeriodo()) : ""));
 		cell4.setCellStyle(styleDate);
 
 		HSSFCell cell5 = rowHeader.createCell(7);
