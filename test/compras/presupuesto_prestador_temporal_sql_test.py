@@ -1,6 +1,6 @@
 """QA12 only: real seven function bodies against session TEMP relations, always rollback.
 
-Reference: lecturas_vigentes_sql_test.py literal extraction; no SQL rule is rewritten.
+The fixture extracts the document queries from their deployed SQL migration.
 Default is static preparation. A human-reviewed execution flag and source hashes
 are required before opening a connection. No operational migration is executed.
 """
@@ -19,7 +19,7 @@ ACTUAL = EVID / 'normalizacion_descripcion_prestador_20261102/captura_RO_descrip
 CANON_RECEIPT = EVID / 'normalizacion_descripcion_prestador_20261102/canon_views_TEMP_en_devmolineros_20261102.json'
 FORWARD = ROOT / 'docs/sql/compras/20261102_normalizar_descripcion_prestador_presupuesto.sql'
 REVERSE = ROOT / 'docs/sql/compras/20261102_normalizar_descripcion_prestador_presupuesto_reversion.sql'
-JAVA = ROOT / 'ext-impl/src/ar/com/ospim/compras/requerimientos/service/BusquedaRequerimientoCompraServiceImpl.java'
+READERS = ROOT / 'docs/sql/compras/20261120_01_busqueda_funciones.sql'
 KEYS = [('registrar_requerimiento_orden_medica', 11), ('registrar_requerimiento_presupuesto', 11),
         ('registrar_requerimiento_presupuesto', 15), ('get_documento_requerimiento', 3),
         ('listar_documentos_requerimiento', 2), ('listar_ordenes_medicas_requerimiento', 1),
@@ -80,13 +80,14 @@ def adapt(source, functions=True):
     return result
 
 
-def constants():
-    found = {}
-    for name, expression in re.findall(r'private static final String (SQL_\w+)\s*=\s*(.*?);', JAVA.read_text(encoding='latin-1'), re.S):
-        tokens = re.findall(r'"(?:\\.|[^"\\])*"|SQL_\w+', expression)
-        found[name] = ''.join(json.loads(t) if t.startswith('"') else found[t] for t in tokens)
-    check('dos constantes nativas disponibles', all(k in found for k in ['SQL_DOCUMENTO_BASE', 'SQL_BLOQUEAR_DOCUMENTO']))
-    return found
+def document_readers():
+    source = READERS.read_text(encoding='latin-1')
+    queries = {}
+    for name in ['consulta_documentos_resueltos', 'bloquear_documento_consulta']:
+        header = 'CREATE OR REPLACE FUNCTION compras.' + name + '('
+        body = source.split(header, 1)[1].split(' AS $func$', 1)[1].split('$func$;', 1)[0].strip().rstrip(';')
+        queries[name] = re.sub(r'\bp_(id|documento)\b', '?', body)
+    return queries
 
 
 def query(cur, statement, values=()):
@@ -111,7 +112,7 @@ def prepare(args):
     if args.execute_reviewed:
         check('pin forward revisado', bool(args.forward_sha) and sha(fw) == args.forward_sha)
         check('pin reverse revisado', bool(args.reverse_sha) and sha(rv) == args.reverse_sha)
-        check('pin lector nativo revisado', bool(args.native_sha) and sha(JAVA.read_bytes()) == args.native_sha)
+        check('pin funciones de lectura revisadas', bool(args.native_sha) and sha(READERS.read_bytes()) == args.native_sha)
     old = {k: next(f for f in base['functions'] if (f['name'], f['nargs']) == k) for k in KEYS}
     installed = {(f['proname'], f['pronargs']): f['md5_lf'] for f in actual['results']['funciones_actuales_solo_firmas_hashes']}
     check('siete cuerpos baseline siguen instalados en recibo42e7', all(installed[k] == old[k]['md5_lf'] for k in KEYS))
@@ -127,7 +128,7 @@ def prepare(args):
     check('shape baseline22', len(table['columns']) == 22)
     return base, old, new, view_match.group(2).strip(), table, {
         'baseline_sha256': sha(base_raw), 'actual_metadata_sha256': sha(actual_raw),
-        'forward_sha256': sha(fw), 'reverse_sha256': sha(rv), 'native_Java_sha256': sha(JAVA.read_bytes()),
+        'forward_sha256': sha(fw), 'reverse_sha256': sha(rv), 'lecturas_SQL_sha256': sha(READERS.read_bytes()),
         'canonical_metadata_already_executed_by_root': {
             'path': str(CANON_RECEIPT), 'sha256': sha(CANON_RECEIPT.read_bytes()),
             'query22_md5': '099173d3ffea37f61109578b54c06a77', 'OC_md5': '2d4abcf36abcd2f30cc4d5276b352123',
@@ -258,8 +259,8 @@ def exercise(cur, old, new, view, table, sql_native):
     cur.execute('DELETE FROM pg_temp.npp_prestador WHERE id_prestador=501')
     names, rows = call(KEYS[3], [provider, 930001, 1])
     check('legacy missing master igual marcador nativo', rows[0][names.index('descripcion_prestador')] == '[PRESTADOR NO RESUELTO]')
-    normal = native(cur, sql_native['SQL_DOCUMENTO_BASE'] + ' WHERE rp.id_requerimiento_presupuesto=?', [provider])[0]
-    locked = native(cur, sql_native['SQL_BLOQUEAR_DOCUMENTO'], [930001, provider])[0]
+    normal = native(cur, sql_native['consulta_documentos_resueltos'] + ' WHERE rp.id_requerimiento_presupuesto=?', [provider])[0]
+    locked = native(cur, sql_native['bloquear_documento_consulta'], [930001, provider])[0]
     check('native marker y lock real PG', normal['descripcion_prestador'] == locked['descripcion_prestador'] == '[PRESTADOR NO RESUELTO]')
     check('lock22 parse FOR UPDATE OF rp', len(locked) == 22)
     cur.execute("INSERT INTO pg_temp.npp_prestador VALUES(501,'','0',NULL)")
@@ -267,8 +268,8 @@ def exercise(cur, old, new, view, table, sql_native):
     check('descripcion vacia raw', rows[0][names.index('descripcion_prestador')] == '')
     cur.execute("UPDATE pg_temp.npp_presupuesto SET empresa_cuit='20999999991',empresa_sucursal='0001',descripcion_empresa='SNAPSHOT RAW' WHERE id_requerimiento_presupuesto=%s", [company])
     cur.execute("INSERT INTO pg_temp.npp_empresa VALUES('20999999991','0001','MAESTRO DISTINTO')")
-    normal = native(cur, sql_native['SQL_DOCUMENTO_BASE'] + ' WHERE rp.id_requerimiento_presupuesto=?', [company])[0]
-    locked = native(cur, sql_native['SQL_BLOQUEAR_DOCUMENTO'], [930003, company])[0]
+    normal = native(cur, sql_native['consulta_documentos_resueltos'] + ' WHERE rp.id_requerimiento_presupuesto=?', [company])[0]
+    locked = native(cur, sql_native['bloquear_documento_consulta'], [930003, company])[0]
     check('native UI Empresa deriva y lock conserva RAW', normal['descripcion_empresa'] == 'MAESTRO DISTINTO' and locked['descripcion_empresa'] == 'SNAPSHOT RAW')
 
 
@@ -287,8 +288,8 @@ def main():
     for definition in new:
         adapt(definition)
     adapt(view, False)
-    sql_native = constants()
-    for key in ('SQL_DOCUMENTO_BASE', 'SQL_BLOQUEAR_DOCUMENTO'):
+    sql_native = document_readers()
+    for key in ('consulta_documentos_resueltos', 'bloquear_documento_consulta'):
         adapt(sql_native[key], False)
     report = {'utc': datetime.now(timezone.utc).isoformat(), 'status': 'PREPARADO_NO_EJECUTADO', 'sources': sources,
               'permanent_business_writes': False, 'new_database_or_schema': False, 'mode': 'TEMP-functional-only-canon-not-reexecuted',

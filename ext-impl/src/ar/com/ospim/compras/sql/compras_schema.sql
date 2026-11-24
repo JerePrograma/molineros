@@ -1,13 +1,16 @@
 -- =====================================================================
--- MÓDULO: Compras - instalación canónica desde cero
+-- MÓDULO: Compras - base histórica para una instalación desde cero
 -- PostgreSQL 9.6+
 --
--- INSTALACIÓN COMPLETA:
---   Requiere que el esquema compras no exista y lo crea en una transacción.
---   Este es el único archivo SQL requerido para desplegar el módulo.
---   No depende de migraciones, includes ni pasos manuales.
+-- Requiere un esquema compras inexistente. Para actualizar una base instalada,
+-- consultar su catálogo y aplicar los incrementales pendientes de docs/sql/compras.
+-- En una instalación nueva, la OC parte de la cabecera y el detalle definidos aquí.
+-- Sobre los prerrequisitos de cada incremental, aplicar suministro (20261103),
+-- encuesta, fecha de entrega y seguimiento (20261106), y reapertura de RP (20261119).
+-- A continuación, aplicar 20261120_01 a 20261120_05 en orden y, por último,
+-- 20261120_06_orden_compra_entidad.sql, que renombra las tablas de OC.
 --
--- Flujo funcional activo:
+-- Flujo funcional de la base histórica:
 --   1  PENDIENTE
 --   2  A_COTIZAR
 --   3  COTIZADO

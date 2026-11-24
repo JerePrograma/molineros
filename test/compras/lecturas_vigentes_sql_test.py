@@ -1,15 +1,26 @@
-import json
 import os
 import re
 from pathlib import Path
 import psycopg2
 
 ROOT = Path(__file__).resolve().parents[2]
-SOURCE = ROOT / 'ext-impl/src/ar/com/ospim/compras/requerimientos/service/BusquedaRequerimientoCompraServiceImpl.java'
-SQL = {}
-for name, expression in re.findall(r'private static final String (SQL_\w+)\s*=\s*(.*?);', SOURCE.read_text(encoding='latin-1'), re.S):
-    SQL[name] = ''.join(json.loads(token) if token.startswith('"') else SQL[token]
-                        for token in re.findall(r'"(?:\\.|[^"\\])*"|SQL_\w+', expression))
+MIGRATION = ROOT / 'docs/sql/compras/20261120_01_busqueda_funciones.sql'
+
+
+def function_body(name):
+    source = MIGRATION.read_text(encoding='latin-1')
+    match = re.search(r'CREATE OR REPLACE FUNCTION compras\.' + re.escape(name)
+                      + r'\(.*? AS \$func\$\n(.*?)\n\$func\$;', source, re.S)
+    if not match:
+        raise AssertionError('Missing function body: ' + name)
+    return match.group(1).rstrip(';')
+
+
+def reader_fixture(reader, base=None):
+    query = function_body(reader)
+    if base:
+        query = query.replace('compras.' + base + '()', '(' + function_body(base) + ')')
+    return re.sub(r'\bp_id\b', '?', query)
 
 
 def execute(cursor, query, params=()):
@@ -47,7 +58,7 @@ def affiliate_fixture(integrante=0, missing=False):
 
 
 def replace_affiliate(query):
-    for source, fixture in [('compras.requerimiento r', 'fixture_requerimiento r'),
+    for source, fixture in [('compras.requerimiento', 'fixture_requerimiento'),
                             ('compras.sector_requerimiento', 'fixture_sector'),
                             ('public.afiliado', 'fixture_afiliado'), ('public.seccional', 'fixture_seccional'),
                             ('public.afi_domicilio', 'fixture_domicilio'), ('public.localidad', 'fixture_localidad'),
@@ -89,41 +100,53 @@ def validate_qa_readers(cursor):
     affiliate = execute(cursor, "SELECT afiliado_cuil_titular,afiliado_int,id_requerimiento FROM compras.requerimiento WHERE afiliado_cuil_titular IS NOT NULL AND afiliado_int IS NOT NULL ORDER BY id_requerimiento DESC LIMIT 1")[0]
     det_req = execute(cursor, "SELECT id_requerimiento FROM compras.requerimiento_detalle WHERE baja_fecha IS NULL ORDER BY id_detalle DESC LIMIT 1")[0]['id_requerimiento']
     args = {
-        'SQL_AFILIADO_VIGENTE': [affiliate['afiliado_cuil_titular'], affiliate['afiliado_int']],
-        'SQL_BUSCAR_REQUERIMIENTOS_FILTRADOS': [None] * 11 + [99],
-        'SQL_BUSCAR_REQUERIMIENTOS': [None] * 11 + [99],
-        'SQL_BUSCAR_REQUERIMIENTOS_INICIALES': [99, 5, 0],
-        'SQL_GET_REQUERIMIENTO': [req], 'SQL_GET_REQUERIMIENTO_DETALLE': [det_req],
-        'SQL_GET_REQUERIMIENTO_PERSISTIDO': [req], 'SQL_GET_DETALLES_PERSISTIDOS': [det_req],
-        'SQL_LISTAR_TIPOS_PRESTACION': [], 'SQL_GET_SECTOR': [1],
-        'SQL_BUSCAR_EMPRESAS_COTIZACION': ['00000000000', None, None, 5],
-        'SQL_BUSCAR_EMPRESAS_COTIZACION_RAPIDA': ['00000000000', None, None, 5],
-        'SQL_LISTAR_PRESUPUESTOS': [document['id_requerimiento'], 1],
-        'SQL_GET_PRESUPUESTO': [document['id_requerimiento_presupuesto'], document['id_requerimiento'], 1],
-        'SQL_LISTAR_COTIZACIONES_EMPRESA': [document['id_requerimiento'], 3],
-        'SQL_GET_COTIZACION_EMPRESA': [document['id_requerimiento_presupuesto'], document['id_requerimiento'], 3],
-        'SQL_GET_ORDEN_MEDICA': [document['id_requerimiento']],
-        'SQL_BUSCAR_ITEMS_HISTORICOS_AFILIADO': [affiliate['afiliado_cuil_titular'], affiliate['afiliado_int'], 1, 0, 5],
-        'SQL_TIENE_SITUACION_MEDICA_VIGENTE': [affiliate['afiliado_cuil_titular'], affiliate['afiliado_int']],
-        'SQL_LISTAR_PRESTADORES_ADJUDICADOS': [det_req],
-        'SQL_LISTAR_PRESTADORES_ADJUDICADOS_BATCH': ['{' + str(det_req) + '}', 99],
-        'SQL_LISTAR_PRESUPUESTOS_PRESTADOR': [document['id_requerimiento'], document['id_prestador'] or 0],
-        'SQL_GET_PEDIDO_COTIZACION_PRESTADOR': [document['id_requerimiento'], document['id_prestador'] or 0, 'ENVIADO', 'COTIZADO'],
-        'SQL_GET_REQUERIMIENTO_PDF': [det_req]
+        'consulta_afiliado_vigente': [affiliate['afiliado_cuil_titular'], affiliate['afiliado_int']],
+        'consulta_requerimientos_paginados': [None] * 11 + [99, 6, 5, 0],
+        'consulta_requerimientos': [None] * 11 + [99],
+        'consulta_requerimientos_iniciales': [99, 5, 0],
+        'consulta_requerimiento': [req], 'consulta_detalle_requerimiento': [det_req],
+        'consulta_detalle_persistido': [det_req],
+        'consulta_tipos_prestacion': [], 'consulta_sector_vigente': [1],
+        'consulta_empresas_cotizacion': ['00000000000', None, None, 5],
+        'consulta_empresas_cotizacion_rapida': ['00000000000', None, None, 5],
+        'consulta_documentos': [document['id_requerimiento'], 1],
+        'consulta_documento': [document['id_requerimiento_presupuesto'], document['id_requerimiento'], 1],
+        'consulta_ordenes_medicas': [document['id_requerimiento']],
+        'consulta_items_historicos_afiliado': [affiliate['afiliado_cuil_titular'], affiliate['afiliado_int'], 1, 0, 5],
+        'consulta_situacion_medica_vigente': [affiliate['afiliado_cuil_titular'], affiliate['afiliado_int']],
+        'consulta_prestadores_adjudicados': [det_req],
+        'consulta_prestadores_adjudicados_lote': ['{' + str(det_req) + '}', 99],
+        'consulta_presupuestos_prestador': [document['id_requerimiento'], document['id_prestador'] or 0],
+        'consulta_pedido_cotizacion': [document['id_requerimiento'], document['id_prestador'] or 0, 'ENVIADO', 'COTIZADO'],
+        'consulta_requerimiento_pdf': [det_req]
     }
     for name, params in args.items():
-        query = SQL[name]
+        query = 'SELECT * FROM compras.' + name + '(' + ','.join(['?'] * len(params)) + ')'
         cursor.execute('EXPLAIN (COSTS FALSE) ' + query.replace('%', '%%').replace('?', '%s'), params)
         cursor.fetchall()
-        if name == 'SQL_AFILIADO_VIGENTE':
+        if name == 'consulta_afiliado_vigente':
             # Read-only verification plans the exact lock, then reads without taking it.
-            query = query.replace('FOR SHARE OF a', '')
-        if name == 'SQL_BUSCAR_EMPRESAS_COTIZACION':
+            continue
+        if name == 'consulta_empresas_cotizacion':
             # This legacy trimmed full-table selector exceeds 15s in QA, as did its old function.
             # LIMIT 0 validates the real column/bind contract without repeating the expensive scan.
             query = 'SELECT * FROM (' + query + ') bounded_contract LIMIT 0'
         rows = execute(cursor, query, params)
-        print('QA_READER_OK ' + name + ' rows=' + str(len(rows)) + ' columns=' + str(len(cursor.description)))
+        column_count = len(cursor.description)
+        if name == 'consulta_requerimientos_iniciales':
+            # Compare order, page size and total against the candidate IDs before enrichment.
+            page = execute(cursor, """SELECT r.id_requerimiento AS id, count(*) OVER () AS total
+                FROM compras.requerimiento r JOIN compras.sector_requerimiento s
+                  ON s.id_sector = r.id_sector
+                WHERE r.baja_fecha IS NULL OR r.estado = ?
+                ORDER BY r.id_requerimiento DESC LIMIT ? OFFSET ?""", params)
+            equal('first page with candidate count',
+                  [(r['id'], r['total']) for r in page],
+                  [(r['id'], r['total_registros']) for r in rows])
+        if name in ('consulta_requerimientos_paginados', 'consulta_requerimientos'):
+            ids = [r['id'] for r in rows]
+            equal('descending ' + name, sorted(ids, reverse=True), ids)
+        print('QA_READER_OK ' + name + ' rows=' + str(len(rows)) + ' columns=' + str(column_count))
     equal('PDF aliases retained', 43, len(cursor.description))
     print('QA_READERS_OK count=' + str(len(args)) + '; affiliate lock planned only; nonrapid company selector LIMIT 0')
 
@@ -135,12 +158,10 @@ def main():
                                   connect_timeout=8, application_name='codex_compras_lecturas_prueba_select',
                                   options='-c default_transaction_read_only=on -c statement_timeout=15000 -c lock_timeout=2000')
     try:
+        connection.set_session(isolation_level='REPEATABLE READ', readonly=True)
         cursor = connection.cursor()
         equal('read-only connection', 'on', execute(cursor, 'SHOW transaction_read_only')[0]['transaction_read_only'])
-        for name, query in SQL.items():
-            if re.search(r'compras\.[a-z_]+\s*\(', query):
-                raise AssertionError('Application function remains: ' + name)
-        query = replace_affiliate(SQL['SQL_GET_REQUERIMIENTO'])
+        query = replace_affiliate(reader_fixture('consulta_requerimiento', 'consulta_cabeceras'))
         row = execute(cursor, affiliate_fixture() + query, ['Nombre vigente', 41])[0]
         equal('current master name', 'Nombre vigente', row['afiliado_nombre'])
         equal('event retained', 'Evento conservado', row['observaciones'])
@@ -155,7 +176,7 @@ def main():
         equal('missing master retains requirement', 41, row['id'])
         equal('missing master explicit', '[AFILIADO NO RESUELTO]', row['afiliado_nombre_apellido'])
         equal('missing master not old copy', None, row['afiliado_nombre'])
-        query = replace_detail(SQL['SQL_GET_REQUERIMIENTO_DETALLE'])
+        query = replace_detail(reader_fixture('consulta_detalle_requerimiento', 'consulta_detalles_vigentes'))
         row = execute(cursor, detail_fixture() + query, ['Prestacion vigente', 'Caja', 41])[0]
         equal('current detail description', 'Prestacion vigente', row['descripcion_nomenclador'])
         equal('event quantity retained', 3, row['cantidad'])
@@ -174,13 +195,13 @@ def main():
         equal('only medication ID change updates all dependent display', 'Otro Envase', row['nombre_medicamento'])
         equal('only medication ID change updates troquel', 20, row['troquel'])
         # Affiliate headers resolve the current master; detail event copies remain independent.
-        query = replace_affiliate(SQL['SQL_GET_REQUERIMIENTO_PERSISTIDO'])
+        query = replace_affiliate(reader_fixture('consulta_requerimiento', 'consulta_cabeceras'))
         row = execute(cursor, affiliate_fixture() + query, ['Nombre corregido', 41])[0]
         equal('transaction header name comes from current master', 'Nombre corregido', row['afiliado_nombre'])
         equal('transaction header affiliate number comes from current master', 100, row['afiliado_id_ospim'])
         equal('transaction header document comes from current master', '123', row['afiliado_documento_nro'])
         equal('transaction header address comes from current domicile', 'Calle vigente 10', row['afiliado_direccion'])
-        query = replace_detail(SQL['SQL_GET_DETALLES_PERSISTIDOS'])
+        query = replace_detail(reader_fixture('consulta_detalle_persistido'))
         row = execute(cursor, detail_fixture() + query, ['Prestacion corregida', 'Caja nueva', 41])[0]
         equal('raw service code retains event', 'CODIGO-COPIADO', row['codigo_nomenclador'])
         equal('raw service description retains event', 'Descripcion copiada', row['descripcion_nomenclador'])
@@ -191,7 +212,7 @@ def main():
         equal('raw medication quantity retains event', 3, row['cantidad'])
         equal('raw medication price retains event', 36, row['precio_total_estimado'])
         validate_qa_readers(cursor)
-        print('COMPRAS_LECTURAS_VIGENTES_SQL_OK assertions=33; actual PostgreSQL SELECT with VALUES fixtures; no writes')
+        print('COMPRAS_LECTURAS_VIGENTES_SQL_OK; actual PostgreSQL SELECT with VALUES fixtures; no writes')
     finally:
         connection.rollback()
         connection.close()

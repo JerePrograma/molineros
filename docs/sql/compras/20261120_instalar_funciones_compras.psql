@@ -1,0 +1,27 @@
+-- Instalador para SQL Shell (psql), PostgreSQL 9.6.
+-- Requiere el esquema de Compras con 20261119_reapertura_rp.sql y las cuatro tablas de OC.
+-- Cada archivo administra su propia transaccion. Un error detiene el siguiente bloque.
+\set ON_ERROR_STOP on
+\echo Tablas de Orden de Compra
+\ir 20261120_06_orden_compra_entidad.sql
+\echo Busqueda
+\ir 20261120_01_busqueda_funciones.sql
+\echo Edicion
+\ir 20261120_02_edicion_funciones.sql
+\echo Orden de Compra
+\ir 20261120_03_orden_funciones.sql
+\echo Reclamos y notificaciones
+\ir 20261120_04_rp_notificaciones_funciones.sql
+\echo Comparativas
+\ir 20261120_05_comparativa_funciones.sql
+\echo Baja de Orden de Compra
+\ir 20261120_07_baja_orden_compra.sql
+\echo Reapertura por baja de Orden de Compra
+\ir 20261120_08_reapertura_orden_compra.sql
+\echo Envio de la Orden de Compra al proveedor
+\ir 20261120_09_correo_orden_compra.sql
+\echo Correo de Orden de Compra en Prestadores
+\ir 20261120_10_prestador_email_orden_compra.sql
+\echo Descripciones de productos de la Orden de Compra
+\ir 20261120_11_descripciones_productos_orden.sql
+\echo Se completo la instalacion de Compras.

@@ -233,21 +233,11 @@ def java_sql():
     data = JAVA.read_bytes()
     source = data.decode('latin-1')
     section = source[source.index('private int guardarRequerimientoCompra(Connection'):source.index('public int registrarOrdenMedica')]
-    expressions = re.findall(r'stmt=con.prepareStatement\((.*?)\);', section, re.S)
-    equal('actual Java writer statement count', 2, len(expressions))
-    variables = re.search(r'String columnasAfiliado\s*=\s*actualizarAfiliado\s*\?\s*("[^"]*")\s*:\s*("[^"]*")', section, re.S)
-    if not variables:
-        raise AssertionError('actual Java affiliate columns expression not found')
-    reassigned = json.loads(variables.group(1))
-
-    def expression(value, affiliate):
-        tokens = re.findall(r'"(?:\\.|[^"\\])*"|columnasAfiliado', value)
-        rest = re.sub(r'"(?:\\.|[^"\\])*"|columnasAfiliado|[+\s]', '', value)
-        equal('actual Java expression contains only literals and selected variable', '', rest)
-        return ''.join(affiliate if t == 'columnasAfiliado' else json.loads(t) for t in tokens)
-    insert = expression(expressions[0], '')
-    update = expression(expressions[1], '')
-    reassign = expression(expressions[1], reassigned)
+    def llamada(nombre):
+        return re.search(r'"(SELECT \* FROM compras\.' + nombre + r'\([^"]*\))"', section).group(1)
+    insert = llamada('insertar_cabecera_requerimiento')
+    update = llamada('actualizar_cabecera_requerimiento')
+    reassign = llamada('reasignar_cabecera_requerimiento')
     for label, query, count in [('insert', insert, 13), ('update', update, 10), ('reassignment', reassign, 12)]:
         equal('actual Java ' + label + ' bindings', count, query.count('?'))
     return insert.replace('?', '%s'), update.replace('?', '%s'), reassign.replace('?', '%s'), sha(data)
@@ -299,6 +289,12 @@ def run_tests(con, forward, reverse, metadata):
         # Repeating must not recompile functions or rewrite requirement rows.
         cur.execute(forward)
     equal('forward physical idempotence', after, snapshot(con))
+    # El fixture reducido solo instala las tres funciones que utilizan estas tablas.
+    sql = (ROOT / 'docs/sql/compras/20261120_02_edicion_funciones.sql').read_text('latin-1')
+    with con.cursor() as cur:
+        for nombre in ('insertar_cabecera_requerimiento', 'actualizar_cabecera_requerimiento', 'reasignar_cabecera_requerimiento'):
+            definicion = re.search(r'CREATE OR REPLACE FUNCTION compras\.' + nombre + r'\(.*?\$func\$;', sql, re.S)
+            cur.execute(definicion.group(0))
     insert, update, reassign, java_sha = java_sql()
     params = [1, 1, '20000000001', 0, 100, 0, None, False, False, False, 'Java insert', 'fixture', 'Java internal']
     with con.cursor() as cur:
