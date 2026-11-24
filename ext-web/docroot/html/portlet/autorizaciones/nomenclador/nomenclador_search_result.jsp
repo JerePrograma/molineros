@@ -19,6 +19,7 @@ String from=renderRequest.getParameter("from");
 String marcaReinLiq=renderRequest.getParameter("marcareinliq");
 String soloActivos=renderRequest.getParameter("soloActivos");
 String esPrestMed=renderRequest.getParameter("esPrestMed");
+boolean seleccionEdicionCompras = ParamUtil.getBoolean(renderRequest, "seleccionEdicionCompras");
 %>
 
 <%
@@ -134,7 +135,7 @@ if (archivos != null && !archivos.isEmpty()){
 		if(nom.getBaja_fecha()==null || (nom.getBaja_fecha()!=null && viewBaja)){
 		%>
 			<script type="text/javascript">
-				pasarParametrosAParentNm("<%=nom.getId_tipo_nomenclador_string() %>", "<%=nom.getCodigo().trim() %>", "<%=nom.getDescripcion().trim() %>", "", "", "<%=nom.getDescripcionTipoNomenclador().trim()%>");
+				pasarParametrosAParentNm("<%=nom.getId_tipo_nomenclador_string() %>", "<%=nom.getCodigo().trim() %>", "<%=nom.getDescripcion().trim() %>", "", "", "<%=nom.getDescripcionTipoNomenclador().trim()%>"<%=seleccionEdicionCompras ? ", " + nom.getId_prestacion() : ""%>);
 			</script>
 		<%
 		}
@@ -151,6 +152,7 @@ if (archivos != null && !archivos.isEmpty()){
 		    PortletURL rowURL = renderResponse.createRenderURL();
 		    rowURL.setWindowState(WindowState.MAXIMIZED);	
         
+		    String finSeleccion = seleccionEdicionCompras ? "\",\"\",\"\",\"\"," + liq.getId_prestacion() + ")'>" : "\")'>";
 		    StringBuilder s = new StringBuilder();
 		    s.append("<a href='javascript:pasarParametrosAParentNm(\"");
 		    s.append(liq.getId_tipo_nomenclador_string());
@@ -158,7 +160,7 @@ if (archivos != null && !archivos.isEmpty()){
 		    s.append(liq.getCodigo().trim());
 		    s.append("\",\"");
 		    s.append(liq.getDescripcion().trim());
-		    s.append("\")'>");		
+		    s.append(finSeleccion);
 		    s.append(liq.getDescripcionTipoNomenclador().trim());
 		    s.append("</a>");
 		    row.addText(s.toString());
@@ -170,7 +172,7 @@ if (archivos != null && !archivos.isEmpty()){
 		    s1.append(liq.getCodigo().trim());
 		    s1.append("\",\"");
 		    s1.append(liq.getDescripcion().trim());
-		    s1.append("\")'>");		
+		    s1.append(finSeleccion);
 		    s1.append(liq.getCodigo().trim());
 		    s1.append("</a>");
 		    row.addText(s1.toString());
@@ -182,7 +184,7 @@ if (archivos != null && !archivos.isEmpty()){
 		    s2.append(liq.getCodigo().trim());
 		    s2.append("\",\"");
 		    s2.append(liq.getDescripcion().trim());
-		    s2.append("\")'>");		
+		    s2.append(finSeleccion);
 		    s2.append(liq.getDescripcion().trim());
 		    s2.append("</a>");
 		    row.addText(s2.toString());
@@ -194,7 +196,7 @@ if (archivos != null && !archivos.isEmpty()){
 		    s3.append(liq.getCodigo().trim());
 		    s3.append("\",\"");
 		    s3.append(liq.getDescripcion().trim());
-		    s3.append("\")'>");		
+		    s3.append(finSeleccion);
 		    s3.append(liq.getEspecialidadDescripcion().trim());
 		    s3.append("</a>");
 		    row.addText(s3.toString());
@@ -206,7 +208,7 @@ if (archivos != null && !archivos.isEmpty()){
 		    s4.append(liq.getCodigo().trim());
 		    s4.append("\",\"");
 		    s4.append(liq.getDescripcion().trim());
-		    s4.append("\")'>");		
+		    s4.append(finSeleccion);
 		    s4.append(liq.getRecuperaSUR()?"Si":"No");
 		    s4.append("</a>");
 		    row.addText(s4.toString());
@@ -218,7 +220,7 @@ if (archivos != null && !archivos.isEmpty()){
 		    s5.append(liq.getCodigo().trim());
 		    s5.append("\",\"");
 		    s5.append(liq.getDescripcion().trim());
-		    s5.append("\")'>");		
+		    s5.append(finSeleccion);
 		    s5.append(liq.getBaja_fecha()!=null?liq.getBaja_Fecha_string():"");
 		    s5.append("</a>");
 		    row.addText(s5.toString());

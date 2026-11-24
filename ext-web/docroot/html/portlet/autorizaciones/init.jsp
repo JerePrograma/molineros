@@ -80,6 +80,7 @@
 <%@ page import="java.text.SimpleDateFormat" %>
 
 <%@ page import="ar.com.ospim.autorizaciones.beans.AutorizacionPrestacional" %>
+<%@ page import="ar.com.ospim.autorizaciones.beans.AutorizacionPrestacionalPrestacion" %>
 <%@ page import="ar.com.ospim.autorizaciones.beans.ReclamoPrestacional" %>
 <%@ page import="ar.com.ospim.autorizaciones.beans.ItemReclamoPrestacionalesTotal" %>
 

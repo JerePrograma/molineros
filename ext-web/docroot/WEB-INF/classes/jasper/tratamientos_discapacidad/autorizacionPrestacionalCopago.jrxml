@@ -2,7 +2,7 @@
 <jasperReport xmlns="http://jasperreports.sourceforge.net/jasperreports" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://jasperreports.sourceforge.net/jasperreports http://jasperreports.sourceforge.net/xsd/jasperreport.xsd" name="report name" pageWidth="595" pageHeight="842" columnWidth="595" leftMargin="0" rightMargin="0" topMargin="0" bottomMargin="0">
 	<property name="ireport.zoom" value="1.5"/>
 	<property name="ireport.x" value="0"/>
-	<property name="ireport.y" value="304"/>
+	<property name="ireport.y" value="192"/>
 	<parameter name="id_ini" class="java.lang.String"/>
 	<parameter name="SUBREPORT_DIR" class="java.lang.String">
 		<defaultValueExpression><![CDATA[""]]></defaultValueExpression>
@@ -20,6 +20,8 @@ left join afi_plan afp on afp.cuil_titular = ap.a_cuil_titular and 0=afp.inte an
           afp.id in(select max(id) from afi_plan afp1 where afp.cuil_titular=afp1.cuil_titular and 0=afp1.inte)
 left join plan p on afp.id_plan=p.id_plan
 left join plan_omint po on afp.id_plan=po.id_plan
+inner join autorizaciones.autorizaciones_prestacionales_prestaciones pp on pp.autorizacion_id=ap.td_id
+inner join autorizaciones.nomenclador n on pp.id_prestacion= n.id_prestacion
 where td_estado not in(6)]]>
 	</queryString>
 	<field name="td_id_tratamiento" class="java.lang.Integer"/>
@@ -45,11 +47,11 @@ where td_estado not in(6)]]>
 	<field name="td_nro_autorizacion" class="java.lang.Integer"/>
 	<field name="td_dependencia" class="java.lang.Boolean"/>
 	<field name="td_discapacitado" class="java.lang.Boolean"/>
-	<field name="td_copago" class="java.lang.Integer"/>
-    <field name="td_cantidad_kilometros_mes" class="java.math.BigDecimal"/>
+	<field name="td_cantidad_kilometros_mes" class="java.math.BigDecimal"/>
 	<field name="td_importe_kilometro_unit" class="java.math.BigDecimal"/>
 	<field name="td_hs_espera_mes" class="java.math.BigDecimal"/>
 	<field name="td_importe_hs_espera_unit" class="java.math.BigDecimal"/>
+	<field name="td_copago" class="java.lang.Integer"/>
 	<variable name="vEmail" class="java.lang.String">
 		<variableExpression><![CDATA[$F{td_discapacitado}? "autorizaciones@ospim.org.ar":
  !$F{td_discapacitado}  && !"MONOTRIBUTO".equals($F{plan_molineros})?

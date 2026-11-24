@@ -206,7 +206,15 @@ public class ClienteAppMobileServiceUtil {
         }
         
         c.setPreAutorizacion(p);
-        c.setIdPreautorizacion(p.getId());
+        
+        Integer idPre = p.getId();
+
+        if (idPre != null) {
+            c.setIdPreautorizacion(idPre);
+        } else {
+            _log.warn("Preautorización sin ID. Pedido APP: " + p.getIdPedidoApp() + " - Estado: " + estado);
+        }
+        
         c.setAlta_fecha(p.getAlta_fecha());
 
         Afiliado a = p.getAfiliado();

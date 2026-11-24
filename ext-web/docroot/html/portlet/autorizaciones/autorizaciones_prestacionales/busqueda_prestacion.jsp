@@ -123,7 +123,7 @@ function <portlet:namespace />buscarPrestacionOnDiv(e){
 		jQuery("#<portlet:namespace />pres_seleccionada<%=suf%>").val("");
 		jQuery("#<portlet:namespace />pres_transporte<%=suf%>").val("");
 		jQuery("#<portlet:namespace />btnBuscarPrestacion<%=suf%>").show();
-		
+		<portlet:namespace />ocultarDivTransporte();
 		if (document.getElementById("<portlet:namespace />cantidad") != null){
 			document.getElementById("<portlet:namespace />cantidad").value = "";
 		}

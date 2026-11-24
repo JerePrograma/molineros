@@ -4,8 +4,11 @@ import java.io.Serializable;
 import java.math.BigDecimal;
 import java.sql.ResultSet;
 import java.sql.SQLException;
+import java.util.ArrayList;
 import java.util.Date;
 import java.util.List;
+
+import com.liferay.portal.model.User;
 
 import ar.com.ospim.afiliados.beans.Afiliado;
 import ar.com.ospim.afiliados.beans.Documento;
@@ -65,8 +68,10 @@ public class AutorizacionPrestacional implements Serializable {
     private Integer totalRegistros;
     private String observacionesInternas;
     private Integer copago;
+    private List<AutorizacionPrestacionalPrestacion>prestaciones;
     
 	public AutorizacionPrestacional() {
+		prestaciones=new ArrayList<AutorizacionPrestacionalPrestacion>();
 	}
 
 	public AutorizacionPrestacional(String cuil_titular, int inte,
@@ -588,6 +593,13 @@ public class AutorizacionPrestacional implements Serializable {
 	public void setCopago(Integer copago) {
 		this.copago = copago;
 	}
-	
+
+	public List<AutorizacionPrestacionalPrestacion> getPrestaciones() {
+		return prestaciones;
+	}
+
+	public void setPrestaciones(List<AutorizacionPrestacionalPrestacion> prestaciones) {
+		this.prestaciones = prestaciones;
+	}
 	
 }

@@ -2291,4 +2291,76 @@ public class PreAutorizacionServiceImpl implements Serializable {
             ConnectionHelper.cerrar(stmt, con);
         }
     }
+	
+	public boolean esMedicamentoDiabetes(Integer idMedicamento)
+	        throws SystemException {
+
+	    Connection con = null;
+	    CallableStatement stmt = null;
+	    ResultSet rs = null;
+
+	    try {
+
+	        con = ConnectionHelper.getConnection();
+
+	        stmt = con.prepareCall(
+	            "{call autorizaciones.es_medicamento_diabetes(?)}"
+	        );
+
+	        stmt.setInt(1, idMedicamento);
+
+	        rs = stmt.executeQuery();
+
+	        if (rs.next()) {
+	            return rs.getBoolean(1);
+	        }
+
+	    } catch (Exception e) {
+
+	        _log.error("Error verificando medicamento diabetes", e);
+	        throw new SystemException(e);
+
+	    } finally {
+	        ConnectionHelper.cerrar(stmt);
+	        ConnectionHelper.cerrar(con);
+	    }
+
+	    return false;
+	}
+	
+	public boolean esNomencladorDiabetes(Integer idPrestacion)
+	        throws SystemException {
+
+	    Connection con = null;
+	    CallableStatement stmt = null;
+	    ResultSet rs = null;
+
+	    try {
+
+	        con = ConnectionHelper.getConnection();
+
+	        stmt = con.prepareCall(
+	            "{call autorizaciones.es_nomenclador_diabetes(?)}"
+	        );
+
+	        stmt.setInt(1, idPrestacion);
+
+	        rs = stmt.executeQuery();
+
+	        if (rs.next()) {
+	            return rs.getBoolean(1);
+	        }
+
+	    } catch (Exception e) {
+
+	        _log.error("Error verificando nomenclador diabetes", e);
+	        throw new SystemException(e);
+
+	    } finally {
+	        ConnectionHelper.cerrar(stmt);
+	        ConnectionHelper.cerrar(con);
+	    }
+
+	    return false;
+	}
 }

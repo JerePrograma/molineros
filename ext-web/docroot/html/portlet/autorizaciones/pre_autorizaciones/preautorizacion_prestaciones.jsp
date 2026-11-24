@@ -22,7 +22,7 @@ List<TipoNomenclador> tiposNomencladorAux=TraeListasServiceUtil.getTiposNomencla
 List<TipoNomenclador> tiposNomenclador=new  ArrayList<TipoNomenclador>();
 for(TipoNomenclador t:tiposNomencladorAux){
 	if(t.getId_tipo_nomenclador()==2 || t.getId_tipo_nomenclador()==4 || t.getId_tipo_nomenclador()==6 || t.getId_tipo_nomenclador()==8
-			|| t.getId_tipo_nomenclador()==3 || t.getId_tipo_nomenclador()==1){
+			|| t.getId_tipo_nomenclador()==3 || t.getId_tipo_nomenclador()==1  || t.getId_tipo_nomenclador()==15){
 		tiposNomenclador.add(t);
 	}
 }

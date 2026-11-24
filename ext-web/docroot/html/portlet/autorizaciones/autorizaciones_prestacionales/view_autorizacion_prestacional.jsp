@@ -1,4 +1,5 @@
 <%@ include file="/html/portlet/autorizaciones/init.jsp"%>
+<%@ taglib uri="http://java.sun.com/portlet_2_0" prefix="portlet"%>
 
 
 <%
@@ -84,9 +85,11 @@
 	 String esDiscapacitadoP = (String)session.getAttribute("esDiscapacitado"); 
 
 
-	 String codLeche = TraeListasServiceUtil.getSystemConfig("CODIGO_LECHE_MATERNIZADA"); 
+	 String codLeche = TraeListasServiceUtil.getSystemConfig("CODIGO_LECHE_MATERNIZADA");
 	 
-	 
+	 if(tratamiento!=null){
+		 session.setAttribute(WebKeysAutorizaciones.AUTORIZACION_PRESTACIONAL_EN_EDICION, tratamiento);
+	 }
 	 
 	 List<String> errores = (List<String>)request.getAttribute("errores");
 	 if (errores != null && !errores.isEmpty()){
@@ -321,108 +324,9 @@
 			name="<portlet:namespace/>recupera_ape" value="true"  <%=tratamiento != null && tratamiento.isRecupera_ape() ? "checked='checked'"
 							: ""%>></input>
 			<span style="font-size: 13pt; color:red; "><label ><%=tratamiento != null && tratamiento.getExcepcionContratoPrestador()!=null && tratamiento.getExcepcionContratoPrestador() ?"Excepción Convenio":""%></label></span>			
-	    </td>						
-	</tr>
-	<tr>
-		<td colspan="8">&nbsp;</td>
-	</tr>
-    
-    
-    
- 
-    
-		<td colspan="8">&nbsp;</td>
-	</tr>
-
-
-<td><label>Prestador:</label></td>
-	<tr>
-	    <td colspan="5">
-	     <div id="<portlet:namespace />div_prestador">
-		   <liferay-util:include   
-			page="/html/portlet/utils/prestadores/busqueda_prestador.jsp">
-			<liferay-util:param name="search_url" value="/autorizaciones/buscar_prestador" />
-			<liferay-util:param name="cuit_prestador"
-			value='<%= Validator.isNotNull(prestador) ? prestador.getCuit() : "" %>' />
-			<liferay-util:param name="nombre_prestador"
-				value='<%=Validator.isNotNull(prestador) ? prestador.getDescripcion() : "" %>' />
-			<liferay-util:param name="id_prestador"
-				value='<%=Validator.isNotNull(prestador) && prestador.getId_prestador() != 0 ? String.valueOf(prestador.getId_prestador()) : "" %>' />
-			<liferay-util:param name="solo_vigentes"
-				value='true' />	
-			<liferay-util:param name="esEditable"
-				value='<%=String.valueOf( !esView )%>' />
-			<liferay-util:param name="ext"
-				value='_trat' />	
-		   </liferay-util:include>
-		   </div>
-		</td>
-	</tr>
-	
-	<tr>
-		<td colspan="8">&nbsp;</td>
-	</tr>
-	<tr>
-		<td><label><liferay-ui:message key="prestacion" />:</label></td>
-		<td colspan="3">
-		<div id="<portlet:namespace />div_prestacion">
-		<fieldset class="block-labels"><liferay-util:include
-			page="/html/portlet/autorizaciones/autorizaciones_prestacionales/busqueda_prestacion.jsp">
-			<liferay-util:param name="search_url"
-				value="/autorizaciones/buscar_prestacion" />
-			<liferay-util:param name="id_prestacion"
-				value='<%=tratamiento != null ? String.valueOf(tratamiento.getPrestacion().getId_prestacion()) : "" %>' />
-			<liferay-util:param name="codigo"
-				value='<%=tratamiento != null ? tratamiento.getPrestacion().getCodigo() : "" %>' />
-			<liferay-util:param name="prestacion"
-				value='<%=tratamiento != null ? tratamiento.getPrestacion().getDescripcion() : "" %>' />
-			<liferay-util:param name="discapacidad"
-				value='<%=String.valueOf( true )%>' />
-			<liferay-util:param name="esEditable"
-				value='<%=String.valueOf( !esView )%>' />
-			<liferay-util:param name="suf" value='_trat'/>
-		</liferay-util:include></fieldset>
-		</div>
-		</td>
-		
-		<%-- 29/06/26 se quita validación para mostrar siempre Cantidad Tickets Copago --%>
-		<%-- <c:if test="<%=Validator.isNotNull(tratamiento)%>">--%> 
-		<td>
-		  <label >Cantidad Tickets Copago: </label>
-		  <select name="<portlet:namespace/>copago" id="<portlet:namespace/>copago">
-		    <%for(int xi=0;xi<=20;xi++){ %>
-		     <option value="<%=xi %>"
-				<%=Validator.isNotNull(tratamiento)
-					&& Validator.isNotNull(tratamiento.getCopago())
-					&& tratamiento.getCopago()==xi ? "selected" : ""%>><%=xi%></option>
-		   
-		    <%} %>
-		  </select>	
-		</td>
-		
-		<%--</c:if>--%>
-		
-		
-	</tr>
-		
-	<tr>
-	  <td colspan="8">&nbsp;</td>
-	</tr>	
-	
-	<table class="lfr-table">
-		
-	<tr>
-	  <td colspan="2">
-		  <span id="<portlet:namespace />mensajeContrato" style="color: red;display:none;" >No existe convenio para esta Prestación del Prestador Solicitado </span>
-	  </td>
-	</tr>
-	
-	<tr>
-	  <td colspan="8">&nbsp;</td>
-	</tr>
-	
-	<tr>  
-	  <td>
+	    </td>	
+	    
+	    <td>
 	     <div id='<portlet:namespace />divMotivoExcepcion'
 	      <%=tratamiento != null && tratamiento.getExcepcionContratoPrestador()!=null && !tratamiento.getExcepcionContratoPrestador() ? "hidden='hidden'":""%>
 	     > 
@@ -446,8 +350,114 @@
 		    </tr>            
 		   </table>              
 		  </div>              
+	   </td>
+	    
+	    					
+	</tr>
+	<tr>
+		<td colspan="8">&nbsp;</td>
+	</tr>
+    </table>
+    <table>
+    <tr>
+	   <td colspan="8">
+	     <table><tr>
+	    <td><label>Prestador:</label></td>
+	    <td colspan="5">
+	     <div id="<portlet:namespace />div_prestador">
+		   <liferay-util:include   
+			page="/html/portlet/utils/prestadores/busqueda_prestador.jsp">
+			<liferay-util:param name="search_url" value="/autorizaciones/buscar_prestador" />
+			<liferay-util:param name="cuit_prestador"
+			value='<%= Validator.isNotNull(prestador) ? prestador.getCuit() : "" %>' />
+			<liferay-util:param name="nombre_prestador"
+				value='<%=Validator.isNotNull(prestador) ? prestador.getDescripcion() : "" %>' />
+			<liferay-util:param name="id_prestador"
+				value='<%=Validator.isNotNull(prestador) && prestador.getId_prestador() != 0 ? String.valueOf(prestador.getId_prestador()) : "" %>' />
+			<liferay-util:param name="solo_vigentes"
+				value='true' />	
+			<liferay-util:param name="esEditable"
+				value='<%=String.valueOf( !esView )%>' />
+			<liferay-util:param name="ext"
+				value='_trat' />	
+		   </liferay-util:include>
+		   </div>
+		</td>
+		<td colspan="8">&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;</td>
+		
+	    <td>
+		     <label >Cantidad Tickets Copago: </label>
+		</td>
+		<td>     
+		     <select name="<portlet:namespace/>copago" id="<portlet:namespace/>copago">
+		      <%for(int xi=0;xi<=20;xi++){ %>
+		         <option value="<%=xi %>"
+				<%=Validator.isNotNull(tratamiento)
+					&& Validator.isNotNull(tratamiento.getCopago())
+					&& tratamiento.getCopago()==xi ? "selected" : ""%>><%=xi%></option>
+		   
+		        <%} %>
+		     </select>	
+	    </td>
+	    </tr>
+		</table>
+		</td>
+	</tr>
+	
+	<tr>
+		<td colspan="8">&nbsp;</td>
+	</tr>
+	
+	</table>
+	
+ <!-- Prestacion -->
+	<table class="lfr-table">
+	<tr><td>
+	 <fieldset class="block-labels">
+	 <legend>Prestaciones</legend>
+	 <table class="lfr-table">
+	 <tr>
+	
+		<td><label><liferay-ui:message key="prestacion" />:</label></td>
+		<td colspan="3">
+		<div id="<portlet:namespace />div_prestacion">
+		<fieldset class="block-labels"><liferay-util:include
+			page="/html/portlet/autorizaciones/autorizaciones_prestacionales/busqueda_prestacion.jsp">
+			<liferay-util:param name="search_url"
+				value="/autorizaciones/buscar_prestacion" />
+			<liferay-util:param name="id_prestacion"
+				value='' />
+			<liferay-util:param name="codigo"
+				value='' />
+			<liferay-util:param name="prestacion"
+				value='' />
+			<liferay-util:param name="discapacidad"
+				value='<%=String.valueOf( true )%>' />
+			<liferay-util:param name="esEditable"
+				value='<%=String.valueOf( !esView )%>' />
+			<liferay-util:param name="suf" value='_trat'/>
+		</liferay-util:include></fieldset>
+		</div>
+		</td>
+		
+		
+		
+		
+	</tr>
+		
+	<tr>
+	  <td colspan="8">&nbsp;</td>
+	</tr>	
+	</table>
+	<table class="lfr-table">
+		
+	<tr>
+	  <td colspan="2">
+		  <span id="<portlet:namespace />mensajeContrato" style="color: red;display:none;" >No existe convenio para esta Prestación del Prestador Solicitado </span>
 	  </td>
 	</tr>
+	
+	
 	</table>
 	
 	<table class="lfr-table">	
@@ -455,9 +465,69 @@
 		<td colspan="8">&nbsp;</td>
 	</tr>
 		
+	<tr>	    						
+		<td colspan="1"><label><liferay-ui:message key="cant" />:</label></td>			
+		<td colspan="7">
 		
+		<input id="<portlet:namespace />cantidad"
+			name="<portlet:namespace />cantidad" size="5" maxlength="10"
+			type="text"
+			value="1"
+			onchange="sumarTodo();" <%if (esView) {%>
+			<%="readonly='readonly'"%> <%} else {%>
+			onkeydown="allowOnlyDigitsAndDecimals(event); limitDecimals(2,document.getElementById('<portlet:namespace />cantidad'),event);"
+			<%}%> /> &nbsp; &nbsp; &nbsp; &nbsp; &nbsp; &nbsp; &nbsp;<label><liferay-ui:message
+			key="imp" />:</label> &nbsp;
+		<input id="<portlet:namespace />importe"
+			name="<portlet:namespace />importe" size="12" maxlength="12"
+			type="text"
+			value="0"
+			onchange="sumarTodo();" <%if (esView) {%>
+			<%="readonly='readonly'"%> <%} else {%>
+			onkeydown="allowOnlyDigitsAndDecimals(event); limitDecimals(2,document.getElementById('<portlet:namespace />importe'),event);"
+			<%}%> /> &nbsp; &nbsp; &nbsp; &nbsp; &nbsp; &nbsp; &nbsp;<label><liferay-ui:message
+			key="total" />:</label> &nbsp;<input id="<portlet:namespace />total"
+			name="<portlet:namespace />total" size="12" maxlength="20"
+			type="text"
+			value="<%=Validator.isNotNull(tratamiento) ? Validator
+					.isNotNull(tratamiento.getImporte_total()) ? tratamiento
+					.getImporte_total().multiply(tratamiento.getCantidad())
+					: "" : ""%>"
+			readonly="readonly" />&nbsp; &nbsp; &nbsp; &nbsp; &nbsp; &nbsp; &nbsp;
+			<label id="<portlet:namespace />cntTercLb">Cantidad Tercerizada:</label> &nbsp;
+			<input id="<portlet:namespace />importe_tercerizado"
+			name="<portlet:namespace />importe_tercerizado" size="12" maxlength="12"
+			type="text"
+			value="<%=Validator.isNotNull(tratamiento) ? Validator
+							.isNotNull(tratamiento.getImporte_tercerizado()) ? tratamiento
+							.getImporte_tercerizado()
+							: "0"
+							: "0"%>"
+			<%if (esView) {%>
+			<%="readonly='readonly'"%> <%} else {%>
+			onkeydown="allowOnlyDigitsAndDecimals(event); limitDecimals(2,document.getElementById('<portlet:namespace />importe_tercerizado'),event);"
+			<%}%> />&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;		
+			</td>
+			
+		
+		
+		 <td>
+		   <c:if test="<%=!esView%>">
+		     <input type="button"
+			  value="Agregar Prestación" id="agregarPrest"
+			  onClick="<portlet:namespace />agregarPrestacion(); return false;" />
+			</c:if>
+		</td>	
+		
+	</tr>
+	
 	<tr>
-	<td colspan="8">
+		<td colspan="8">&nbsp;</td>
+	</tr>
+	
+	<tr>
+<!-- Transporte -->
+	<td colspan="18">
 
 	<div align="left" id="<portlet:namespace />divTransporte">
 	<table>				
@@ -508,7 +578,7 @@
 			onkeydown="allowOnlyDigitsAndDecimals(event); limitDecimals(2,document.getElementById('<portlet:namespace />importe_kilometro_unit'),event);"
 			<%}%> /> 
 		
-			&nbsp; &nbsp; &nbsp; &nbsp; &nbsp; <label>Imp. Total Km.:</label> &nbsp;<input id="<portlet:namespace />importe_total_km"
+			&nbsp;<label>Imp. Total Km.:</label> &nbsp;<input id="<portlet:namespace />importe_total_km"
 			name="<portlet:namespace />importe_total_km" size="12" maxlength="20"
 			type="text"
 			value="<%=Validator.isNotNull(tratamiento) ? Validator
@@ -572,54 +642,45 @@
 	</div>
 
 	</td>
+<!-- Fin Transporte -->
+	
 	</tr>
 	
-	<tr>	    						
-		<td colspan="1"><label><liferay-ui:message key="cant" />:</label></td>			
-		<td colspan="7">
-		
-		<input id="<portlet:namespace />cantidad"
-			name="<portlet:namespace />cantidad" size="5" maxlength="10"
-			type="text"
-			value="<%=Validator.isNotNull(tratamiento) ? tratamiento
-					.getCantidad() : 1%>"
-			onchange="sumarTodo();" <%if (esView) {%>
-			<%="readonly='readonly'"%> <%} else {%>
-			onkeydown="allowOnlyDigitsAndDecimals(event); limitDecimals(2,document.getElementById('<portlet:namespace />cantidad'),event);"
-			<%}%> /> &nbsp; &nbsp; &nbsp; &nbsp; &nbsp; &nbsp; &nbsp;<label><liferay-ui:message
-			key="imp" />:</label> &nbsp;
-		<input id="<portlet:namespace />importe"
-			name="<portlet:namespace />importe" size="12" maxlength="12"
-			type="text"
-			value="<%=Validator.isNotNull(tratamiento) ? Validator
-					.isNotNull(tratamiento.getImporte_total()) ? tratamiento
-					.getImporte_total() : "0" : "0"%>"
-			onchange="sumarTodo();" <%if (esView) {%>
-			<%="readonly='readonly'"%> <%} else {%>
-			onkeydown="allowOnlyDigitsAndDecimals(event); limitDecimals(2,document.getElementById('<portlet:namespace />importe'),event);"
-			<%}%> /> &nbsp; &nbsp; &nbsp; &nbsp; &nbsp; &nbsp; &nbsp;<label><liferay-ui:message
-			key="total" />:</label> &nbsp;<input id="<portlet:namespace />total"
-			name="<portlet:namespace />total" size="12" maxlength="20"
-			type="text"
-			value="<%=Validator.isNotNull(tratamiento) ? Validator
-					.isNotNull(tratamiento.getImporte_total()) ? tratamiento
-					.getImporte_total().multiply(tratamiento.getCantidad())
-					: "" : ""%>"
-			readonly="readonly" />&nbsp; &nbsp; &nbsp; &nbsp; &nbsp; &nbsp; &nbsp;<label id="<portlet:namespace />cntTercLb">Cantidad Tercerizada:</label> &nbsp;
-			<input id="<portlet:namespace />importe_tercerizado"
-			name="<portlet:namespace />importe_tercerizado" size="12" maxlength="12"
-			type="text"
-			value="<%=Validator.isNotNull(tratamiento) ? Validator
-							.isNotNull(tratamiento.getImporte_tercerizado()) ? tratamiento
-							.getImporte_tercerizado()
-							: "0"
-							: "0"%>"
-			<%if (esView) {%>
-			<%="readonly='readonly'"%> <%} else {%>
-			onkeydown="allowOnlyDigitsAndDecimals(event); limitDecimals(2,document.getElementById('<portlet:namespace />importe_tercerizado'),event);"
-			<%}%> />&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;		
-			</td>
+	</table>
+	</fieldset>
+	</td>
+	
 	</tr>
+	</table>
+	<table>
+	 <tr>
+		<td colspan="8">&nbsp;</td>
+	 </tr>
+	 <tr><td>
+	   <div id="<portlet:namespace />prestacionesDiv"
+			 style="
+				width: 100%;
+				max-height: 400px;
+				overflow-x: auto;
+				overflow-y: auto;
+				border: 1px solid #ccc;
+				border-radius: 6px;
+				background: #fff;">
+			
+			<liferay-util:include
+			   page="/html/portlet/autorizaciones/autorizaciones_prestacionales/autorizacion_prestacional_prestaciones_result.jsp">
+			   <liferay-util:param name="esEdicion"
+				value='<%=String.valueOf( !esView )%>' />
+			</liferay-util:include>
+			
+			
+	   </div>
+	  </td></tr>
+	 </table> 
+	
+<!-- Fin Prestacion -->	
+	
+	<table class="lfr-table">
 	<tr>
 		<td colspan="8">&nbsp;</td>
 	</tr>
@@ -981,7 +1042,7 @@
 
 		var id_tercerizadora = '';
 		var importe_tercerizado = document.getElementById("<portlet:namespace />importe_tercerizado").value;
-
+/*
 		var cantidad_viajes_mensuales = 0;
 		var cantidad_kilometros_dia = 0;
 		var cantidad_kilometros_mes = 0;
@@ -1015,7 +1076,7 @@
 		if (document.getElementById("<portlet:namespace />importe_hs_espera_unit")!=null && trim(document.getElementById("<portlet:namespace />importe_hs_espera_unit").value) != ""){
 			importe_hs_espera_unit = document.getElementById("<portlet:namespace />importe_hs_espera_unit").value;
 		}	
-		
+*/		
 		var esExcepcion = document.getElementById("<portlet:namespace />es_excepcion_tratamiento").value;
 		
 		esDiscapacitado = jQuery('#esDiscapacitado').val(); 
@@ -1026,7 +1087,7 @@
 		
 		var esLeche =jQuery('#<portlet:namespace />es_leche').attr('checked');
 		var esDependencia =jQuery('#<portlet:namespace />es_dependencia').attr('checked');
-		if (<portlet:namespace />validarCamposTD()) {
+//		if (<portlet:namespace />validarCamposTD()) {
 			jQuery('#<portlet:namespace />estado').removeAttr('disabled');
 			var estado = jQuery("#<portlet:namespace />estado_").val();		
 			var estado_anterior  = jQuery("#<portlet:namespace />estado_").val();
@@ -1044,9 +1105,11 @@
 			'&accionOriginal='+accionOriginal+'&periodicidad='+periodicidad+'&observaciones='+encodeURI(observaciones)+'&recupera_ape='+recupera_ape+
 			'&estado='+estado+'&documentacion='+ encodeURI(documentacion)+
 			'&cuit_entidad='+cuit_entidad+'&sucursal_entidad='+sucursal_entidad+'&id_seccional='+id_seccional+
+/*			
 			'&cantidad_viajes_mes='+cantidad_viajes_mensuales+'&cantidad_kilometros_dia='+cantidad_kilometros_dia+
 			'&cantidad_kilometros_mes='+cantidad_kilometros_mes+'&importe_kilometro_unit='+importe_kilometro_unit+
 			'&hs_espera_dia='+hs_espera_dia+'&hs_espera_mes='+hs_espera_mes+'&importe_hs_espera_unit='+importe_hs_espera_unit+
+*/			
 			'&id_tercerizadora='+id_tercerizadora+'&importe_tercerizado='+importe_tercerizado+'&id_prestador='+id_prestador+
 			'&es_excepcion='+esExcepcion+
 			'&es_discapacitado='+esDiscapacitado+
@@ -1054,7 +1117,7 @@
 			'&motivo_excepcion='+motivoExcepcion+'&estado_anterior='+estado_anterior+'&es_dependencia='+esDependencia+'&observaciones_int='+encodeURI(observaciones_int);
 			submitForm(document.<portlet:namespace />fmSSS, url);
 	
-		}
+//		}
 	}
 	
 	function <portlet:namespace />validarCamposTD() {
@@ -1118,7 +1181,7 @@
 			jQuery('#<portlet:namespace />cantidad').focus();
 			return false;
 		}
-		if (importe.length == 0 || importe == '0.0' || importe == '0') {
+		if (importe.length == 0 || importe == '0.0' || importe == '0' || parseFloat(importe) == 0) {
 			alert("<liferay-ui:message key='importe-obligatorio' />");
 			<portlet:namespace />setearControlesLecheMaternizada();
 			jQuery('#<portlet:namespace />importe').focus();
@@ -1217,6 +1280,15 @@
 	}
 
 	function <portlet:namespace />ocultarDivTransporte(){
+		jQuery("#<portlet:namespace />cantidad_viajes_mensuales").val('');
+	    jQuery("#<portlet:namespace />cantidad_kilometros_dia").val('');
+	    jQuery("#<portlet:namespace />cantidad_kilometros_mes").val('');
+	    jQuery("#<portlet:namespace />importe_kilometro_unit").val('');
+	    jQuery("#<portlet:namespace />importe_total_km").val('');
+	    jQuery("#<portlet:namespace />hs_espera_dia").val('');
+	    jQuery("#<portlet:namespace />importe_hs_espera_unit").val('');
+	    jQuery("#<portlet:namespace />hs_espera_mes").val('');
+	    jQuery("#<portlet:namespace />importe_total_hs").val('');
 		jQuery('#<portlet:namespace />divTransporte').hide();
 	}
 
@@ -1528,7 +1600,7 @@ function <portlet:namespace />duplicarTratamientoDiscapacidad() {
 		
 		var esLeche =jQuery('#<portlet:namespace />es_leche').attr('checked');
 		var esDependencia =jQuery('#<portlet:namespace />es_dependencia').attr('checked');
-		if (<portlet:namespace />validarCamposTD()) {
+//		if (<portlet:namespace />validarCamposTD()) {
 			jQuery('#<portlet:namespace />estado').removeAttr('disabled');
 			var estado = jQuery("#<portlet:namespace />estado_").val();		
 			var estado_anterior  = jQuery("#<portlet:namespace />estado_").val();
@@ -1555,7 +1627,7 @@ function <portlet:namespace />duplicarTratamientoDiscapacidad() {
 			'&motivo_excepcion='+motivoExcepcion+'&estado_anterior='+estado_anterior+'&es_dependencia='+esDependencia+'&observaciones_int='+encodeURI(observaciones_int);
 			submitForm(document.<portlet:namespace />fmSSS, url);
 	
-		}
+//		}
 	}
 
 function <portlet:namespace />imprimirAT_PDF(){
@@ -1563,6 +1635,66 @@ function <portlet:namespace />imprimirAT_PDF(){
     var tipoPdf = parseInt(copago, 10) >= 1 ? "CON_COPAGO" : "SIN_COPAGO";
 
     window.location.href = '/pdfservlet/?accion=<%="autorizacionTratamiento"%>&id_tratamiento=<%=tratamiento != null ? tratamiento.getId_String() : "0"%>&tipoPdf=' + tipoPdf;
+}
+
+
+function <portlet:namespace />agregarPrestacion() {
+	var id_tratamiento =   document.getElementById("tratamiento_id").value;		
+	var id_prestacion = jQuery("#<portlet:namespace />id_prestacion_trat").val();
+	var cod_prestacion = jQuery("#<portlet:namespace />codigo_trat").val();
+	var des_prestacion = jQuery("#<portlet:namespace />prestacion_trat").val();
+    var cantidad=jQuery('#<portlet:namespace />cantidad').val();
+	var importe = jQuery("#<portlet:namespace />importe").val();
+	//var copago = jQuery("#<portlet:namespace/>copago").val();
+	
+	var qviajes=jQuery("#<portlet:namespace />cantidad_viajes_mensuales").val();
+    var kmdia=jQuery("#<portlet:namespace />cantidad_kilometros_dia").val();
+    var kmmes=jQuery("#<portlet:namespace />cantidad_kilometros_mes").val();
+    var importekm=jQuery("#<portlet:namespace />importe_kilometro_unit").val();
+    var hsdia=jQuery("#<portlet:namespace />hs_espera_dia").val();
+    var ihsespera=jQuery("#<portlet:namespace />importe_hs_espera_unit").val();
+    var hsmes=jQuery("#<portlet:namespace />hs_espera_mes").val();
+    
+	if (<portlet:namespace />validarCamposTD()) {
+	   var url = '<portlet:actionURL windowState="<%=LiferayWindowState.EXCLUSIVE.toString()%>"><portlet:param name="struts_action" value="/autorizaciones/editar_autorizacionprestacional_entry"  /></portlet:actionURL>';
+	    url = url +  '&id_tratamiento='+id_tratamiento+
+		'&id_prestacion='+id_prestacion+'&cantidad='+cantidad+'&importe='+importe+'&codigo='+cod_prestacion+'&descripcion='+encodeURI(des_prestacion)+
+		'&cantidad_viajes='+qviajes+'&kmdia='+kmdia+'&kmmes='+kmmes+'&importekm='+importekm+'&hsdia='+hsdia+'&hsmes='+hsmes+'&ihsespera='+ihsespera+
+		'&accionOriginal=addPrestacion&esEdicion=<%=!esView%>';
+	    var busquedaNom = {};
+	    jQuery('#<portlet:namespace />prestacionesDiv').load(url, busquedaNom, function(){
+	    	jQuery("#<portlet:namespace />id_prestacion_trat").val("");
+	    	jQuery("#<portlet:namespace />codigo_trat").val("");
+	    	jQuery("#<portlet:namespace />prestacion_trat").val("");
+	        jQuery('#<portlet:namespace />cantidad').val("1");
+	    	jQuery("#<portlet:namespace />importe").val("0");
+//	    	jQuery("#<portlet:namespace/>copago").val(-1);
+	    	jQuery("#<portlet:namespace/>total").val("0");
+	    	jQuery("#<portlet:namespace />prest_seleccionada_trat").val("");
+	    	jQuery("#<portlet:namespace/>btnBuscarPrestacion_trat").show();
+	    	
+	    	jQuery("#<portlet:namespace />cantidad_viajes_mensuales").val('');
+		    jQuery("#<portlet:namespace />cantidad_kilometros_dia").val('');
+		    jQuery("#<portlet:namespace />cantidad_kilometros_mes").val('');
+		    jQuery("#<portlet:namespace />importe_kilometro_unit").val('');
+		    jQuery("#<portlet:namespace />importe_total_km").val('');
+		    jQuery("#<portlet:namespace />hs_espera_dia").val('');
+		    jQuery("#<portlet:namespace />importe_hs_espera_unit").val('');
+		    jQuery("#<portlet:namespace />hs_espera_mes").val('');
+		    jQuery("#<portlet:namespace />importe_total_hs").val('');
+		    <portlet:namespace />ocultarDivTransporte();
+		});
+	    
+	}    
+}
+
+function borrarPrestacion(idMov) {
+	var url = '<portlet:actionURL windowState="<%=LiferayWindowState.EXCLUSIVE.toString()%>"><portlet:param name="struts_action" value="/autorizaciones/editar_autorizacionprestacional_entry"  /></portlet:actionURL>';
+	    url = url +'&id_prestacion='+idMov+
+		'&accionOriginal=deletePrestacion&esEdicion=<%=!esView%>';
+	    var busquedaNom = {};
+	    jQuery('#<portlet:namespace />prestacionesDiv').load(url, busquedaNom, function(){
+		});
 }
 
 </script>

@@ -24,6 +24,7 @@ import ar.com.ospim.liquidaciones.ImposibleBorrarTratamientoDiscapacidadExceptio
 import ar.com.ospim.liquidaciones.beans.Prestador;
 import ar.com.ospim.liquidaciones.services.PrestadorServiceUtil;
 import ar.com.ospim.autorizaciones.beans.AutorizacionPrestacional;
+import ar.com.ospim.autorizaciones.beans.AutorizacionPrestacionalPrestacion;
 import ar.com.ospim.autorizaciones.beans.AutoPrestacional;
 import ar.com.ospim.util.ConnectionHelper;
 
@@ -147,7 +148,11 @@ public class AutorizacionPrestacionalServiceImpl {
 				AutorizacionPrestacional tratamiento = AutorizacionPrestacional
 						.getMapping(rs, "td_");
 				tratamiento.setTotalRegistros(rs.getInt("total_registros"));
-				tratamiento.setPrestacion(Prestacion.getMapping(rs, "n_"));				
+				Prestacion p = new Prestacion();
+				p.setCodigo("");
+				p.setDescripcion(rs.getString("td_prestaciones"));
+				tratamiento.setPrestacion(p);	
+				//tratamiento.setPrestacion(Prestacion.getMapping(rs, "n_"));				
 				tratamiento.getPrestacion().setId_prestacion(rs.getInt("td_" + "id_prestacion"));
 				tratamiento.setAfiliado(Afiliado.getMapping(rs, "a_"));
 				listaLiquidaciones.add(tratamiento);
@@ -163,7 +168,7 @@ public class AutorizacionPrestacionalServiceImpl {
 	
 	public AutorizacionPrestacional getAutorizacionPrestacional(int id) {
 		Connection con = null;
-		CallableStatement stmt = null;
+		CallableStatement stmt = null,stmt1=null;
 		AutorizacionPrestacional td = null;
 		try {
 			String sql = "{call autorizaciones.buscar_autorizacion_prestacional_by_id(?)}";
@@ -173,8 +178,8 @@ public class AutorizacionPrestacionalServiceImpl {
 			ResultSet rs = stmt.executeQuery();
 			while (rs.next()) {
 				td = AutorizacionPrestacional.getMapping(rs, "td_");
-				td.setPrestacion(Prestacion.getMapping(rs, "n_"));
-				td.getPrestacion().setId_prestacion(rs.getInt("td_" + "id_prestacion"));
+				//td.setPrestacion(Prestacion.getMapping(rs, "n_"));
+				//td.getPrestacion().setId_prestacion(rs.getInt("td_" + "id_prestacion"));
 				td.setAfiliado(Afiliado.getMapping(rs, "a_"));
 				
 				Prestador prestador = new Prestador();
@@ -188,9 +193,22 @@ public class AutorizacionPrestacionalServiceImpl {
 				td.setPrestador(prestador);
 				
 			}
+			
+			String sql1 = "{call autorizaciones.buscar_autorizacion_prestacional_prestaciones_by_id(?)}";
+			stmt1 = con.prepareCall(sql1.toString());
+			stmt1.setInt(1, id);
+			ResultSet rs1 = stmt1.executeQuery();
+			while (rs1.next()) {
+			   AutorizacionPrestacionalPrestacion p = new AutorizacionPrestacionalPrestacion();
+	           p=AutorizacionPrestacionalPrestacion.getMapping(rs1, "td_");		 
+			   td.getPrestaciones().add(p);
+			}
+			
 		} catch (Exception e) {
 			_log.error("Error al buscar autorizacion  prestacional", e);
 		} finally {
+			
+			ConnectionHelper.cerrar(stmt1);		
 			ConnectionHelper.cerrar(stmt, con);
 		}
 		return td;
@@ -230,12 +248,14 @@ public class AutorizacionPrestacionalServiceImpl {
 	public int save(AutoPrestacional autoPrestacionales, int idPreautorizacion) throws SystemException,
 			DuplicateTratamientoDiscapacidadIdException {
 		Connection con = null;
-		CallableStatement stmt = null;
+		CallableStatement stmt = null,stmt1 = null;
+		Integer idTratamiento=0;
 		try {
 			
 			String sql = "{call autorizaciones.inserta_autorizacion_prestacional (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,"
 					+ "?,?,?,?,?,?,?,?,?,?,?)}";
 			con = ConnectionHelper.getConnection();
+			con.setAutoCommit(false);
 			stmt = con.prepareCall(sql.toString());
 			stmt.setInt(1, autoPrestacionales.getIdPrestacion());
 			stmt.setString(2, autoPrestacionales.getCuil());
@@ -277,9 +297,32 @@ public class AutorizacionPrestacionalServiceImpl {
 			
 			ResultSet rs = stmt.executeQuery();
 			while (rs.next()) {
-				return rs.getInt(1);
+				idTratamiento=rs.getInt(1);
+				//return rs.getInt(1);
 			}
+			
+			String sql1= "{call autorizaciones.inserta_autorizacion_prestacional_prestacion (?,?,?,?,?,?,?,?,?,?,?,?)}";
+			stmt1 = con.prepareCall(sql1.toString());
+			for(AutorizacionPrestacionalPrestacion p:autoPrestacionales.getPrestaciones()) {
+			  stmt1.setInt(1, idTratamiento);
+			  stmt1.setInt(2, p.getPrestacion().getId_prestacion());
+			  stmt1.setBigDecimal(3, p.getCantidad());
+			  stmt1.setBigDecimal(4, p.getImporte());
+			  
+			  stmt1.setBigDecimal(5,  new BigDecimal( p.getViajesAlMes() ));
+			  stmt1.setBigDecimal(6, new BigDecimal( p.getKmAlDia()));
+			  stmt1.setBigDecimal(7, new BigDecimal( p.getKmAlMes()));
+			  stmt1.setBigDecimal(8, new BigDecimal(p.getKmImporte()));
+			  stmt1.setBigDecimal(9, new BigDecimal(p.getHsEsperaDia()));
+			  stmt1.setBigDecimal(10, new BigDecimal(p.getHsEsperaMes()));
+			  stmt1.setBigDecimal(11, new BigDecimal(p.getHsImporte()));
+			  stmt1.setString(12, autoPrestacionales.getUser().getScreenName());
+			
+			  ResultSet rs1 = stmt1.executeQuery();
+			}
+			con.commit();
 		} catch (SQLException e) {
+			ConnectionHelper.rollback(con);
 			_log.error("Error al insertar autorizacion prestacional", e);
 			if (e.getSQLState().equalsIgnoreCase(
 					WebKeysGlobal.SQL_STATE_DUPLICATE_KEY)) {
@@ -288,22 +331,25 @@ public class AutorizacionPrestacionalServiceImpl {
 				throw new SystemException(e);
 			}
 		} catch (Exception e) {
+			ConnectionHelper.rollback(con);
 			_log.error("Error al insertar autorizacion prestacional", e);
 			throw new SystemException(e);
 		} finally {
+			ConnectionHelper.cerrar(stmt1);
 			ConnectionHelper.cerrar(stmt, con);
 		}
-		return 0;
+		return idTratamiento;
 	}
 
 	public void update(AutoPrestacional autoPrestacionales,  int idPreautorizacion) throws SystemException {
 		Connection con = null;
-		CallableStatement stmt = null;
+		CallableStatement stmt = null,stmt1=null,stmt2=null;
 		try {
 			String sql = "{call autorizaciones.actualiza_autorizacion_prestacional (?,?,?,?,?,?,?,?,?,?,"
 					+ "?,?,?,?,?,?,?,?,?,?,"
 					+ "?,?,?,?,?,?,?,?,?,?,?,?,?)}";
 			con = ConnectionHelper.getConnection();
+			con.setAutoCommit(false);
 			stmt = con.prepareCall(sql.toString());
 
 			stmt.setInt(1, autoPrestacionales.getIdPrestacion());
@@ -352,10 +398,40 @@ public class AutorizacionPrestacionalServiceImpl {
 			}
 			stmt.setInt(33, autoPrestacionales.getCopago());
 			stmt.executeUpdate();
+			
+			String sqlDelete = "{call autorizaciones.delete_autorizacion_prestacional_prestaciones (?)}";
+			stmt1 = con.prepareCall(sqlDelete.toString());
+			stmt1.setInt(1, autoPrestacionales.getIdTratamiento());
+			stmt1.executeUpdate();
+			
+			
+			String sql1= "{call autorizaciones.inserta_autorizacion_prestacional_prestacion (?,?,?,?,?,?,?,?,?,?,?,?)}";
+			stmt2 = con.prepareCall(sql1.toString());
+			for(AutorizacionPrestacionalPrestacion p:autoPrestacionales.getPrestaciones()) {
+			  stmt2.setInt(1, autoPrestacionales.getIdTratamiento());
+			  stmt2.setInt(2, p.getPrestacion().getId_prestacion());
+			  stmt2.setBigDecimal(3, p.getCantidad());
+			  stmt2.setBigDecimal(4, p.getImporte());
+			  
+			  stmt2.setBigDecimal(5,  new BigDecimal( p.getViajesAlMes() ));
+			  stmt2.setBigDecimal(6, new BigDecimal( p.getKmAlDia()));
+			  stmt2.setBigDecimal(7, new BigDecimal( p.getKmAlMes()));
+			  stmt2.setBigDecimal(8, new BigDecimal(p.getKmImporte()));
+			  stmt2.setBigDecimal(9, new BigDecimal(p.getHsEsperaDia()));
+			  stmt2.setBigDecimal(10, new BigDecimal(p.getHsEsperaMes()));
+			  stmt2.setBigDecimal(11, new BigDecimal(p.getHsImporte()));
+			  stmt2.setString(12, autoPrestacionales.getUser().getScreenName());
+			
+			  ResultSet rs1 = stmt2.executeQuery();
+			}
+			con.commit();
 		} catch (Exception e) {
+			ConnectionHelper.rollback(con);
 			_log.error("Error al actualizar autorizacion prestacional", e);
 			throw new SystemException(e);
 		} finally {
+			ConnectionHelper.cerrar(stmt2);
+			ConnectionHelper.cerrar(stmt1);
 			ConnectionHelper.cerrar(stmt, con);
 		}
 	}

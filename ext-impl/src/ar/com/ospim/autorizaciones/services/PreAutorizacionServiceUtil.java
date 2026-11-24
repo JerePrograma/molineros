@@ -714,5 +714,17 @@ public class PreAutorizacionServiceUtil implements Serializable {
     public static Integer obtenerIdPreautorizacionAPP(int idPedidoApp) throws SystemException {
         return getInstance().obtenerIdPreautorizacionAPP(idPedidoApp);
     }
+    
+    public static boolean esMedicamentoDiabetes(Integer idMedicamento)
+            throws SystemException {
+
+        return getInstance().esMedicamentoDiabetes(idMedicamento);
+    }
+    
+    public static boolean esNomencladorDiabetes(Integer idPrestacion)
+            throws SystemException {
+
+        return getInstance().esNomencladorDiabetes(idPrestacion);
+    }
 }
 

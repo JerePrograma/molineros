@@ -125,10 +125,10 @@ public class PdfServlet extends HttpServlet {
 	private static final String DOCUMENTACION_FALTANTE = "jasper/tratamientos_discapacidad/documentosFaltantes.jasper";
 	private static final String DOCUMENTACION_FALTANTE_PDF_FILENAME = "DocumentacionFaltante.pdf";
 	
-	public static final String AUTORIZACION_TRATAMIENTO_JASPER = "jasper/tratamientos_discapacidad/autorizacionPrestacional.jasper";
+	public static final String AUTORIZACION_TRATAMIENTO_JASPER = "jasper/tratamientos_discapacidad/autorizacionPrestacional_V01.jasper";
 	public static final String AUTORIZACION_TRATAMIENTO_ODT_FILENAME = "autorizacionTratamiento.pdf";
 	
-	public static final String AUTORIZACION_TRATAMIENTO_COPAGO_JASPER = "jasper/tratamientos_discapacidad/autorizacionPrestacionalCopago.jasper";
+	public static final String AUTORIZACION_TRATAMIENTO_COPAGO_JASPER = "jasper/tratamientos_discapacidad/autorizacionPrestacionalCopago_V01.jasper";
 	
 	private static final String AUTORIZACION_RECETAS_PMI_JASPER = "jasper/autorizaciones/recetasPmi.jasper";
 	private static final String AUTORIZACION_RECETAS_PMI_PDF_FILENAME = "RecetasPmi.pdf";
@@ -1189,13 +1189,12 @@ public class PdfServlet extends HttpServlet {
     private void generaOrdenCompra(HttpServletRequest req,
             HttpServletResponse res) throws IOException {
         int idRequerimiento = ParamUtil.getInteger(req, "id_requerimiento", 0);
+        boolean reimpresion;
         User user;
         try {
             user = PortalUtil.getUser(req);
-            if (user == null
-                    || (!ar.com.ospim.compras.requerimientos.action.RequerimientoCompraOrdenAction.puedeConsultar(user)
-                    && !ar.com.ospim.compras.requerimientos.action.RequerimientoCompraOrdenAction
-                            .consumirDescargaEmision(req, user, idRequerimiento))) {
+            reimpresion = ar.com.ospim.compras.requerimientos.action.RequerimientoCompraOrdenAction.puedeReimprimir(user);
+            if (!reimpresion && !ar.com.ospim.compras.requerimientos.action.RequerimientoCompraOrdenAction.puedeEditar(user)) {
                 res.sendError(HttpServletResponse.SC_FORBIDDEN);
                 return;
             }
@@ -1204,20 +1203,28 @@ public class PdfServlet extends HttpServlet {
             res.sendError(HttpServletResponse.SC_FORBIDDEN);
             return;
         }
-        if (idRequerimiento <= 0) {
+        boolean ordenSolicitada = req.getParameter("id_orden_compra") != null;
+        int idOrden = ParamUtil.getInteger(req, "id_orden_compra", 0);
+        if (idRequerimiento <= 0 || (ordenSolicitada && idOrden <= 0)) {
             res.sendError(HttpServletResponse.SC_BAD_REQUEST,
-                    "Debe informar el requerimiento de compra.");
+                    "La referencia de la Orden de Compra es invalida.");
             return;
         }
         try {
             RequerimientoCompraOrden orden = new RequerimientoCompraOrdenHelper()
                     .preparar(idRequerimiento, user.getFullName());
             if (orden == null || orden.getIdOrdenCompra() <= 0
+                    || (ordenSolicitada && orden.getIdOrdenCompra() != idOrden)
                     || orden.getRequerimiento() == null
                     || !orden.getRequerimiento().isActivo()
                     || !orden.getRequerimiento().isOrdenCompra()) {
                 res.sendError(HttpServletResponse.SC_NOT_FOUND,
                         "No hay una orden de compra emitida para el requerimiento.");
+                return;
+            }
+            if (!reimpresion && !ar.com.ospim.compras.requerimientos.action.RequerimientoCompraOrdenAction
+                    .consumirDescargaEmision(req, user, idRequerimiento, orden.getIdOrdenCompra())) {
+                res.sendError(HttpServletResponse.SC_FORBIDDEN);
                 return;
             }
             byte[] pdf = new RequerimientoCompraOrdenPdfHelper().generar(orden);

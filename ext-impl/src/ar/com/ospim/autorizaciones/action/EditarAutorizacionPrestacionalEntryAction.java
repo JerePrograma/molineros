@@ -1,15 +1,18 @@
 package ar.com.ospim.autorizaciones.action;
 
+import java.math.BigDecimal;
 import java.text.SimpleDateFormat;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Comparator;
 import java.util.Date;
+import java.util.Iterator;
 import java.util.List;
 
 import javax.portlet.ActionRequest;
 import javax.portlet.ActionResponse;
 import javax.portlet.PortletConfig;
+import javax.portlet.PortletSession;
 import javax.portlet.RenderRequest;
 import javax.portlet.RenderResponse;
 import javax.servlet.http.HttpSession;
@@ -39,10 +42,12 @@ import ar.com.ospim.afiliados.services.DocumentacionServiceUtil;
 import ar.com.ospim.afiliados.services.EditarAfiliadoServiceUtil;
 import ar.com.ospim.autorizaciones.beans.AutoPrestacional;
 import ar.com.ospim.autorizaciones.beans.AutorizacionPrestacional;
+import ar.com.ospim.autorizaciones.beans.AutorizacionPrestacionalPrestacion;
 import ar.com.ospim.autorizaciones.beans.Estado;
 import ar.com.ospim.autorizaciones.reportes.action.CUDAvisoVencimiento;
 import ar.com.ospim.autorizaciones.services.AutorizacionPrestacionalServiceUtil;
 import ar.com.ospim.autorizaciones.services.PreAutorizacionServiceUtil;
+import ar.com.ospim.autorizaciones.services.WebKeysAutorizaciones;
 import ar.com.ospim.liquidaciones.DuplicateTratamientoDiscapacidadIdException;
 import ar.com.ospim.liquidaciones.TopeCantidadIndividualExedidoException;
 import ar.com.ospim.liquidaciones.WebKeysLiquidaciones;
@@ -200,6 +205,9 @@ public class EditarAutorizacionPrestacionalEntryAction extends PortletAction {
 			session.setAttribute("cuil_titular",  ParamUtil.getString(renderRequest, "cuil_titular"));
 			session.setAttribute("inte", ParamUtil.getString(renderRequest,"inte"));
 			session.setAttribute("esDiscapacitado",  ParamUtil.getString(renderRequest,"esdiscapacitado"));
+			
+			AutorizacionPrestacional trPrestaciones = new AutorizacionPrestacional();
+			session.setAttribute(WebKeysAutorizaciones.AUTORIZACION_PRESTACIONAL_EN_EDICION, trPrestaciones);
 			return mapping.findForward("portlet.autorizaciones.editar_autorizacion_prestacional");
 		}
 		
@@ -215,6 +223,70 @@ public class EditarAutorizacionPrestacionalEntryAction extends PortletAction {
 			return mapping.findForward("portlet.autorizaciones.editar_autorizacion_prestacional");
 		}
 		
+		if (cmd.equals("addPrestacion")) {
+			int idTratamiento = ParamUtil.getInteger(renderRequest,"id_tratamiento", 0);
+			int idPrestacion = ParamUtil.getInteger(renderRequest,"id_prestacion", 0);
+			String cantidad = ParamUtil.getString(renderRequest, "cantidad", "0")
+					.equals("") ? "0" : ParamUtil.getString(renderRequest,"cantidad", "0");
+			String importe = ParamUtil.getString(renderRequest,
+					"importe", "0").equals("") ? "0" : ParamUtil.getString(
+							renderRequest, "importe", "0");
+			String codigo = ParamUtil.getString(renderRequest, "codigo", "")
+					.equals("") ? "0" : ParamUtil.getString(renderRequest,"codigo", "");
+			String descripcion = ParamUtil.getString(renderRequest, "descripcion", "0")
+					.equals("") ? "0" : ParamUtil.getString(renderRequest,"descripcion", "0");
+			
+			Integer qViajes=ParamUtil.getInteger(renderRequest,"cantidad_viajes", 0);
+			Double kmDia=ParamUtil.getDouble(renderRequest, "kmdia",0D);
+			Double kmMes=ParamUtil.getDouble(renderRequest, "kmmes",0D);
+			Double importeKm=ParamUtil.getDouble(renderRequest, "importekm",0D);
+			Double hsDia=ParamUtil.getDouble(renderRequest, "hsdia",0D);
+			Double hsMes=ParamUtil.getDouble(renderRequest, "hsmes",0D);
+			Double importeHs=ParamUtil.getDouble(renderRequest, "ihsespera",0D);
+			
+			AutorizacionPrestacional trPrestaciones =(AutorizacionPrestacional) session.getAttribute(WebKeysAutorizaciones.AUTORIZACION_PRESTACIONAL_EN_EDICION);
+			AutorizacionPrestacionalPrestacion presta = new AutorizacionPrestacionalPrestacion();
+			presta.getPrestacion().setId_prestacion(idPrestacion);
+			presta.getPrestacion().setCodigo(codigo);
+			presta.getPrestacion().setDescripcion(descripcion);
+			presta.setCantidad(new BigDecimal(cantidad));
+		    presta.setImporte(new BigDecimal(importe));
+		    
+		    presta.setHsEsperaDia(hsDia);
+		    presta.setHsEsperaMes(hsMes);
+		    presta.setHsImporte(importeHs);
+		    presta.setKmAlDia(kmDia);
+		    presta.setKmAlMes(kmMes);
+		    presta.setViajesAlMes(qViajes);
+		    presta.setKmImporte(importeKm);
+		    
+		    int index = trPrestaciones.getPrestaciones().indexOf(presta);
+	        if (index != -1) {
+	        	trPrestaciones.getPrestaciones().set(index, presta);
+	        } else {
+	        	trPrestaciones.getPrestaciones().add(presta);  
+	        }
+			
+			session.setAttribute(WebKeysAutorizaciones.AUTORIZACION_PRESTACIONAL_EN_EDICION, trPrestaciones);
+			return mapping.findForward("portlet.autorizaciones.autorizacion_prestacional_prestaciones");
+		}
+		
+		if (cmd.equals("deletePrestacion")) {
+			int idTratamiento = ParamUtil.getInteger(renderRequest,"id_tratamiento", 0);
+			int idPrestacion = ParamUtil.getInteger(renderRequest,"id_prestacion", 0);
+			AutorizacionPrestacional tratamiento =(AutorizacionPrestacional) session.getAttribute(WebKeysAutorizaciones.AUTORIZACION_PRESTACIONAL_EN_EDICION);
+			Iterator<AutorizacionPrestacionalPrestacion> iterator = tratamiento.getPrestaciones().iterator();
+		    while (iterator.hasNext()) {
+		    	AutorizacionPrestacionalPrestacion elemento = iterator.next();
+		        if (elemento != null && elemento.getPrestacion() != null) {
+		            if (elemento.getPrestacion().getId_prestacion() == idPrestacion) {
+		                iterator.remove(); 
+		            }
+		        }
+		    }
+			session.setAttribute(WebKeysAutorizaciones.AUTORIZACION_PRESTACIONAL_EN_EDICION, tratamiento);
+			return mapping.findForward("portlet.autorizaciones.autorizacion_prestacional_prestaciones");
+		}
 		
 		if (cmd.equals("avisovencimientocud")) {
 			
@@ -242,11 +314,21 @@ public class EditarAutorizacionPrestacionalEntryAction extends PortletAction {
 			mensaje = validarAfiliadoPrestacion(renderRequest,cmd);
 		}
 		
+		
+		
 		int idtratamiento = 0;
 		if (mensaje.length() == 0) {
 			try {
 				if (cmd.equals(Constants.ADD) || cmd.equals(Constants.UPDATE)) {
-					idtratamiento = updateTratamientoEntry(renderRequest, cmd);
+					AutorizacionPrestacional tratamiento =(AutorizacionPrestacional) session.getAttribute(WebKeysAutorizaciones.AUTORIZACION_PRESTACIONAL_EN_EDICION);
+					if(tratamiento.getPrestaciones()!=null && tratamiento.getPrestaciones().size()>0) {	
+						idtratamiento = updateTratamientoEntry(renderRequest, cmd);
+					}else {
+						errores.add("Debe indicar que prestaciones se autorizan");
+						SessionErrors.add(renderRequest, "mensajeCertificado");
+			    		renderRequest.setAttribute("errores", errores);
+					}
+						
 				} else  if (cmd.equalsIgnoreCase("estado")) {
 					idtratamiento = cambioEstadoTratamientoEntry(renderRequest);
 				}
@@ -403,7 +485,7 @@ public class EditarAutorizacionPrestacionalEntryAction extends PortletAction {
 		}else {
 		   documentacion="null";	
 		}
-
+/*
 		String cantidadViajesMes = ParamUtil.getString(actionRequest,
 				"cantidad_viajes_mes", "0").equals("") ? "0" : ParamUtil
 				.getString(actionRequest, "cantidad_viajes_mes", "0");
@@ -425,7 +507,7 @@ public class EditarAutorizacionPrestacionalEntryAction extends PortletAction {
 		String importeHsEsperaUnit = ParamUtil.getString(actionRequest,
 				"importe_hs_espera_unit", "0").equals("") ? "0" : ParamUtil
 				.getString(actionRequest, "importe_hs_espera_unit", "0");
-
+*/
 		String importeTercerizado = ParamUtil.getString(actionRequest,
 				"importe_tercerizado", "0").equals("") ? "0" : ParamUtil
 				.getString(actionRequest, "importe_tercerizado", "0");
@@ -450,6 +532,15 @@ public class EditarAutorizacionPrestacionalEntryAction extends PortletAction {
 		User user = PortalUtil.getUser(actionRequest);
 		int idTratamientoOut = idTratamiento;
 		int copago = ParamUtil.getInteger(actionRequest, "copago", 0);
+		AutorizacionPrestacional tratamiento =(AutorizacionPrestacional) PortalUtil.getHttpServletRequest(actionRequest).getSession().getAttribute(WebKeysAutorizaciones.AUTORIZACION_PRESTACIONAL_EN_EDICION);
+		
+		 
+		Double iTotal=0D;
+		for(AutorizacionPrestacionalPrestacion p:tratamiento.getPrestaciones()) {
+			iTotal += p.getCantidad().multiply(p.getImporte()).doubleValue();
+		}
+		importeTotal =String.valueOf(iTotal);
+		
 		if (cmd.equals(Constants.ADD)) {
 			if (documentacion.equalsIgnoreCase("null")) {
 				estado = WebKeysLiquidaciones.TRATAMIENTO_DISCA_ESTADO_EN_CURSO;
@@ -457,17 +548,16 @@ public class EditarAutorizacionPrestacionalEntryAction extends PortletAction {
 					estado = WebKeysLiquidaciones.TRATAMIENTO_DISCA_ESTADO_DOC_FALTANTE;
 			}
 			
+			
 			AutoPrestacional autorizacionesPrestacionales =  
 					new AutoPrestacional(idTratamiento,idPrestacion, cuil, inte, cantidad, importeTotal,
 							periodicidad, fechaDesde, fechaHasta, user, cuitAcreedor,
 							sucuAcreedor, idSeccional, observaciones, recuperaApe,
-							estado, documentacion, cantidadViajesMes,
-							cantidadKilometrosDia, cantidadKilometrosMes,
-							importeKilometroUnit, hsEsperaDia, hsEsperaMes,
-							importeHsEsperaUnit, importeTercerizado,
+							estado, documentacion, "0","0", "0","0", "0", "0","0", importeTercerizado,
 							idTercerizadora,idPrestador,esExcepcion,esDiscapacitado,motivoExcepcion,esLeche,esDependencia,observaciones_int);
 			
 			autorizacionesPrestacionales.setCopago(copago);
+			autorizacionesPrestacionales.setPrestaciones(tratamiento.getPrestaciones());
 			
 			idTratamientoOut = AutorizacionPrestacionalServiceUtil.save(autorizacionesPrestacionales, idPreautorizacion);
 			actionRequest.setAttribute("id_tratamiento", String
@@ -476,22 +566,21 @@ public class EditarAutorizacionPrestacionalEntryAction extends PortletAction {
 		} else {
 			idTratamientoOut = ParamUtil.getInteger(actionRequest,
 					"id_tratamiento");
-			
 			AutoPrestacional autorizacionesPrestacionales =  
 					new AutoPrestacional(idTratamiento,idPrestacion, cuil, inte, cantidad, importeTotal,
 							periodicidad, fechaDesde, fechaHasta, user, cuitAcreedor,
 							sucuAcreedor, idSeccional, observaciones, recuperaApe,
-							estado, documentacion, cantidadViajesMes,
-							cantidadKilometrosDia, cantidadKilometrosMes,
-							importeKilometroUnit, hsEsperaDia, hsEsperaMes,
-							importeHsEsperaUnit, importeTercerizado,
+							estado, documentacion, "0",
+							"0", "0",
+							"0", "0", "0",
+							"0", importeTercerizado,
 							idTercerizadora,idPrestador,esExcepcion,esDiscapacitado,motivoExcepcion,esLeche,esDependencia,observaciones_int);
 			
 			autorizacionesPrestacionales.setCopago(copago);
 			
+			autorizacionesPrestacionales.setPrestaciones(tratamiento.getPrestaciones());
+			
 			AutorizacionPrestacionalServiceUtil.update(autorizacionesPrestacionales, idPreautorizacion );
-			
-			
 			
 		}
 		return idTratamientoOut;

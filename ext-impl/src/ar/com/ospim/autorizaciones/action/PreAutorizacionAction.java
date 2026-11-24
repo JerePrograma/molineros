@@ -1,6 +1,7 @@
 package ar.com.ospim.autorizaciones.action;
 
 import java.io.InputStream;
+import java.math.BigDecimal;
 import java.sql.Timestamp;
 import java.text.SimpleDateFormat;
 import java.util.ArrayList;
@@ -56,6 +57,7 @@ import ar.com.ospim.afiliados.services.TercerizadoraServiceUtil;
 import ar.com.ospim.automatico.ReportesScheduler.ReportesAutomaticosConfiguracion;
 import ar.com.ospim.automatico.service.ReportesServiceUtil;
 import ar.com.ospim.autorizaciones.beans.AutoPrestacional;
+import ar.com.ospim.autorizaciones.beans.AutorizacionPrestacionalPrestacion;
 import ar.com.ospim.autorizaciones.beans.BusquedaPreautorizacionesFiltro;
 import ar.com.ospim.autorizaciones.beans.BusquedaSituacionMedicaFiltro;
 import ar.com.ospim.autorizaciones.beans.Estado;
@@ -74,6 +76,7 @@ import ar.com.ospim.desarrolloAppMobile.beans.ClienteAppMobile;
 import ar.com.ospim.desarrolloAppMobile.services.ClienteAppMobileServiceUtil;
 import ar.com.ospim.farmacia.beans.Medicamento;
 import ar.com.ospim.global.beans.ClaseBase;
+import ar.com.ospim.global.beans.Prestacion;
 import ar.com.ospim.global.beans.Seccional;
 import ar.com.ospim.global.services.TraeListasServiceUtil;
 import ar.com.ospim.liquidaciones.beans.Prestador;
@@ -670,6 +673,27 @@ public class PreAutorizacionAction extends PortletAction {
 							   autorizacionesPrestacionales.setCopago(0);
 							   autorizacionesPrestacionales.setObservacionesInternas(preautorizacion.getObservaciones());
 							   
+							   AutorizacionPrestacionalPrestacion p = new AutorizacionPrestacionalPrestacion();
+							   p.setCantidad(new BigDecimal(prest.getCantidad()));
+							   p.setImporte(new BigDecimal(prest.getImporte()));
+							   Prestacion prestac = new Prestacion(prest.getNomenclador().getId_prestacion(),"");
+							   p.setPrestacion(prestac);
+							   
+							   //Inicializamos los campos de traslados en cero
+							   p.setViajesAlMes(0);
+							   p.setKmAlDia(0.0);
+							   p.setKmAlMes(0.0);
+							   p.setKmImporte(0.0);
+							   p.setHsEsperaDia(0.0);
+							   p.setHsEsperaMes(0.0);
+							   p.setHsImporte(0.0);
+
+							   if (autorizacionesPrestacionales.getPrestaciones() == null) {
+							       autorizacionesPrestacionales.setPrestaciones(new ArrayList<AutorizacionPrestacionalPrestacion>());
+							   }
+							   
+							   autorizacionesPrestacionales.getPrestaciones().add(p);
+							   
 							   AutorizacionPrestacionalServiceUtil.save(autorizacionesPrestacionales, idPreautorizacion);
 							   
 						   }
@@ -950,6 +974,11 @@ public class PreAutorizacionAction extends PortletAction {
 		if (tieneDiabetesVigente) {
 		    esDiabetes = true;
 		}
+		
+		if (tieneElementoDiabetes(preautorizacion)) {
+		    esDiabetes = true;
+		}
+
 		preautorizacion.setDiabetes(esDiabetes);
 		
 		String fechaEnvioTercerizadoraDia = ParamUtil.getString(renderRequest,"fechaEnvioTercerizadoraDia");
@@ -1832,5 +1861,65 @@ public class PreAutorizacionAction extends PortletAction {
 		session.setAttribute(WebKeysAutorizaciones.PREAUTORIZACION_EN_EDICION, pa);
 		
 	}
-	
+
+	private boolean tieneElementoDiabetes(PreAutorizacion preautorizacion) {
+
+	    try {
+
+	        if (preautorizacion == null) {
+	            return false;
+	        }
+
+	        // Medicamentos   
+	        if (preautorizacion.getMedicamentosPresentados() != null) {
+
+	            for (PreAutorizacionMedicamento item :
+	                    preautorizacion.getMedicamentosPresentados()) {
+
+	                if (item.getMedicamento() != null &&
+	                    item.getMedicamento().getId_medicamento() > 0) {
+
+	                    Integer idMedicamento =
+	                        item.getMedicamento().getId_medicamento();
+
+	                    if (PreAutorizacionServiceUtil
+	                            .esMedicamentoDiabetes(idMedicamento)) {
+
+	                        return true;
+	                    }
+	                }
+	            }
+	        }
+
+	        // Prestaciones / insumos
+	        if (preautorizacion.getCodigosPresentados() != null) {
+
+	            for (PreAutorizacionPrestacion item :
+	                    preautorizacion.getCodigosPresentados()) {
+
+	                if (item.getNomenclador() != null &&
+	                    item.getNomenclador().getId_prestacion() > 0) {
+
+	                    Integer idPrestacion =
+	                        item.getNomenclador().getId_prestacion();
+
+	                    if (PreAutorizacionServiceUtil
+	                            .esNomencladorDiabetes(idPrestacion)) {
+
+	                        return true;
+	                    }
+	                }
+	            }
+	        }
+
+	    } catch (Exception e) {
+
+	        _log.error(
+	            "Error verificando elementos asociados a Diabetes",
+	            e
+	        );
+	    }
+
+	    return false;
+	}
 }

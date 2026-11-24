@@ -675,7 +675,7 @@
 		}
 	}
 
-	function seleccionaCamposAfiliado<%=prefijo%>(cuil,inte,docu_tipo,docu_nro,nombre,apellido,id_secc,desc_secc,ospim,uoma,amtima,bajaFecha,nombre_plan,id_plan,fecha_alta_af,incapacidad_af,id_tercerizadora,afi_tercerizadora,reclamoPrestacional,nroSocioPrev,nroCredenPrev,fechaRecepcion,tieneAntecedentes,colorAntecedente,codigoAntecedente){
+	function seleccionaCamposAfiliado<%=prefijo%>(cuil,inte,docu_tipo,docu_nro,nombre,apellido,id_secc,desc_secc,ospim,uoma,amtima,bajaFecha,nombre_plan,id_plan,fecha_alta_af,incapacidad_af,id_tercerizadora,afi_tercerizadora,reclamoPrestacional,nroSocioPrev,nroCredenPrev,fechaRecepcion,tieneAntecedentes,colorAntecedente,codigoAntecedente,contactoOrden){
 		jQuery('#<portlet:namespace />cuil<%=prefijo%>').val(cuil);
 		jQuery('#<portlet:namespace />inte<%=prefijo%>').val(inte);
 		jQuery('#<portlet:namespace />tipoDoc<%=prefijo%>').val(docu_tipo);
@@ -706,25 +706,33 @@
 		</c:if>    
 		
 
-		jQuery.ajax({
-			url: url,
-			async: false,
-			success: function(data){
-				var obj = jQuery.parseJSON(data);
-				var actualizaDomicilio = obj.actualizadomicilio;
-				var actualizaTelefono = obj.actualizatelefono;
-				if (actualizaDomicilio === true || actualizaDomicilio === "true" || actualizaTelefono === true || actualizaTelefono === "true") {
-					jQuery("#<portlet:namespace />divBotonActualizar").show();
-					jQuery("#<portlet:namespace />divResultadoActualizarOK").hide();
-					jQuery("#<portlet:namespace />seccionVerificarDomicilio").show();
+		var seccionContacto = jQuery("#<portlet:namespace />seccionVerificarDomicilio");
+		if (!contactoOrden || seccionContacto.length) {
+			if (contactoOrden) seccionContacto.attr('aria-busy', 'true');
+			jQuery.ajax({
+				url: url,
+				async: contactoOrden === true,
+				dataType: contactoOrden ? 'json' : undefined,
+				success: function(data){
+					var obj = contactoOrden ? data : jQuery.parseJSON(data);
+					if (contactoOrden && !obj) return;
+					var domicilio = obj.actualizadomicilio;
+					var telefono = obj.actualizatelefono;
+					if (domicilio === true || domicilio === "true" || telefono === true || telefono === "true") {
+						jQuery("#<portlet:namespace />divBotonActualizar").show();
+						jQuery("#<portlet:namespace />divResultadoActualizarOK").hide();
+					} else if (!contactoOrden || ((domicilio === false || domicilio === "false")
+							&& (telefono === false || telefono === "false"))) {
+						jQuery("#<portlet:namespace />divBotonActualizar").hide();
+						jQuery("#<portlet:namespace />divResultadoActualizarOK").show();
+					}
+					seccionContacto.show();
+				},
+				complete: function() {
+					if (contactoOrden) seccionContacto.removeAttr('aria-busy');
 				}
-				else {
-					jQuery("#<portlet:namespace />divBotonActualizar").hide();
-					jQuery("#<portlet:namespace />divResultadoActualizarOK").show();
-					jQuery("#<portlet:namespace />seccionVerificarDomicilio").show();
-				}
-			}
-		});
+			});
+		}
 
 		if (jQuery('#<portlet:namespace />entidad<%=prefijo%>').val() == '<%= WebKeysGlobal.ENTIDADES_UOMA[0] %>') {
 			jQuery('#<portlet:namespace />numero_afi<%=prefijo%>').val(ospim);

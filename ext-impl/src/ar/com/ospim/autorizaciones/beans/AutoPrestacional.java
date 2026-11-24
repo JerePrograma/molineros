@@ -1,6 +1,7 @@
 package ar.com.ospim.autorizaciones.beans;
 
 import java.util.Date;
+import java.util.List;
 
 import com.liferay.portal.model.User;
 
@@ -40,7 +41,7 @@ public class AutoPrestacional {
 	private boolean esConDependencia;
 	private String observacionesInternas;
 	private Integer copago;
-	
+	private List<AutorizacionPrestacionalPrestacion>prestaciones;
 	
 	
 	public AutoPrestacional(int idTratamiento, int idPrestacion, String cuil, int inte, String cantidad, String importeTotal,
@@ -434,6 +435,16 @@ public class AutoPrestacional {
 		this.esLecheMaternizada=esLecheMaternizada;
 		this.esConDependencia=esDependencia;
 		this.setObservacionesInternas(observaciones_int);
+	}
+
+
+	public List<AutorizacionPrestacionalPrestacion> getPrestaciones() {
+		return prestaciones;
+	}
+
+
+	public void setPrestaciones(List<AutorizacionPrestacionalPrestacion> prestaciones) {
+		this.prestaciones = prestaciones;
 	}
 
 	
