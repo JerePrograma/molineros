@@ -112,6 +112,8 @@
 
 		<copy todir="${app.server.lib.global.dir}">
 			<fileset dir="ext-lib/global" excludes="jasperreports-3.7.4.jar" />
+			<!-- iText se carga aqui y necesita ver el proveedor de cifrado. -->
+			<fileset dir="lib/portal" includes="bcprov-jdk15-1.38.jar" />
 			<fileset dir="lib/development" includes="hsql.jar,jtds.jar,mysql.jar,postgresql.jar" />
 			<fileset dir="lib/global" />
 		</copy>
@@ -132,12 +134,12 @@
 
 		<copy todir="${app.server.lib.portal.dir}">
 			<fileset dir="ext-lib/portal" />
-			<fileset dir="lib/portal" />
+			<fileset dir="lib/portal" excludes="bcprov-jdk15-1.38.jar" />
 		</copy>
 			
 		<copy todir="${app.server.lib.portal.dir}">
 			<fileset dir="ext-lib/google" />
-			<fileset dir="lib/portal" />
+			<fileset dir="lib/portal" excludes="bcprov-jdk15-1.38.jar" />
 		</copy>
 
 

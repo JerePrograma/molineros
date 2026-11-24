@@ -30,6 +30,12 @@ public class ComprasAutorizacionDocumentosTest {
         rechazar(Arrays.copyOf(original, original.length / 2), "presupuesto_cortado.pdf");
         rechazar("%PDF-1.4\ncontenido ajeno\n%%EOF".getBytes("ISO-8859-1"), "presupuesto_invalido.pdf");
         rechazar(pdf(true), "presupuesto_protegido.pdf");
+        byte[] restringido = pdf(true, "", PdfWriter.ENCRYPTION_AES_128);
+        aceptarPresupuesto(restringido, "presupuesto_sin_clave_con_restricciones.pdf");
+        aceptarPresupuesto(pdf(true, "", PdfWriter.STANDARD_ENCRYPTION_128), "presupuesto_restringido_legacy.pdf");
+        byte[] conClave = pdf(true, "lectura", PdfWriter.ENCRYPTION_AES_128);
+        probarVisibilidadProveedor(original, restringido, conClave, false);
+        probarVisibilidadProveedor(original, restringido, conClave, true);
         PdfServlet generador = new PdfServlet();
         byte[] actual = generador.identificarCopiaActualAutorizacion(original, 1376, "PEDIDO DE PRESUPUESTO");
         DocumentoLibraryComprasHelper.validarPdfParaCorreoAutorizacion(actual, "pedido_copia_actual.pdf");
@@ -92,11 +98,105 @@ public class ComprasAutorizacionDocumentosTest {
         FileOutputStream salida = new FileOutputStream(new File(carpeta, nombre));
         try { salida.write(bytes); } finally { salida.close(); }
     }
+    /** Reproduce el cargador de iText de Tomcat, antes y despues de alinear el proveedor. */
+    private static void probarVisibilidadProveedor(byte[] normal, byte[] cifrado, byte[] conClave,
+            boolean proveedorComun) throws Exception {
+        java.net.URL itext = PdfReader.class.getProtectionDomain().getCodeSource().getLocation();
+        String[] rutas = System.getProperty("java.class.path").split(java.util.regex.Pattern.quote(File.pathSeparator));
+        java.net.URL proveedor = org.bouncycastle.asn1.DEREncodable.class.getProtectionDomain().getCodeSource().getLocation();
+        java.util.List<java.net.URL> urlsPortal = new java.util.ArrayList<java.net.URL>();
+        for (int i = 0; i < rutas.length; i++) {
+            java.net.URL url = new File(rutas[i]).toURI().toURL();
+            if (!url.equals(itext) && !(proveedorComun && url.equals(proveedor))) urlsPortal.add(url);
+        }
+        java.net.URL[] bibliotecas = proveedorComun ? new java.net.URL[] {itext, proveedor} : new java.net.URL[] {itext};
+        java.net.URLClassLoader comun = new java.net.URLClassLoader(bibliotecas,
+                ClassLoader.getSystemClassLoader().getParent());
+        java.net.URLClassLoader portal = new java.net.URLClassLoader(urlsPortal.toArray(new java.net.URL[urlsPortal.size()]), comun);
+        Thread hilo = Thread.currentThread();
+        ClassLoader anterior = hilo.getContextClassLoader();
+        try {
+            hilo.setContextClassLoader(portal);
+            verificar(portal.loadClass("org.bouncycastle.asn1.DEREncodable").getClassLoader() == (proveedorComun ? comun : portal),
+                    "El proveedor esta en el cargador configurado para el caso.");
+            Class lector = portal.loadClass("com.lowagie.text.pdf.PdfReader");
+            verificar(lector.getClassLoader() == comun, "iText procede del cargador padre.");
+            Class helper = portal.loadClass(DocumentoLibraryComprasHelper.class.getName());
+            java.lang.reflect.Method validar = helper.getMethod("validarPdfParaCorreoAutorizacion",
+                    new Class[] {byte[].class, String.class, Boolean.TYPE});
+            validar.invoke(null, new Object[] {normal, "orden_normal.pdf", Boolean.TRUE});
+            byte[] conEspaciosFinales = Arrays.copyOf(cifrado, cifrado.length + 3);
+            conEspaciosFinales[cifrado.length] = ' ';
+            conEspaciosFinales[cifrado.length + 1] = '\r';
+            conEspaciosFinales[cifrado.length + 2] = '\n';
+            byte[][] ordenesCompletas = {cifrado, conClave, conEspaciosFinales};
+            for (int i = 0; i < ordenesCompletas.length; i++) {
+                byte[] bytes = ordenesCompletas[i];
+                byte[] original = (byte[]) bytes.clone();
+                validar.invoke(null, new Object[] {bytes, "orden_cifrada.pdf", Boolean.TRUE});
+                verificar(Arrays.equals(original, bytes), "La orden cifrada conserva sus bytes en ambas topologias.");
+            }
+            byte[] sufijoInvalido = Arrays.copyOf(normal, normal.length + 1);
+            sufijoInvalido[normal.length] = 'X';
+            byte[][] invalidas = {Arrays.copyOf(cifrado, cifrado.length / 2), sufijoInvalido,
+                    "no es PDF\nstartxref\n1\n%%EOF".getBytes("ISO-8859-1"),
+                    "%PDF-1.4\n%%EOF".getBytes("ISO-8859-1"),
+                    "%PDF-1.4\nstartxref\nno_numerico\n%%EOF".getBytes("ISO-8859-1")};
+            for (int i = 0; i < invalidas.length; i++) {
+                Throwable errorOrden = falloValidacion(validar, invalidas[i], "orden_invalida.pdf", true);
+                verificar(errorOrden instanceof Exception && !(errorOrden.getCause() instanceof LinkageError),
+                        "El rechazo de firma, truncado o cierre invalido es controlado.");
+            }
+            Throwable error = falloValidacion(validar, cifrado, "presupuesto_restringido.pdf", false);
+            if (proveedorComun) {
+                verificar(error == null, "Con proveedor comun se acepta el presupuesto legible sin clave.");
+                Throwable protegido = falloValidacion(validar, conClave, "presupuesto_con_clave.pdf", false);
+                verificar(protegido instanceof Exception && protegido.getCause() instanceof java.io.IOException,
+                        "Con proveedor comun se rechaza el presupuesto que requiere clave.");
+                return;
+            }
+            verificar(error instanceof Exception, "Sin proveedor comun el rechazo es controlado.");
+            verificar(error.getCause() instanceof LinkageError, "Conserva el fallo de dependencias para el log.");
+            verificar(error.getMessage().indexOf("presupuesto_restringido.pdf") >= 0,
+                    "La causa identifica el PDF que no pudo validarse.");
+            Class notificador = portal.loadClass("ar.com.ospim.compras.requerimientos.helper.NotificarAutorizacionCompraHelper");
+            Object notificacion = notificador.getConstructor(new Class[0]).newInstance(new Object[0]);
+            java.lang.reflect.Method clasificar = notificador.getDeclaredMethod("falloPreparacion",
+                    new Class[] {String.class, Exception.class});
+            clasificar.setAccessible(true);
+            Exception clasificado = (Exception) clasificar.invoke(notificacion,
+                    new Object[] {"El presupuesto tiene contenido invalido.", new Exception("Validacion de documento", error)});
+            String advertencia = (String) notificador.getMethod("getAdvertenciaNotificacion", new Class[0])
+                    .invoke(notificacion, new Object[0]);
+            verificar(advertencia.indexOf("dependencias del servidor") >= 0
+                    && advertencia.indexOf("contenido invalido") < 0,
+                    "Informa infraestructura, sin atribuir corrupcion al original.");
+            verificar(clasificado.getCause().getCause() == error, "La clasificacion conserva toda la cadena causal.");
+            verificar(Boolean.FALSE.equals(notificador.getMethod("isCorreoConfirmado", new Class[0])
+                    .invoke(notificacion, new Object[0])), "El fallo no confirma un correo inexistente.");
+        } finally {
+            hilo.setContextClassLoader(anterior);
+            try { portal.close(); } finally { comun.close(); }
+        }
+    }
+    private static Throwable falloValidacion(java.lang.reflect.Method validar, byte[] bytes, String nombre, boolean orden)
+            throws Exception {
+        try {
+            validar.invoke(null, new Object[] {bytes, nombre, Boolean.valueOf(orden)});
+            return null;
+        } catch (java.lang.reflect.InvocationTargetException esperado) {
+            return esperado.getCause();
+        }
+    }
+
     private static byte[] pdf(boolean cifrado) throws Exception {
+        return pdf(cifrado, "lectura", PdfWriter.STANDARD_ENCRYPTION_128);
+    }
+    private static byte[] pdf(boolean cifrado, String claveLectura, int cifradoPdf) throws Exception {
         ByteArrayOutputStream salida = new ByteArrayOutputStream();
         Document documento = new Document();
         PdfWriter writer = PdfWriter.getInstance(documento, salida);
-        if (cifrado) writer.setEncryption("lectura".getBytes("ISO-8859-1"), "propietario".getBytes("ISO-8859-1"), PdfWriter.ALLOW_PRINTING, PdfWriter.STANDARD_ENCRYPTION_128);
+        if (cifrado) writer.setEncryption(claveLectura.getBytes("ISO-8859-1"), "propietario".getBytes("ISO-8859-1"), PdfWriter.ALLOW_PRINTING, cifradoPdf);
         documento.open();
         documento.add(new Paragraph("CONTENIDO ORIGINAL CONTROLADO 1"));
         documento.newPage();
@@ -114,6 +214,21 @@ public class ComprasAutorizacionDocumentosTest {
             stamp.close(); stamp = null;
             return salida.toByteArray();
         } finally { if (stamp != null) stamp.close(); lector.close(); }
+    }
+    private static void aceptarPresupuesto(byte[] bytes, String nombre) throws Exception {
+        byte[] original = (byte[]) bytes.clone();
+        DocumentoLibraryComprasHelper.validarPdfParaCorreoAutorizacion(bytes, nombre);
+        verificar(Arrays.equals(original, bytes), "El presupuesto restringido conserva sus bytes: " + nombre);
+        PdfReader lector = new PdfReader(bytes);
+        try {
+            verificar(lector.isEncrypted() && lector.getNumberOfPages() == 2,
+                    "El original conserva cifrado y paginas: " + nombre);
+            for (int pagina = 1; pagina <= lector.getNumberOfPages(); pagina++) {
+                verificar(new String(lector.getPageContent(pagina), "ISO-8859-1")
+                        .indexOf("CONTENIDO ORIGINAL CONTROLADO " + pagina) >= 0,
+                        "Se puede leer el contenido del presupuesto restringido: " + nombre);
+            }
+        } finally { lector.close(); }
     }
     private static void rechazar(byte[] bytes, String nombre) throws Exception {
         boolean rechazado = false;

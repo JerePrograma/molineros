@@ -93,6 +93,9 @@ public class DocumentoLibraryComprasHelper
     private static final String DESCRIPCION_PEDIDO_COTIZACION =
             "Pedido de cotización enviado al prestador";
 
+    private static final java.util.regex.Pattern CIERRE_ORDEN_PDF = java.util.regex.Pattern.compile(
+            "\\bstartxref[\\x00\\t\\n\\f\\r ]+[0-9]+[\\x00\\t\\n\\f\\r ]+%%EOF[\\x00\\t\\n\\f\\r ]*\\z");
+
     private static final String CONTENT_TYPE_PDF =
             "application/pdf";
 
@@ -543,20 +546,32 @@ public class DocumentoLibraryComprasHelper
     /** Validacion estructural del PDF adjuntado al correo, sin alterar el original. */
     public static void validarPdfParaCorreoAutorizacion(
             byte[] contenido, String nombre) throws Exception {
+        validarPdfParaCorreoAutorizacion(contenido, nombre, false);
+    }
+
+    public static void validarPdfParaCorreoAutorizacion(
+            byte[] contenido, String nombre, boolean ordenMedicaOriginal) throws Exception {
         if (contenido == null || contenido.length < 5) {
             throw new Exception("El PDF " + nombre + " esta vacio o incompleto.");
         }
         int inicio = Math.max(0, contenido.length - 1024);
         String cierre = new String(contenido, inicio, contenido.length - inicio, "ISO-8859-1");
+        if (ordenMedicaOriginal) {
+            // Se adjunta el original de DL. Inspeccionar el cierre no requiere descifrar sus paginas.
+            validarFirmaImagen(contenido, CONTENT_TYPE_PDF);
+            if (!CIERRE_ORDEN_PDF.matcher(cierre).find()) {
+                throw new Exception("El PDF " + nombre + " esta incompleto: cierre de archivo invalido.");
+            }
+            return;
+        }
         if (cierre.lastIndexOf("%%EOF") < 0) {
             throw new Exception("El PDF " + nombre + " esta incompleto: falta su cierre.");
         }
         PdfReader lector = null;
         try {
             lector = new PdfReader(contenido);
-            if (lector.isEncrypted()) {
-                throw new Exception("El PDF " + nombre + " esta protegido y no puede verificarse.");
-            }
+            // PdfReader abre sin clave solo documentos de lectura publica.
+            // Las restricciones de edicion no impiden adjuntar el original; no se reescribe.
             if (lector.isRebuilt()) {
                 throw new Exception("El PDF " + nombre + " requiere reparar su estructura.");
             }
@@ -570,6 +585,9 @@ public class DocumentoLibraryComprasHelper
                 // Leer tambien los streams evita aceptar un arbol de paginas sin contenido recuperable.
                 lector.getPageContent(pagina);
             }
+        } catch (LinkageError e) {
+            throw new Exception("El servidor no puede validar el PDF " + nombre
+                    + " por una dependencia PDF ausente o incompatible.", e);
         } catch (java.io.IOException e) {
             throw new Exception("El PDF " + nombre + " no tiene una estructura valida o esta protegido.", e);
         } finally {

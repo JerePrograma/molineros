@@ -50,9 +50,13 @@
 				  <replacefilter  token="@PASS@" value="${pass.produccion}"/>
 				  <replacefilter  token="@LUCENE_DIR@" value="lucene.dir=/home/usuario/lucene/"/>
 		</replace>
-		<war destfile="ROOT.war" webxml="ext-web/tmp/WEB-INF/web.xml" basedir="ext-web/tmp"/>
+		<antcall target="empaquetar-war-produccion" />
+		<copy file="${produccion.paquete.dir}/webapps/ROOT.war" tofile="ROOT.war" overwrite="true" />
 	</target>
 		
+	<property name="produccion.paquete.dir" location="output/produccion-tomcat" />
+	<property name="qa.paquete.dir" location="output/qa-tomcat" />
+
 	<target name="war-qa" depends="pre-war">
 			<replace file="ext-web/tmp/WEB-INF/classes/c3p0-config.xml">
 					  <replacefilter  token="@IP@" value="${ip.qa}"/>
@@ -66,7 +70,30 @@
 					  <replacefilter  token="@LUCENE_DIR@" value="lalalala=lalalal"/>
 			</replace>	
 				
-			<war destfile="ROOT.war" webxml="ext-web/tmp/WEB-INF/web.xml" basedir="ext-web/tmp"/>
+			<antcall target="empaquetar-war-qa" />
+			<copy file="${qa.paquete.dir}/webapps/ROOT.war" tofile="ROOT.war" overwrite="true" />
 		</target>
+
+	<target name="empaquetar-war-produccion">
+		<property name="produccion.staging.dir" location="ext-web/tmp" />
+		<property name="produccion.bcprov.jar" value="bcprov-jdk15-1.38.jar" />
+		<mkdir dir="${produccion.paquete.dir}/webapps" />
+		<tempfile property="produccion.war.temporal" destdir="${produccion.paquete.dir}/webapps" suffix=".tmp" deleteonexit="true" />
+		<war destfile="${produccion.war.temporal}" webxml="${produccion.staging.dir}/WEB-INF/web.xml"
+				basedir="${produccion.staging.dir}" excludes="WEB-INF/lib/${produccion.bcprov.jar}" />
+		<copy file="lib/portal/${produccion.bcprov.jar}" todir="${produccion.paquete.dir}/lib/ext" overwrite="true" />
+		<move file="${produccion.war.temporal}" tofile="${produccion.paquete.dir}/webapps/ROOT.war" overwrite="true" />
+	</target>
+
+	<target name="empaquetar-war-qa">
+		<property name="qa.staging.dir" location="ext-web/tmp" />
+		<property name="qa.bcprov.jar" value="bcprov-jdk15-1.38.jar" />
+		<mkdir dir="${qa.paquete.dir}/webapps" />
+		<tempfile property="qa.war.temporal" destdir="${qa.paquete.dir}/webapps" suffix=".tmp" deleteonexit="true" />
+		<war destfile="${qa.war.temporal}" webxml="${qa.staging.dir}/WEB-INF/web.xml"
+				basedir="${qa.staging.dir}" excludes="WEB-INF/lib/${qa.bcprov.jar}" />
+		<copy file="lib/portal/${qa.bcprov.jar}" todir="${qa.paquete.dir}/lib/ext" overwrite="true" />
+		<move file="${qa.war.temporal}" tofile="${qa.paquete.dir}/webapps/ROOT.war" overwrite="true" />
+	</target>
 		
 </project>
