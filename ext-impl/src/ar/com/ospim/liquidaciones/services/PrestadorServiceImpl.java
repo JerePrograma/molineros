@@ -181,21 +181,53 @@ public class PrestadorServiceImpl {
 		return listaPrestadores;
 	}
 
+	public String obtenerEmailOrdenCompra(Connection con, int idPrestador) throws SQLException {
+		PreparedStatement stmt = con.prepareStatement("SELECT email_orden_compra FROM public.prestador "
+				+ "WHERE id_prestador = ? AND baja_fecha IS NULL");
+		try {
+			stmt.setInt(1, idPrestador);
+			ResultSet rs = stmt.executeQuery();
+			if (!rs.next()) throw new SQLException("El prestador adjudicado ya no se encuentra activo.");
+			return rs.getString(1);
+		} finally {
+			stmt.close();
+		}
+	}
+
+	private void guardarEmailOrdenCompra(Connection con, int idPrestador, Prestador prestador) throws SQLException {
+		if (!prestador.cambioEmailOrdenCompra()) return;
+		PreparedStatement stmt = con.prepareStatement("UPDATE public.prestador SET email_orden_compra = ? "
+				+ "WHERE id_prestador = ? AND (baja_fecha IS NULL OR baja_fecha > LOCALTIMESTAMP) "
+				+ "AND email_orden_compra IS NOT DISTINCT FROM ?");
+		try {
+			stmt.setString(1, prestador.getEmailOrdenCompra());
+			stmt.setInt(2, idPrestador);
+			stmt.setString(3, prestador.getEmailOrdenCompraOriginal());
+			if (stmt.executeUpdate() != 1) {
+				throw new SQLException("El prestador o su correo de Orden de Compra cambiaron. Vuelva a consultarlo.");
+			}
+		} finally {
+			stmt.close();
+		}
+	}
+
 	public Prestador getPrestador(int id) {
 		Connection con = null;
-		CallableStatement stmt = null;
+		PreparedStatement stmt = null;
 		Prestador pr = null;
 		int idDomi = 0;
 		int idPrest = 0;
 		
 		try {
-			String sql = "{call buscar_prestador_by_id(?)}";
+			String sql = "SELECT datos.*, p.email_orden_compra FROM buscar_prestador_by_id(?) datos "
+					+ "JOIN public.prestador p ON p.id_prestador = datos.prs__id_prestador";
 			con = ConnectionHelper.getConnection();
-			stmt = con.prepareCall(sql.toString());
+			stmt = con.prepareStatement(sql);
 			stmt.setInt(1, id);
 			ResultSet rs = stmt.executeQuery();
 			while (rs.next()) {
 				pr = Prestador.getMapping(rs, "prs__");
+				pr.cargarEmailOrdenCompra(rs.getString("email_orden_compra"));
 				pr.setCbu(rs.getString("prs__cbu"));
 			}
 		} catch (Exception e) {
@@ -584,6 +616,7 @@ public class PrestadorServiceImpl {
 				}
 			}	
 			
+			guardarEmailOrdenCompra(con, idPrestador, prestador);
 			con.commit();
 		} catch (SQLException e) {
 			_log.error("Error al insertar prestador y sus componentes", e);
@@ -1095,6 +1128,7 @@ public class PrestadorServiceImpl {
 						
 				}
 			}	
+			guardarEmailOrdenCompra(con, idPrestador, prestador);
 			con.commit();
 		} catch (SQLException e) {
 			_log.error("Error al actualizar prestador y sus componentes", e);

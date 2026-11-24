@@ -199,6 +199,13 @@ SimpleDateFormat sdf2 = new SimpleDateFormat("dd/MM/yyyy HH:mm");
 			</td>
 			
 		</tr>
+		<tr>
+			<td><label for="<portlet:namespace />emailOrdenCompra">Correo de Orden de Compra</label></td>
+			<td colspan="5"><input id="<portlet:namespace />emailOrdenCompra" name="<portlet:namespace />email_orden_compra"
+				type="text" size="50" maxlength="254"
+				value="<%= prestador == null || prestador.getEmailOrdenCompra() == null ? "" : com.liferay.portal.kernel.util.HtmlUtil.escape(prestador.getEmailOrdenCompra()) %>"
+				<%= esEdicion && Boolean.TRUE.equals(request.getAttribute("puedeEditarEmailOrdenCompra")) ? "" : "readonly='readonly'" %> /></td>
+		</tr>
 	</table>
 </fieldset>
 
@@ -614,6 +621,15 @@ jQuery('#<portlet:namespace/>certificacionFechaVtoAnio').val('');
 		var calle=jQuery('#<portlet:namespace />calle').val();
 		
 		var cbu=jQuery('#<portlet:namespace />cbu').val();
+		var campoEmailOrden = document.getElementById('<portlet:namespace />emailOrdenCompra');
+		if (campoEmailOrden && !campoEmailOrden.readOnly) {
+			var emailOrden = jQuery.trim(campoEmailOrden.value);
+			if (emailOrden && !/^[^@\s,;<>]+@[^@\s,;<>]+\.[^@\s,;<>]+$/.test(emailOrden)) {
+				alert("Ingrese un correo válido para la Orden de Compra.");
+				campoEmailOrden.focus();
+				return false;
+			}
+		}
 		
 		try {
 			if (trim(jQuery("#<portlet:namespace />desc").val()).length == 0) {

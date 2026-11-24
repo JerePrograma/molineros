@@ -1,5 +1,6 @@
 package ar.com.ospim.liquidaciones.services;
 
+import java.sql.Connection;
 import java.sql.SQLException;
 import java.util.List;
 
@@ -56,6 +57,10 @@ public class PrestadorServiceUtil {
 	}
 
 	
+	public static String obtenerEmailOrdenCompra(Connection con, int idPrestador) throws SQLException {
+		return getInstance().obtenerEmailOrdenCompra(con, idPrestador);
+	}
+
 	public static Prestador getPrestador(int id) throws Exception {
 		return getInstance().getPrestador(id);
 	}

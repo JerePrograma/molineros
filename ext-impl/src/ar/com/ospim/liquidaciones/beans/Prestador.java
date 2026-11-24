@@ -535,6 +535,31 @@ public class Prestador implements Serializable {
 		}
 	}
 	
+	private String emailOrdenCompra;
+	private String emailOrdenCompraOriginal;
+
+	public String getEmailOrdenCompra() {
+		return emailOrdenCompra;
+	}
+
+	public void setEmailOrdenCompra(String email) {
+		emailOrdenCompra = email == null || email.trim().length() == 0 ? null : email.trim();
+	}
+
+	public void cargarEmailOrdenCompra(String email) {
+		emailOrdenCompraOriginal = email;
+		setEmailOrdenCompra(email);
+	}
+
+	public String getEmailOrdenCompraOriginal() {
+		return emailOrdenCompraOriginal;
+	}
+
+	public boolean cambioEmailOrdenCompra() {
+		return emailOrdenCompraOriginal == null ? emailOrdenCompra != null
+				: !emailOrdenCompraOriginal.equals(emailOrdenCompra);
+	}
+
 	public List<ProfesionPrestador> getProfesiones() {
 		return profesiones;
 	}
