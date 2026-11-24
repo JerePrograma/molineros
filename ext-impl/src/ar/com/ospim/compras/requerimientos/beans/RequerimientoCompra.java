@@ -43,6 +43,7 @@ public class RequerimientoCompra {
     private String observaciones;
     private String observacionInterna;
 
+    private boolean empresaReabiertaPorOrden;
     private Integer idEstado;
     private String estadoDescripcion;
 
@@ -659,13 +660,21 @@ public class RequerimientoCompra {
         return WebKeysCompras.puedeEditarCotizacion(getEstado()) && bajaFecha == null;
     }
 
+    public boolean isEmpresaReabiertaPorOrden() {
+        return empresaReabiertaPorOrden;
+    }
+
+    public void setEmpresaReabiertaPorOrden(boolean valor) {
+        empresaReabiertaPorOrden = valor;
+    }
+
     public boolean puedeAdministrarPresupuestos() {
         if (bajaFecha != null) {
             return false;
         }
 
         return esSectorSinCotizacionPrestador()
-                ? WebKeysCompras.esPendiente(getEstado())
+                ? (empresaReabiertaPorOrden || WebKeysCompras.esPendiente(getEstado()))
                 : WebKeysCompras.puedeAdministrarPresupuestos(getEstado());
     }
 

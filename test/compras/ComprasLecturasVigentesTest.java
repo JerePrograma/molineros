@@ -11,9 +11,7 @@ import ar.com.ospim.compras.requerimientos.beans.RequerimientoCompra;
 import ar.com.ospim.compras.requerimientos.beans.RequerimientoCompraDetalle;
 import ar.com.ospim.compras.requerimientos.service.BusquedaRequerimientoCompraServiceImpl;
 
-/* Productive JDBC readers with mutable authoritative rows and no SQL functions.
- * The boundary records SELECT and supplies master values only for explicit joins.
- * SQL execution and QA query plans are a separate read-only verification. */
+/* Productive JDBC readers with simulated results from the PostgreSQL functions. */
 public class ComprasLecturasVigentesTest {
     private static int checks;
     private static String nombre = "Nombre vigente";
@@ -21,6 +19,7 @@ public class ComprasLecturasVigentesTest {
     private static String codigo = "NUEVO";
     private static boolean ausente;
     private static boolean vacio;
+    private static boolean reabierta;
     private static String lastSql;
     private static final Map<Integer,Object> binds = new HashMap<Integer,Object>();
 
@@ -30,6 +29,13 @@ public class ComprasLecturasVigentesTest {
         Connection con = connection();
         RequerimientoCompra r = service.getCabeceraRequerimiento(con, 41);
         eq("master affiliate name", nombre, r.getAfiliadoNombre());
+        check(!r.puedeAdministrarPresupuestos(), "empresa en cotizacion sin baja previa");
+        reabierta = true;
+        r = service.getCabeceraRequerimiento(con, 41);
+        check(r.isEmpresaReabiertaPorOrden() && r.puedeAdministrarPresupuestos(),
+                "una baja registrada permite readjudicar la empresa");
+        r.setBajaFecha(new java.util.Date());
+        check(!r.puedeAdministrarPresupuestos(), "un requerimiento inactivo no admite readjudicar");
         eq("requested requirement", Integer.valueOf(41), binds.get(Integer.valueOf(1)));
         nombre = "Nombre corregido";
         r = service.getCabeceraRequerimiento(con, 41);
@@ -53,9 +59,7 @@ public class ComprasLecturasVigentesTest {
         vacio = true;
         d = service.getDetalles(con, 41).get(0);
         eq("empty detail master clears copied text", null, d.getDescripcionNomenclador());
-        check(lastSql.indexOf("public.medicamentos") >= 0, "medication master joined");
-        check(lastSql.indexOf("public.prestador") >= 0, "provider master joined");
-        check(lastSql.indexOf("id_medicamento") >= 0, "medication identity retained");
+        eq("current detail function", "select * from compras.consulta_detalle_requerimiento(?)", lastSql);
         System.out.println("COMPRAS_LECTURAS_VIGENTES_OFFLINE_OK checks=" + checks);
     }
     private static Connection connection() {
@@ -64,16 +68,13 @@ public class ComprasLecturasVigentesTest {
                 if ("prepareCall".equals(m.getName())) throw new SQLException("No SQL functions installed in fixture");
                 if ("prepareStatement".equals(m.getName())) {
                     final String sql = ((String)a[0]).toLowerCase(); lastSql = sql;
-                    if (sql.indexOf("compras.get_") >= 0 || sql.indexOf("compras.requerimiento_base(") >= 0)
-                        throw new SQLException("No SQL functions installed in fixture");
-                    if (sql.indexOf("compras.requerimiento_detalle") >= 0)
-                        check(sql.indexOf("autorizaciones.nomenclador") >= 0, "canonical nomenclator joined");
-                    else check(sql.indexOf("public.afiliado") >= 0, "affiliate master joined");
+                    final boolean detail = "select * from compras.consulta_detalle_requerimiento(?)".equals(sql);
+                    check(detail || "select r.*, compras.empresa_reabierta_por_orden(r.id) as empresa_reabierta_oc from compras.consulta_requerimiento(?) r".equals(sql), "canonical reader");
                     binds.clear();
                     return Proxy.newProxyInstance(PreparedStatement.class.getClassLoader(), new Class[] {PreparedStatement.class}, new InvocationHandler() {
                         public Object invoke(Object p, Method m, Object[] a) throws Throwable {
                             if (m.getName().startsWith("set") && a != null && a.length > 1) {binds.put((Integer)a[0],a[1]);return null;}
-                            if ("executeQuery".equals(m.getName())) return rows(sql.indexOf("compras.requerimiento_detalle") >= 0);
+                            if ("executeQuery".equals(m.getName())) return rows(detail);
                             return defaultValue(m.getReturnType());
                         }
                     });
@@ -91,9 +92,11 @@ public class ComprasLecturasVigentesTest {
                 if ("wasNull".equals(m.getName())) return Boolean.valueOf(last == null);
                 if (m.getName().startsWith("get") && a != null) {
                     String key = String.valueOf(a[0]); last=null;
+                    if ("empresa_reabierta_oc".equals(key)) return Boolean.valueOf(reabierta);
+                    if ("sector_descripcion".equals(key)) last="RRHH";
                     if ("id".equals(key)) last=Integer.valueOf(detail?17:41);
                     if ("id_requerimiento".equals(key)) last=Integer.valueOf(41);
-                    if ("id_estado".equals(key)) last=Integer.valueOf(1);
+                    if ("id_estado".equals(key)) last=Integer.valueOf(2);
                     if ("afiliado_cuil_titular".equals(key)) last="20000000001";
                     if ("afiliado_int".equals(key)) last=Integer.valueOf(0);
                     if ("afiliado_nombre".equals(key) && !ausente && !vacio) last=nombre;

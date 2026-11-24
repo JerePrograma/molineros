@@ -63,6 +63,9 @@ public class ComprasComparativaRecuperacionActionTest {
     private static void tokens() throws Exception {
         Accion accion = new Accion(new String[] {"rol_cotizar_prueba"});
         Peticion p = peticion(); accion.ejecutar(p); sinGuardar(accion, p, "token omitido");
+        comprobar("explica formulario incompleto", ((String) p.atributos.get("comparativaError")).indexOf("confirmación del formulario") >= 0);
+        p = peticion(); p.sesionDisponible = false; accion.ejecutar(p); sinGuardar(accion, p, "sesion ausente");
+        comprobar("indica volver a ingresar", ((String) p.atributos.get("comparativaError")).indexOf("Vuelva a ingresar") >= 0);
         p = peticion(); p.parametros.put(RequerimientoCompraGuardadoToken.PARAMETRO, "desconocido");
         accion.ejecutar(p); sinGuardar(accion, p, "token desconocido");
         Peticion original = peticion(); token(original); p = peticion();
@@ -74,7 +77,7 @@ public class ComprasComparativaRecuperacionActionTest {
         Peticion repetida = copiarEnvio(p); accion.ejecutar(repetida);
         igual("doble envio no repite helper", Integer.valueOf(1), Integer.valueOf(accion.modelo.invocaciones));
         igual("doble envio no repite operacion", Integer.valueOf(1), Integer.valueOf(accion.modelo.guardados));
-        comprobar("doble envio informa rechazo", repetida.atributos.get("comparativaError") != null);
+        comprobar("doble envio indica consultar lo guardado", ((String) repetida.atributos.get("comparativaError")).indexOf("compruebe si los cambios ya se guardaron") >= 0);
         comprobar("doble envio sin falso exito", repetida.atributos.get("comparativaReparada") == null);
     }
 
@@ -196,6 +199,7 @@ public class ComprasComparativaRecuperacionActionTest {
         }
     }
     private static class Peticion implements InvocationHandler {
+        boolean sesionDisponible = true;
         final Map<String, String> parametros = new HashMap<String, String>();
         final Map<String, String> render = new HashMap<String, String>();
         final Map<String, Object> atributos = new HashMap<String, Object>();
@@ -204,7 +208,7 @@ public class ComprasComparativaRecuperacionActionTest {
         Object proxy() { return Proxy.newProxyInstance(getClass().getClassLoader(), new Class[] {ActionRequest.class, RenderRequest.class}, this); }
         public Object invoke(Object proxy, Method metodo, Object[] args) {
             String nombre = metodo.getName(); Map<String, Object> store = proxy instanceof PortletSession ? sesion : atributos;
-            if ("getPortletSession".equals(nombre)) return session;
+            if ("getPortletSession".equals(nombre)) return sesionDisponible ? session : null;
             if ("getAttribute".equals(nombre)) return store.get(args[0]);
             if ("setAttribute".equals(nombre)) { store.put((String) args[0], args[1]); return null; }
             if ("removeAttribute".equals(nombre)) { store.remove(args[0]); return null; }

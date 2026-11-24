@@ -1,4 +1,10 @@
+import ar.com.ospim.afiliados.NoSuchAfiliadoEntryException;
 import ar.com.ospim.autorizaciones.action.EditarReclamosEntryAction;
+import ar.com.ospim.autorizaciones.services.ReclamoPrestacionServiceImpl;
+import ar.com.ospim.autorizaciones.services.ReclamosPrestacionesServiceUtil;
+import com.liferay.portal.kernel.servlet.SessionMessages;
+import java.lang.reflect.Field;
+import javax.portlet.PortletSession;
 import ar.com.ospim.autorizaciones.beans.ReclamoPrestacional;
 import ar.com.ospim.autorizaciones.services.WebKeysAutorizaciones;
 import ar.com.ospim.compras.WebKeysCompras;
@@ -46,7 +52,7 @@ public class ComprasReclamoPrestacionalNavegacionTest {
     private static int fallidos;
 
     public static void main(String[] args) throws Exception {
-        for (int caso = 0; caso < 25; caso++) {
+        for (int caso = 0; caso < 28; caso++) {
             escenarios++;
             try {
                 ejecutar(caso);
@@ -61,6 +67,7 @@ public class ComprasReclamoPrestacionalNavegacionTest {
     }
 
     private static void ejecutar(int caso) throws Exception {
+        if (caso >= 25) { consultarTrasVinculoConfirmado(caso - 25); return; }
         if (caso >= 10) { ejecutarSeleccion(caso - 10); return; }
         Sesion sesion = new Sesion();
         ReclamoPrestacional anterior = new ReclamoPrestacional();
@@ -250,6 +257,61 @@ public class ComprasReclamoPrestacionalNavegacionTest {
             ReclamoPrestacionalCompraPrecargaHelper.validarContextoEditor(sesion.proxy, nonce, "compras", usuario, id);
         } catch (Exception esperado) { rechazo = true; }
         comprobar(rechazo, "Rechazar formulario anterior/usuario/ID incorrecto");
+    }
+
+    private static void consultarTrasVinculoConfirmado(final int caso) throws Exception {
+        final Sesion sesion = new Sesion();
+        final Sesion atributos = new Sesion();
+        Sesion sesionPortlet = new Sesion();
+        final PortletSession portlet = (PortletSession) Proxy.newProxyInstance(PortletSession.class.getClassLoader(),
+                new Class[] {PortletSession.class}, sesionPortlet);
+        RenderRequest request = (RenderRequest) Proxy.newProxyInstance(RenderRequest.class.getClassLoader(),
+                new Class[] {RenderRequest.class}, new InvocationHandler() {
+                    public Object invoke(Object objeto, Method metodo, Object[] args) {
+                        if ("getPortletSession".equals(metodo.getName())) { return portlet; }
+                        return atributos.invoke(objeto, metodo, args);
+                    }
+                });
+        for (String clave : CLAVES_EDITOR) { sesion.datos.put(clave, new Object()); }
+        sesionPortlet.datos.put(WebKeysAutorizaciones.RECLAMO_PRESTACION_EN_EDICION, new Object());
+        final ReclamoPrestacional guardado = new ReclamoPrestacional();
+        guardado.setId(70001);
+        final int[] lecturas = {0};
+        Field servicio = ReclamosPrestacionesServiceUtil.class.getDeclaredField("instance");
+        servicio.setAccessible(true);
+        Object anterior = servicio.get(null);
+        try {
+            servicio.set(null, new ReclamoPrestacionServiceImpl() {
+                public ReclamoPrestacional getReclamoPrestacional(int id) throws NoSuchAfiliadoEntryException {
+                    lecturas[0]++;
+                    comprobar(id == 70001, "Consulta el ID confirmado por la transaccion");
+                    comprobar(!sesion.datos.containsKey(WebKeysCompras.CONTEXTO_RECLAMO_PRESTACIONAL_COMPRA)
+                            && !sesion.datos.containsKey(WebKeysCompras.RECUPERACION_RECLAMO_PRESTACIONAL_COMPRA),
+                            "El borrador queda descartado antes de consultar");
+                    if (caso == 1) { throw new NoSuchAfiliadoEntryException("Titular no encontrado"); }
+                    return caso == 0 ? guardado : null;
+                }
+            });
+            Method consulta = EditarReclamosEntryAction.class.getDeclaredMethod("consultarReclamoCompraVinculado",
+                    Integer.TYPE, HttpSession.class, RenderRequest.class);
+            consulta.setAccessible(true);
+            Object resultado = consulta.invoke(new EditarReclamosEntryAction(), Integer.valueOf(70001), sesion.proxy, request);
+            comprobar(lecturas[0] == 1, "Una consulta, sin reintentos");
+            if (caso == 0) {
+                comprobar(resultado == guardado && !SessionMessages.contains(request, "insertCabOk"),
+                        "Consulta exitosa continua con el reclamo guardado");
+            } else {
+                comprobar(resultado == null && SessionMessages.contains(request, "insertCabOk"),
+                        "La consulta fallida o vacia activa el aviso del buscador");
+                comprobar("RP 70001 creado y vinculado. No se pudo mostrar el detalle.".equals(atributos.datos.get("msgCabOk")),
+                        "El aviso confirma el vinculo e identifica el RP");
+                for (String clave : CLAVES_EDITOR) {
+                    comprobar(!sesion.datos.containsKey(clave), "Borrador retirado al volver a la busqueda");
+                }
+                comprobar(!sesionPortlet.datos.containsKey(WebKeysAutorizaciones.RECLAMO_PRESTACION_EN_EDICION),
+                        "La sesion del portlet tampoco retiene el alta");
+            }
+        } finally { servicio.set(null, anterior); }
     }
 
     private static void comprobar(boolean condicion, String mensaje) {

@@ -21,6 +21,9 @@ $sources = @(
     'ext-impl\src\ar\com\ospim\compras\requerimientos\beans\RequerimientoCompraComparativa.java',
     'ext-impl\src\ar\com\ospim\compras\requerimientos\beans\RequerimientoCompraComparativaDetalle.java',
     'ext-impl\src\ar\com\ospim\compras\requerimientos\helper\RequerimientoCompraComparativaHelper.java',
+    'ext-impl\src\ar\com\ospim\compras\requerimientos\service\RequerimientoCompraComparativaServiceImpl.java',
+    'ext-impl\src\ar\com\ospim\compras\requerimientos\service\EditarRequerimientoCompraServiceImpl.java',
+    'ext-impl\src\ar\com\ospim\compras\requerimientos\service\FuncionesComprasJdbc.java',
     'test\compras\ComprasComparativaRecuperacionTest.java'
 ) | ForEach-Object { Join-Path $repoPath $_ }
 [IO.File]::WriteAllLines((Join-Path $artifactPath 'context.txt'), @(

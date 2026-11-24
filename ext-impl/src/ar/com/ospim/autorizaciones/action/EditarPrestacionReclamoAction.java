@@ -2,6 +2,7 @@ package ar.com.ospim.autorizaciones.action;
 
 import java.util.ArrayList;
 import java.util.Calendar;
+import java.util.Date;
 import java.util.List;
 
 import javax.portlet.PortletConfig;
@@ -60,6 +61,13 @@ public class EditarPrestacionReclamoAction  extends PortletAction {
 		int tipoEdicion= ParamUtil.getInteger(renderRequest, "tipoEdicion");
 		boolean GrabaEdicion= ParamUtil.getBoolean(renderRequest, "grabaedicion");
 		int estadoAprobaRechazado = ParamUtil.getInteger(renderRequest, "estadoAprobacion"); // 1 editado 2 autorizado 3 rechazado 
+        boolean edicionCompras = altaCompras && GrabaEdicion && estadoAprobaRechazado == 0;
+        String decisionComprobante = renderRequest.getParameter("aplicarComprobanteCompras");
+        boolean respuestaComprobante = edicionCompras && decisionComprobante != null;
+        boolean aplicarComprobanteCompras = respuestaComprobante && "true".equals(decisionComprobante);
+        if (respuestaComprobante) {
+            renderRequest.setAttribute("idRegistroEdicionComprobanteCompras", Integer.valueOf(idRegistro));
+        }
 		boolean recuperableSur= false; //ParamUtil.getBoolean(renderRequest, "recuperableSur");		
 		
 		String recuperableSurAux =   ParamUtil.getString(renderRequest, "recuperableSur","0");	
@@ -91,19 +99,12 @@ public class EditarPrestacionReclamoAction  extends PortletAction {
 		
 		String cpteTipo= ParamUtil.getString(renderRequest, "cpbte_tipo");
 		String cpteNro= ParamUtil.getString(renderRequest, "cpbte_nro");
-		int cpteDia=ParamUtil.getInteger(renderRequest,"cpbte_dia");
-		int cpteMes=ParamUtil.getInteger(renderRequest,"cpbte_mes");
-		int cpteAnio=ParamUtil.getInteger(renderRequest,"cpbte_anio");
 		Double cpbteCantidad  = ReclamosBaseAction.getImportePrestacionFromRequest(renderRequest, "cpbte_cantidad");
 		Double cpbteImporte= ReclamosBaseAction.getImportePrestacionFromRequest(renderRequest, "cpbte_importe");
 		Double cpbteTotal  = ReclamosBaseAction.getImportePrestacionFromRequest(renderRequest, "importeFC");
 		String cpteCUIT= ParamUtil.getString(renderRequest, "cpbte_cuit");
 		String cpteCUITSucursal= ParamUtil.getString(renderRequest, "cpbte_cuit_sucursal");
 		String cpteSucursal= ParamUtil.getString(renderRequest, "cpbte_sucursal");
-		
-		int fechaPrestacionDia = ParamUtil.getInteger(renderRequest, "fecha_prestacion_dia");
-		int fechaPrestacionMes = ParamUtil.getInteger(renderRequest, "fecha_prestacion_mes");
-		int fechaPrestacionAnio = ParamUtil.getInteger(renderRequest, "fecha_prestacion_anio");
 		
 		int idMedicamentoEdit = ParamUtil.getInteger(renderRequest, "id_medicamento_edit");
 		String nombreMedicamentoEdit = ParamUtil.getString(renderRequest, "nombre_medicamento_edit");
@@ -120,7 +121,7 @@ public class EditarPrestacionReclamoAction  extends PortletAction {
 
 		int  idPrestacionNomenclador = 0;
 		
-		if (nomSeleccionadoEdit==1){
+		if (!altaCompras && nomSeleccionadoEdit==1){
 			// buscar id de la prestacion
 			idPrestacionNomenclador=0;
 			List<Nomenclador> nomencladores = NomencladorServiceUtil.getListaNomenclador(tipoNomencladorEdit,"",0, codigoSeguimientoFiltroEdit,false,"");
@@ -134,26 +135,9 @@ public class EditarPrestacionReclamoAction  extends PortletAction {
             }     
 		}    
             
-		Calendar cpbteFecha = null;
-		try {
-			if(cpteAnio>0 && cpteDia > 0) {
-				cpbteFecha = Calendar.getInstance();
-				cpbteFecha.set(cpteAnio, cpteMes, cpteDia);
-			}	
-		}catch( Exception e) {		
-			cpbteFecha=null;	
-		}
-		
-		Calendar fechaPrestacion = null;
-		try {
-			if(fechaPrestacionAnio >0 && fechaPrestacionDia > 0) {
-				fechaPrestacion = Calendar.getInstance();
-				fechaPrestacion.set(fechaPrestacionAnio, fechaPrestacionMes, fechaPrestacionDia);
-			}	
-		}catch( Exception e) {		
-			fechaPrestacion=null;	
-		}
-		
+        Date cpbteFecha = leerFechaEdicion(renderRequest, "cpbte_", aplicarComprobanteCompras);
+        Date fechaPrestacion = leerFechaEdicion(renderRequest, "fecha_prestacion_", aplicarComprobanteCompras);
+
 		renderRequest.setAttribute("tipoEdicion", tipoEdicion);
 		
 		if ( WebKeysAutorizaciones.RECLAMO_PRESTACIONAL_SECCIONAL.equals(cmdSeccional)){
@@ -177,17 +161,24 @@ public class EditarPrestacionReclamoAction  extends PortletAction {
                  try {
                      Nomenclador canonicoCompra = ReclamoPrestacionalCompraPrecargaHelper.resolverNomencladorEdicion(
                              session, presta, tipoNomencladorEdit,
-                             codigoSeguimientoFiltroEdit, idPrestacionNomenclador,
+                             codigoSeguimientoFiltroEdit, ParamUtil.getInteger(renderRequest, "id_prestacion_nomenclador_edit"),
                              nomSeleccionadoEdit, idMedicamentoEdit);
                      if (canonicoCompra != null) {
                          idPrestacionNomenclador = canonicoCompra.getId_prestacion();
                          codigoSeguimientoFiltroEdit = canonicoCompra.getCodigo();
                          descripcionSeguimientoFiltroEdit = canonicoCompra.getDescripcion();
-                     } else if (presta.getId_medicamento() > 0) {
+                     } else {
+                         // La edicion de importes conserva la referencia historica de la fila.
                          idMedicamentoEdit = presta.getId_medicamento();
+                         nombreMedicamentoEdit = presta.getDescripcion();
+                         codigoSeguimientoFiltroEdit = presta.getCodigoPrestacion();
+                         descripcionSeguimientoFiltroEdit = presta.getDescripcion();
                      }
                  } catch (Exception errorSeleccionCompra) {
                      _log.error("No se pudo validar la referencia de origen de Compras.", errorSeleccionCompra);
+                     if (respuestaComprobante) {
+                         renderRequest.setAttribute("edicionComprobanteComprasConfirmada", Boolean.FALSE);
+                     }
                      SessionErrors.add(renderRequest, "error-seleccion-compras");
                      renderRequest.setAttribute("msgErrorSeleccionCompras",
                              "No se pudo validar la prestacion contra el detalle de origen vigente. Vuelva al requerimiento y reintente.");
@@ -196,23 +187,30 @@ public class EditarPrestacionReclamoAction  extends PortletAction {
                              : "portlet.autorizaciones.reclamosprestacionales.prestacion_reclamo");
                  }
              }
-             boolean aplicarDatosCompras = altaCompras && estadoAprobaRechazado == 0
-                     && !PrestacionesReclamo.ESTADOS.BAJA.equals(presta.getEstado());
-             boolean aplicarNumeroCompras = aplicarDatosCompras && ParamUtil.getBoolean(renderRequest, "aplicarNumeroCompras");
-             boolean aplicarFechaCompras = aplicarDatosCompras && ParamUtil.getBoolean(renderRequest, "aplicarFechaCompras");
-             boolean aplicarComprobanteOTR = ParamUtil.getBoolean(renderRequest, "aplicarComprobanteOTR")
-                     && estadoAprobaRechazado == 0
+             boolean consentimientoOTR = ParamUtil.getBoolean(renderRequest, "aplicarComprobanteOTR");
+             boolean aplicarComprobanteOTR = !altaCompras && consentimientoOTR && estadoAprobaRechazado == 0
                      && "OTR".equals(presta.getComprobanteTipo())
                      && !PrestacionesReclamo.ESTADOS.BAJA.equals(presta.getEstado())
                      && ("FCP".equals(cpteTipo) || "RCB".equals(cpteTipo) || "AUT".equals(cpteTipo));
-             if (aplicarFechaCompras) {
-                 String errorFecha = ValidarReclamo.validarFechaEmisionCompras(
-                         listaPrestacionesReclamo, presta,
-                         fechaPrestacion != null ? fechaPrestacion.getTime() : null,
-                         cpbteFecha != null ? cpbteFecha.getTime() : null);
-                 if (errorFecha != null) {
+             if (edicionCompras) {
+                 String error = null;
+                 if (PrestacionesReclamo.ESTADOS.BAJA.equals(presta.getEstado())) {
+                     error = "La prestación editada está de baja.";
+                 } else if (decisionComprobante == null && (consentimientoOTR
+                         || ParamUtil.getBoolean(renderRequest, "aplicarNumeroCompras")
+                         || ParamUtil.getBoolean(renderRequest, "aplicarFechaCompras"))) {
+                     error = "Vuelva a abrir la edición para confirmar los datos del comprobante en conjunto.";
+                 } else if (respuestaComprobante && !aplicarComprobanteCompras && !"false".equals(decisionComprobante)) {
+                     error = "La confirmación de los datos del comprobante no es válida.";
+                 } else if (aplicarComprobanteCompras) {
+                     error = ValidarReclamo.validarComprobanteCompartidoCompras(cpteTipo, cpbteLetra,
+                             cpteSucursal, cpteNro, cpteCUIT, cpteCUITSucursal,
+                             listaPrestacionesReclamo, presta, fechaPrestacion, cpbteFecha);
+                 }
+                 if (error != null) {
+                     renderRequest.setAttribute("edicionComprobanteComprasConfirmada", Boolean.FALSE);
                      SessionErrors.add(renderRequest, "error-fecha-comprobante-compras");
-                     renderRequest.setAttribute("msgErrorFechaComprobanteCompras", errorFecha);
+                     renderRequest.setAttribute("msgErrorFechaComprobanteCompras", error);
                      return mapping.findForward(WebKeysAutorizaciones.RECLAMO_PRESTACIONAL_SECCIONAL.equals(cmdSeccional)
                              ? "portlet.autorizaciones.reclamosprestacionales.prestacion_reclamo_seccional"
                              : "portlet.autorizaciones.reclamosprestacionales.prestacion_reclamo");
@@ -243,16 +241,20 @@ public class EditarPrestacionReclamoAction  extends PortletAction {
 			    presta.setEstadoRechazoAprobado(!PrestacionesReclamo.ESTADOS.BAJA.equals(presta.getEstado()) ? estadoAprobaRechazado : 0);
 			    presta.setIdRegistro(idRegistro);
 			    presta.setComprobanteCantidad(cpbteCantidad);
-			    presta.setComprobanteFecha(cpbteFecha!=null?cpbteFecha.getTime():null);
+			    presta.setComprobanteFecha(cpbteFecha);
 			    presta.setComprobanteImporte(StringUtils.checkNotEmpty(cpbteImporte)?cpbteImporte:null);
 			    presta.setComprobanteNro(StringUtils.checkNotEmpty(cpteNro)?cpteNro:null);
 			    presta.setComprobanteTipo(StringUtils.checkNotEmpty(cpteTipo)?cpteTipo:null);
 			    presta.setComprobanteTotal(StringUtils.checkNotEmpty(cpbteTotal)?cpbteTotal:null);
-			    presta.setComprobanteCUIT(cpteCUIT);
 			    presta.setComprobanteSucursal(cpteSucursal);
 			    presta.setComprobanteLetra(cpbteLetra);
-			    presta.setComprobanteCUITSucursal(cpteCUITSucursal);
-			    presta.setFechaPrestacion(fechaPrestacion!=null?fechaPrestacion.getTime():null);
+                if (edicionCompras) {
+                    asignarEmisorCompras(presta, cpteCUIT, cpteCUITSucursal, null);
+                } else {
+                    presta.setComprobanteCUIT(cpteCUIT);
+                    presta.setComprobanteCUITSucursal(cpteCUITSucursal);
+                }
+			    presta.setFechaPrestacion(fechaPrestacion);
 			    presta.setId_medicamento(idMedicamentoEdit);
 			    presta.setId_prestacion(idPrestacionNomenclador); 
 			    if (idMedicamentoEdit != 0){
@@ -263,33 +265,22 @@ public class EditarPrestacionReclamoAction  extends PortletAction {
 			    	presta.setDescripcion(descripcionSeguimientoFiltroEdit);	
 			    }
 
-                if (aplicarComprobanteOTR) {
+                if (aplicarComprobanteCompras || aplicarComprobanteOTR) {
                     for (PrestacionesReclamo otra : listaPrestacionesReclamo) {
-                        if (otra != presta && "OTR".equals(otra.getComprobanteTipo())
-                                && !PrestacionesReclamo.ESTADOS.BAJA.equals(otra.getEstado())) {
-                            otra.setComprobanteTipo(presta.getComprobanteTipo());
-                            otra.setComprobanteLetra(presta.getComprobanteLetra());
-                            otra.setComprobanteSucursal(presta.getComprobanteSucursal());
-                            otra.setComprobanteNro(presta.getComprobanteNro());
-                            if (!PrestacionesReclamo.ESTADOS.NUEVO.equals(otra.getEstado())) {
-                                otra.setEstado(PrestacionesReclamo.ESTADOS.MODIF);
-                            }
+                        if (otra == presta || PrestacionesReclamo.ESTADOS.BAJA.equals(otra.getEstado())
+                                || (aplicarComprobanteOTR && !"OTR".equals(otra.getComprobanteTipo()))) {
+                            continue;
                         }
-                    }
-                }
-
-                if (aplicarNumeroCompras || aplicarFechaCompras) {
-                    for (PrestacionesReclamo otra : listaPrestacionesReclamo) {
-                        if (otra != presta && !PrestacionesReclamo.ESTADOS.BAJA.equals(otra.getEstado())) {
-                            if (aplicarNumeroCompras) {
-                                otra.setComprobanteNro(presta.getComprobanteNro());
-                            }
-                            if (aplicarFechaCompras) {
-                                otra.setComprobanteFecha(presta.getComprobanteFecha());
-                            }
-                            if (!PrestacionesReclamo.ESTADOS.NUEVO.equals(otra.getEstado())) {
-                                otra.setEstado(PrestacionesReclamo.ESTADOS.MODIF);
-                            }
+                        otra.setComprobanteTipo(presta.getComprobanteTipo());
+                        otra.setComprobanteLetra(presta.getComprobanteLetra());
+                        otra.setComprobanteSucursal(presta.getComprobanteSucursal());
+                        otra.setComprobanteNro(presta.getComprobanteNro());
+                        if (aplicarComprobanteCompras) {
+                            otra.setComprobanteFecha(new Date(cpbteFecha.getTime()));
+                            asignarEmisorCompras(otra, cpteCUIT, cpteCUITSucursal, presta.getComprobanteRazonSocial());
+                        }
+                        if (!PrestacionesReclamo.ESTADOS.NUEVO.equals(otra.getEstado())) {
+                            otra.setEstado(PrestacionesReclamo.ESTADOS.MODIF);
                         }
                     }
                 }
@@ -298,6 +289,9 @@ public class EditarPrestacionReclamoAction  extends PortletAction {
 			    session.removeAttribute(WebKeysAutorizaciones.PRESTACION_EN_PROCESO_DE_EDICION   );
 			    listaPrestacionesReclamo.add(presta);
 			    session.setAttribute(WebKeysAutorizaciones.LISTADO_PRESTACIONES_RECLAMOS_EN_SESION, listaPrestacionesReclamo);
+                if (respuestaComprobante) {
+                    renderRequest.setAttribute("edicionComprobanteComprasConfirmada", Boolean.TRUE);
+                }
 			    
 				if (WebKeysAutorizaciones.RECLAMO_PRESTACIONAL_SECCIONAL.equals(cmdSeccional)){
 					return mapping.findForward("portlet.autorizaciones.reclamosprestacionales.prestacion_reclamo_seccional");	
@@ -330,6 +324,35 @@ public class EditarPrestacionReclamoAction  extends PortletAction {
 		                            
 	        }
 	}
+
+    private static void asignarEmisorCompras(PrestacionesReclamo fila, String cuit, String sucursal, String razonSocial) {
+        // Al reabrir el editor se consulta el padrón si falta el nombre para esta identidad.
+        String cuitAnterior = fila.getComprobanteCUIT();
+        boolean mismoEmisor = cuitAnterior != null && cuit.replace("-", "").equals(cuitAnterior.replace("-", ""))
+                && sucursal.equals(fila.getComprobanteCUITSucursal());
+        if (!mismoEmisor || StringUtils.checkNotEmpty(razonSocial)) {
+            fila.setComprobanteRazonSocial(razonSocial);
+        }
+        fila.setComprobanteCUIT(cuit);
+        fila.setComprobanteCUITSucursal(sucursal);
+    }
+
+    private static Date leerFechaEdicion(RenderRequest request, String prefijo, boolean estricta) {
+        int anio = ParamUtil.getInteger(request, prefijo + "anio");
+        int dia = ParamUtil.getInteger(request, prefijo + "dia");
+        if (anio <= 0 || dia <= 0) {
+            return null;
+        }
+        int mes = ParamUtil.getInteger(request, prefijo + "mes", estricta ? -1 : 0);
+        Calendar fecha = Calendar.getInstance();
+        fecha.setLenient(!estricta);
+        fecha.set(anio, mes, dia);
+        try {
+            return fecha.getTime();
+        } catch (IllegalArgumentException e) {
+            return null;
+        }
+    }
 
     /**
      * Completa la razón social desde el padrón únicamente cuando la

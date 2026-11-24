@@ -99,6 +99,11 @@ import ar.com.ospim.util.StringUtils;
             if (actual != null && actual.getId_reclamo() != ParamUtil.getInteger(actionRequest, "id_reclamosel", 0)) {
                 throw new Exception("El formulario ya no corresponde a la edicion actual.");
             }
+            if (contextoProcesado != null) {
+                RequerimientoCompraReclamoPrestacionalServiceUtil.cancelarBorrador(
+                        contextoProcesado.getIdRequerimientoCompra(), contextoProcesado.getNonce(),
+                        PortalUtil.getUser(actionRequest).getScreenName());
+            }
             ReclamoPrestacionalCompraPrecargaHelper.limpiarEstadoEditorReclamoPrestacional(session);
             actionResponse.setRenderParameter("struts_action", "/autorizaciones/view");
             actionResponse.setRenderParameter("tabs1", "reclamos-prestacionales");
@@ -382,11 +387,33 @@ import ar.com.ospim.util.StringUtils;
 			
 			if(cmd.equals(Constants.DELETE)){
 				
-				try {
-				  new ar.com.ospim.compras.requerimientos.helper.RequerimientoCompraReclamoPrestacionalHelper()
+                boolean seccional = "/autorizaciones/editar_reclamosprestaciones_seccional_entry".equals(mapping.getPath());
+                String buscador = seccional ? "portlet.autorizaciones.reclamosprestacionales.busqueda.search.seccional"
+                        : "portlet.autorizaciones.reclamosprestacionales.busqueda.search";
+                try {
+                    String rolBaja = seccional ? WebKeysAutorizaciones.ABM_RECLAMOS_PRESTACIONALES_PRECARGA
+                            : WebKeysAutorizaciones.ROL_ABM_RECLAM_PREST;
+                    if (!PermissionUtil.userContainsRole(user, rolBaja)) {
+                        throw new IllegalStateException("No posee permisos para eliminar el Reclamo Prestacional.");
+                    }
+                    if (reclamoPrestacionalBase == null || ReclamoPrestacional.ESTADOSRECLAMO.CERRADO.equals(reclamoPrestacionalBase.getEstadoReclamo())
+                            || (seccional && (!WebKeysAutorizaciones.RECLAMO_PRESTACIONAL_SECCIONAL.equals(cmdAction)
+                                || (!"0".equals(seccionalDefecto) && !seccionalDefecto.equals(
+                                        String.valueOf(reclamoPrestacionalBase.getIdSeccional())))))) {
+                        throw new IllegalStateException("El reclamo no admite la baja desde este buscador.");
+                    }
+                    new ar.com.ospim.compras.requerimientos.helper.RequerimientoCompraReclamoPrestacionalHelper()
                             .borrarReclamoPrestacional(idReclamoDeBuscador, user);
-				  
-				  	//buscar el reclamo para obtener idExterno
+                } catch (Exception e) {
+                    _log.error("No se confirmo la baja del RP " + idReclamoDeBuscador, e);
+                    SessionErrors.add(renderRequest, "error-baja-reclamo-compras");
+                    renderRequest.setAttribute("msgErrorBajaReclamo", e instanceof IllegalStateException
+                            ? e.getMessage() : "No se pudo confirmar la baja del reclamo. Consulte su estado antes de reintentar.");
+                    return mapping.findForward(buscador);
+                }
+
+                try {
+                    //buscar el reclamo para obtener idExterno
 			        ReclamoPrestacional rp = ReclamosPrestacionesServiceUtil.getReclamoPrestacional(idReclamoDeBuscador);
 
 			        if (rp != null) {
@@ -408,11 +435,11 @@ import ar.com.ospim.util.StringUtils;
 			            }
 			        }
 
-			    } catch (Exception e) {
-			        _log.error("Error eliminando reclamo");
-			    }
-				
-				  BusquedaReclamosPrestacionalesFiltro filtro = null ;
+                } catch (Exception e) {
+                    _log.error("No se pudo consultar el reintegro externo despues de la baja confirmada.", e);
+                }
+
+                  BusquedaReclamosPrestacionalesFiltro filtro = null ;
 				  
 				  filtro =  (BusquedaReclamosPrestacionalesFiltro) session.getAttribute(WebKeysAutorizaciones.BUSQUEDA_RECLAMOS_PRESTACIONALES_FILTRO);
 				  
@@ -421,11 +448,7 @@ import ar.com.ospim.util.StringUtils;
 				  portletSession.removeAttribute(WebKeysAutorizaciones.BUSQUEDA_RECLAMOS_PRESTACIONALES);
 				  portletSession.setAttribute(WebKeysAutorizaciones.BUSQUEDA_RECLAMOS_PRESTACIONALES,	busqueda);
 			      idReclamoDeBuscador=0;
-			      if ( WebKeysAutorizaciones.RECLAMO_PRESTACIONAL_SECCIONAL.equals(cmdAction)){
-						return mapping.findForward("portlet.autorizaciones.reclamosprestacionales.busqueda.search.seccional");
-				  }else{	
-						return mapping.findForward("portlet.autorizaciones.reclamosprestacionales.busqueda.search");
-				  }
+			      return mapping.findForward(buscador);
 			}
 			if(cmd.equals("cerrar")){
 
@@ -796,7 +819,6 @@ import ar.com.ospim.util.StringUtils;
 								.getReclamoPrestacional(idReclamo);
 					} else {
 						boolean reservaCompraTomada = false;
-						int idReclamoCreado = 0;
 						String usuarioActual =
 								user != null ? user.getScreenName() : "sistema";
 
@@ -830,7 +852,7 @@ import ar.com.ospim.util.StringUtils;
 
 							reservaCompraTomada = true;
 
-                            idReclamoCreado =
+                            idReclamo =
                                     RequerimientoCompraReclamoPrestacionalServiceUtil
                                             .crearYVincular(
                                                     contextoCompra
@@ -844,34 +866,9 @@ import ar.com.ospim.util.StringUtils;
                                                     contextoCompra
                                             );
 
-                            reclamoPrestacional =
-                                    ReclamosPrestacionesServiceUtil
-                                            .getReclamoPrestacional(
-                                                    idReclamoCreado
-                                            );
-
-                            if (reclamoPrestacional == null) {
-                                throw new Exception(
-                                        "El Reclamo Prestacional fue creado, "
-                                                + "pero no pudo recuperarse."
-                                );
-                            }
-
-                            idReclamo =
-                                    idReclamoCreado;
-
-                            session.removeAttribute(
-                                    WebKeysCompras
-                                            .CONTEXTO_RECLAMO_PRESTACIONAL_COMPRA
-                            );
 						} catch (Exception e) {
 							if (reservaCompraTomada) {
-								registrarFalloVinculacionCompra(
-										contextoCompra,
-										idReclamoCreado,
-										e,
-										usuarioActual
-								);
+								liberarReservaCompra(contextoCompra, usuarioActual);
 							}
 
 							_log.error(
@@ -885,7 +882,7 @@ import ar.com.ospim.util.StringUtils;
 							);
 							renderRequest.setAttribute(
 									"msgErrorReclamoCompras",
-									mensajeSeguroVinculacion(e, idReclamoCreado)
+									mensajeSeguroVinculacion(e)
 							);
 							renderRequest.setAttribute(
 									Constants.CMD,
@@ -897,6 +894,11 @@ import ar.com.ospim.util.StringUtils;
 									"portlet.autorizaciones.reclamosprestacionales."
 											+ "editar_reclamos_entry"
 							));
+						}
+
+						reclamoPrestacional = consultarReclamoCompraVinculado(idReclamo, session, renderRequest);
+						if (reclamoPrestacional == null) {
+							return mapping.findForward("portlet.autorizaciones.reclamosprestacionales.busqueda.search");
 						}
 					}
 					
@@ -1318,56 +1320,38 @@ import ar.com.ospim.util.StringUtils;
 		return requerimiento;
 	}
 
-	private void registrarFalloVinculacionCompra(
-			ReclamoPrestacionalCompraContexto contexto,
-			int idReclamoCreado,
-			Exception error,
-			String usuario) {
-
+	private ReclamoPrestacional consultarReclamoCompraVinculado(int idReclamo,
+			HttpSession session, RenderRequest request) {
+		session.removeAttribute(WebKeysCompras.CONTEXTO_RECLAMO_PRESTACIONAL_COMPRA);
+		session.removeAttribute(WebKeysCompras.RECUPERACION_RECLAMO_PRESTACIONAL_COMPRA);
 		try {
-			if (idReclamoCreado > 0) {
-				RequerimientoCompraReclamoPrestacionalServiceUtil
-						.marcarErrorPosteriorAlInsert(
-								contexto.getIdRequerimientoCompra(),
-								contexto.getNonce(),
-								idReclamoCreado,
-								error != null ? error.getMessage() : null,
-								usuario
-						);
-			} else {
-				RequerimientoCompraReclamoPrestacionalServiceUtil
-						.liberarReserva(
-								contexto.getIdRequerimientoCompra(),
-								contexto.getNonce(),
-								usuario
-						);
+			ReclamoPrestacional reclamo = ReclamosPrestacionesServiceUtil.getReclamoPrestacional(idReclamo);
+			if (reclamo != null) {
+				return reclamo;
 			}
-		} catch (Exception compensacionError) {
-			_log.error(
-					"No se pudo compensar la reserva del Reclamo "
-							+ "Prestacional iniciado desde Compras. "
-							+ "idRequerimiento="
-							+ contexto.getIdRequerimientoCompra()
-							+ ", idReclamo="
-							+ idReclamoCreado,
-					compensacionError
-			);
+			_log.warn("La consulta del RP vinculado no devolvió datos. idReclamo=" + idReclamo);
+		} catch (Exception e) {
+			_log.warn("No se pudo consultar el RP vinculado. idReclamo=" + idReclamo, e);
+		}
+
+		ReclamoPrestacionalCompraPrecargaHelper.limpiarEstadoEditorReclamoPrestacional(session);
+		request.getPortletSession().removeAttribute(WebKeysAutorizaciones.RECLAMO_PRESTACION_EN_EDICION);
+		SessionMessages.add(request, "insertCabOk");
+		request.setAttribute("msgCabOk", "RP " + idReclamo + " creado y vinculado. No se pudo mostrar el detalle.");
+		return null;
+	}
+
+	private void liberarReservaCompra(ReclamoPrestacionalCompraContexto contexto, String usuario) {
+		try {
+			RequerimientoCompraReclamoPrestacionalServiceUtil.liberarReserva(
+					contexto.getIdRequerimientoCompra(), contexto.getNonce(), usuario);
+		} catch (Exception e) {
+			_log.error("No se pudo liberar la reserva del RP. idRequerimiento="
+					+ contexto.getIdRequerimientoCompra(), e);
 		}
 	}
 
-	private String mensajeSeguroVinculacion(
-			Exception error,
-			int idReclamoCreado) {
-
-		if (idReclamoCreado > 0) {
-			return "El Reclamo Prestacional "
-					+ idReclamoCreado
-					+ " fue creado, pero no pudo vincularse "
-					+ "completamente con Compras. "
-					+ "No intente crearlo nuevamente; "
-					+ "requiere reconciliacion.";
-		}
-
+	private String mensajeSeguroVinculacion(Exception error) {
 		if (error != null
 				&& !WebKeysCompras.isEmpty(error.getMessage())) {
 			return error.getMessage();

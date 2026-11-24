@@ -1,7 +1,13 @@
 package ar.com.ospim.compras.requerimientos.beans;
 
 import java.io.Serializable;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Map;
 import ar.com.ospim.autorizaciones.beans.ReclamoPrestacional;
+import ar.com.ospim.compras.WebKeysCompras;
 
 /**
  * Contexto temporal utilizado para transferir desde Compras hacia
@@ -40,6 +46,7 @@ public class ReclamoPrestacionalCompraContexto
     private ReclamoPrestacional reclamoEnEdicion;
     /* Identidad server-side; no son valores de configuracion ni datos HTTP. */
     private java.util.Map<Integer, Integer> detallesOrigen;
+    private Map<Integer, List<Serializable>> referenciasOrigen;
 
     // En un stream anterior el campo ausente toma false, conservando UID 1L.
     private boolean formatoConIdentidadEditor = true;
@@ -157,6 +164,63 @@ public class ReclamoPrestacionalCompraContexto
             throw new IllegalArgumentException("La precarga debe identificar sus detalles de origen.");
         }
         detallesOrigen = new java.util.HashMap<Integer, Integer>(detalles);
+        referenciasOrigen = null;
+    }
+
+    public void definirDetallesOrigen(Map<Integer, Integer> filas, List<RequerimientoCompraDetalle> detalles) {
+        Map<Integer, List<Serializable>> referencias = obtenerReferencias(detalles);
+        if (filas == null || referencias.size() != filas.size()
+                || !referencias.keySet().equals(new HashSet<Integer>(filas.values()))) {
+            throw new IllegalArgumentException("Las filas de la precarga no coinciden con sus detalles de origen.");
+        }
+        definirDetallesOrigen(filas);
+        referenciasOrigen = referencias;
+    }
+
+    public void validarDetalleOrigen(RequerimientoCompraDetalle detalle) throws Exception {
+        if (referenciasOrigen == null || detalle == null
+                || !referenciaDetalle(detalle).equals(referenciasOrigen.get(detalle.getId()))) {
+            throw new Exception("No se puede confirmar la referencia de origen. Vuelva a abrir el reclamo desde el requerimiento.");
+        }
+    }
+
+    public void validarDetallesOrigen(List<RequerimientoCompraDetalle> detalles) throws Exception {
+        if (referenciasOrigen == null || detalles == null || !referenciasOrigen.equals(obtenerReferencias(detalles))) {
+            throw new Exception("Los detalles del requerimiento cambiaron o el borrador es anterior. Vuelva a abrir el reclamo desde el requerimiento.");
+        }
+    }
+
+    private static Map<Integer, List<Serializable>> obtenerReferencias(List<RequerimientoCompraDetalle> detalles) {
+        Map<Integer, List<Serializable>> referencias = new HashMap<Integer, List<Serializable>>();
+        for (RequerimientoCompraDetalle detalle : detalles) {
+            if (detalle != null && (detalle.getIdInt() <= 0
+                    || referencias.put(detalle.getId(), referenciaDetalle(detalle)) != null)) {
+                throw new IllegalArgumentException("El requerimiento contiene un detalle sin identidad o duplicado.");
+            }
+        }
+        return referencias;
+    }
+
+    private static List<Serializable> referenciaDetalle(RequerimientoCompraDetalle detalle) {
+        List<Serializable> referencia = new ArrayList<Serializable>();
+        referencia.add(detalle.getTipoItemNormalizado());
+        referencia.add(detalle.getIdTipoPrestacion());
+        referencia.add(detalle.getCantidad());
+        referencia.add(WebKeysCompras.normalizarImporte(detalle.getPrecioUnitarioEstimado()));
+        referencia.add(WebKeysCompras.normalizarImporte(detalle.getPrecioTotalEstimado()));
+        referencia.add(detalle.getIdPrestador());
+        referencia.add(detalle.getPrestadorCuitVisible().replaceAll("[^0-9]", ""));
+        if (detalle.esNomenclador()) {
+            referencia.add(detalle.getIdPrestacion());
+            referencia.add(detalle.getIdTipoNomenclador());
+            referencia.add(detalle.getCodigoNomenclador());
+        } else if (detalle.esMedicamento()) {
+            referencia.add(detalle.getIdMedicamento());
+            referencia.add(detalle.getTroquel());
+        } else {
+            referencia.add(detalle.getObservaciones());
+        }
+        return referencia;
     }
 
     public Integer getIdDetalleOrigen(int idRegistro) {

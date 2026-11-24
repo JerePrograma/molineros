@@ -32,6 +32,7 @@ public class ComprasAutorizacionReservaJdbcTest {
         final List<Sentencia> sentencias = new ArrayList<Sentencia>();
         int commits;
         int rollbacks;
+        int resultadosAbiertos;
         int resultadosCerrados;
         boolean fallar;
         boolean huellaPresente = true;
@@ -61,6 +62,11 @@ public class ComprasAutorizacionReservaJdbcTest {
         final String sql;
         final Map<Integer,Object> parametros = new HashMap<Integer,Object>();
         boolean cerrada;
+        private Map<String,Object> contador(int filas) {
+            Map<String,Object> valor = new HashMap<String,Object>();
+            valor.put("afectadas", Integer.valueOf(filas));
+            return valor;
+        }
         Sentencia(JDBC jdbc, String sql) { this.jdbc = jdbc; this.sql = sql; }
         public Object invoke(Object proxy, Method metodo, Object[] args) throws Throwable {
             String n = metodo.getName();
@@ -69,46 +75,45 @@ public class ComprasAutorizacionReservaJdbcTest {
             if ("executeUpdate".equals(n) || "executeQuery".equals(n)) {
                 if (jdbc.fallar) throw new SQLException("Fallo JDBC de prueba.");
             }
-            if ("executeUpdate".equals(n)) {
-                if (sql.startsWith("INSERT INTO compras.requerimiento_autorizacion_notificacion")) {
-                    verificar(sql.indexOf("ON CONFLICT (id_requerimiento) DO NOTHING") >= 0,
-                            "La reserva no reemplaza una notificacion previa.");
-                    Integer id = (Integer) parametros.get(Integer.valueOf(1));
-                    if (jdbc.filas.containsKey(id)) return Integer.valueOf(0);
-                    Map<String,Object> fila = new HashMap<String,Object>();
-                    fila.put("token", parametros.get(Integer.valueOf(2)));
-                    fila.put("estado_envio", "ENVIANDO");
-                    fila.put("alta_usr", parametros.get(Integer.valueOf(3)));
-                    jdbc.filas.put(id, fila);
-                    return Integer.valueOf(1);
-                }
-                verificar(sql.indexOf("AND token = ? AND estado_envio = 'ENVIANDO'") >= 0,
-                        "Finalizacion exige token de reserva y estado en curso.");
-                verificar(sql.indexOf("resultado_smtp = ?") >= 0,
-                        "El resultado SMTP se registra separado del estado de reserva.");
-                Integer id = (Integer) parametros.get(Integer.valueOf(3));
-                Map<String,Object> fila = jdbc.filas.get(id);
-                if (fila == null || !"ENVIANDO".equals(fila.get("estado_envio"))
-                        || !fila.get("token").equals(parametros.get(Integer.valueOf(4)))) return Integer.valueOf(0);
-                fila.put("estado_envio", parametros.get(Integer.valueOf(1)));
-                fila.put("resultado_smtp", parametros.get(Integer.valueOf(2)));
-                return Integer.valueOf(1);
+            if ("execute".equals(n) && sql.contains("compras.bloquear_documentos_autorizacion(")) {
+                if (jdbc.fallar) throw new SQLException("Fallo JDBC de prueba.");
+                return Boolean.TRUE;
             }
             if ("executeQuery".equals(n)) {
                 Map<String,Object> encontrada;
-                if (sql.startsWith("SELECT md5(")) {
+                if (sql.contains("compras.insertar_reserva_correo_autorizacion(")) {
+                    Integer id = (Integer) parametros.get(Integer.valueOf(1));
+                    int afectadas = 0;
+                    if (!jdbc.filas.containsKey(id)) {
+                        Map<String,Object> reserva = new HashMap<String,Object>();
+                        reserva.put("token", parametros.get(Integer.valueOf(2)));
+                        reserva.put("estado_envio", "ENVIANDO");
+                        reserva.put("alta_usr", parametros.get(Integer.valueOf(3)));
+                        jdbc.filas.put(id, reserva);
+                        afectadas = 1;
+                    }
+                    encontrada = contador(afectadas);
+                } else if (sql.contains("compras.finalizar_reserva_correo_autorizacion(")) {
+                    Integer id = (Integer) parametros.get(Integer.valueOf(3));
+                    Map<String,Object> reserva = jdbc.filas.get(id);
+                    int afectadas = 0;
+                    if (reserva != null && "ENVIANDO".equals(reserva.get("estado_envio"))
+                            && reserva.get("token").equals(parametros.get(Integer.valueOf(4)))) {
+                        reserva.put("estado_envio", parametros.get(Integer.valueOf(1)));
+                        reserva.put("resultado_smtp", parametros.get(Integer.valueOf(2)));
+                        afectadas = 1;
+                    }
+                    encontrada = contador(afectadas);
+                } else if (sql.contains("compras.consulta_huella_autorizacion(")) {
                     encontrada = jdbc.huellaPresente ? new HashMap<String,Object>() : null;
                     if (encontrada != null) encontrada.put("huella", jdbc.huella);
-                } else if (sql.indexOf("compras.requerimiento_autorizacion_notificacion") >= 0) {
-                    verificar(sql.indexOf("WHERE id_requerimiento = ? FOR UPDATE") >= 0,
-                            "La lectura de reserva utiliza el bloqueo transaccional existente.");
+                } else if (sql.contains("compras.bloquear_reserva_correo_autorizacion(")) {
                     encontrada = jdbc.filas.get(parametros.get(Integer.valueOf(1)));
                 } else {
-                    verificar(sql.indexOf("FOR UPDATE") >= 0,
-                            "Cada consulta previa a la huella bloquea sus filas.");
-                    encontrada = null;
+                    throw new SQLException("Consulta inesperada: " + sql);
                 }
                 final Map<String,Object> fila = encontrada;
+                jdbc.resultadosAbiertos++;
                 return Proxy.newProxyInstance(getClass().getClassLoader(), new Class[] {ResultSet.class},
                         new InvocationHandler() {
                             boolean consumido;
@@ -119,6 +124,7 @@ public class ComprasAutorizacionReservaJdbcTest {
                                     consumido = true;
                                     return Boolean.valueOf(disponible);
                                 }
+                                if ("getInt".equals(nombre)) return fila.get("afectadas");
                                 if ("getString".equals(nombre)) {
                                     if ("huella".equals(a[0]) && jdbc.fallarLecturaHuella) {
                                         throw new SQLException("Fallo al leer huella de prueba.");
@@ -188,11 +194,11 @@ public class ComprasAutorizacionReservaJdbcTest {
         for (int i = 0; i < jdbc.sentencias.size(); i++) {
             Sentencia s = jdbc.sentencias.get(i);
             verificar(s.cerrada, "Toda sentencia se cierra incluso ante excepcion.");
-            verificar(s.sql.indexOf("compras.requerimiento_autorizacion_notificacion") >= 0
+            verificar(s.sql.contains("reserva_correo_autorizacion(")
                     && s.sql.indexOf("requerimiento_cotizacion_prestador") < 0,
                     "No se modifica estado de compra ni notificaciones a prestadores.");
         }
-        verificar(jdbc.resultadosCerrados == 2, "Los resultados existentes y vacios se cierran.");
+        verificar(jdbc.resultadosAbiertos > 0 && jdbc.resultadosCerrados == jdbc.resultadosAbiertos, "Los resultados existentes y vacios se cierran.");
         probarResultadosSmtp();
         probarHuellaPreparacion();
         System.out.println("COMPRAS_AUTORIZACION_RESERVA_JDBC_OK checks=" + checks);
@@ -222,31 +228,42 @@ public class ComprasAutorizacionReservaJdbcTest {
                 "La finalizacion tipada cierra cada sentencia.");
     }
 
+    private static String dependencia(String sql, String nombre) throws Exception {
+        String funcion = "compras." + nombre + "(";
+        verificar(sql.contains(funcion), "La consulta usa la funcion " + nombre);
+        return FuncionesComprasFixture.cuerpo("SELECT * FROM " + funcion + "?)");
+    }
+
     private static void probarHuellaPreparacion() throws Exception {
         JDBC jdbc = new JDBC();
         BusquedaRequerimientoCompraServiceImpl service = new BusquedaRequerimientoCompraServiceImpl();
         String inicial = service.getHuellaPreparacionAutorizacion(jdbc.conexion(), 1376);
         verificar(jdbc.huella.equals(inicial), "Devuelve huella calculada por PostgreSQL sin reconstruir datos en Java.");
         Sentencia consulta = jdbc.sentencias.get(0);
-        String[] tablas = {"compras.requerimiento r", "compras.requerimiento_detalle", "compras.requerimiento_reclamo_prestacional",
-            "autorizaciones.reclamos_prestacionales rp", "autorizaciones.reclamos_prestacionales_prestaciones",
+        String cuerpo = FuncionesComprasFixture.cuerpo(consulta.sql);
+        String[] tablas = {"compras.requerimiento", "compras.requerimiento_detalle", "compras.requerimiento_reclamo_prestacional",
+            "autorizaciones.reclamos_prestacionales", "autorizaciones.reclamos_prestacionales_prestaciones",
             "autorizaciones.reclamos_prestacionales_estados", "compras.requerimiento_cotizacion_prestador",
             "compras.requerimiento_pedido_cotizacion", "compras.requerimiento_presupuesto",
-            "compras.requerimiento_comparativa c", "compras.requerimiento_comparativa_detalle"};
-        for (int i = 0; i < tablas.length; i++) verificar(consulta.sql.indexOf(tablas[i]) >= 0,
-                "La huella incluye dataset documental directo " + tablas[i]);
-        verificar(consulta.parametros.size() == 13, "Cada dataset usa un id parametrizado.");
-        for (int i = 1; i <= 13; i++) verificar(Integer.valueOf(1376).equals(consulta.parametros.get(Integer.valueOf(i))),
-                "No cruza requerimientos en parametro " + i);
-        verificar(consulta.sql.indexOf("ORDER BY s.tipo,s.datos") >= 0,
+            "compras.requerimiento_comparativa", "compras.requerimiento_comparativa_detalle"};
+        for (int i = 0; i < tablas.length; i++) {
+            String tabla = tablas[i] + " ";
+            verificar(cuerpo.contains("FROM " + tabla) || cuerpo.contains("JOIN " + tabla),
+                    "La huella incluye dataset documental directo " + tablas[i]);
+        }
+        verificar(consulta.parametros.size() == 1 && Integer.valueOf(1376).equals(consulta.parametros.get(Integer.valueOf(1))),
+                "La funcion recibe un unico identificador para todos los datasets.");
+        verificar(cuerpo.indexOf("ORDER BY s.tipo, s.datos") >= 0,
                 "La serializacion tiene orden determinista.");
-        verificar(consulta.sql.indexOf("row_to_json(") >= 0 && consulta.sql.indexOf("md5(") >= 0,
+        verificar(cuerpo.indexOf("row_to_json(") >= 0 && cuerpo.indexOf("md5(") >= 0,
                 "El snapshot retorna solo huella, no datos sensibles al caller.");
-        verificar(consulta.sql.indexOf("'cabecera_resuelta'") >= 0
-                && consulta.sql.indexOf("public.afiliado") >= 0 && consulta.sql.indexOf("public.afi_domicilio") >= 0,
+        String cabecera = dependencia(dependencia(cuerpo, "consulta_requerimiento"), "consulta_cabeceras");
+        String detalle = dependencia(dependencia(cuerpo, "consulta_detalle_requerimiento"), "consulta_detalles_vigentes");
+        verificar(cuerpo.indexOf("'cabecera_resuelta'") >= 0
+                && cabecera.indexOf("public.afiliado") >= 0 && cabecera.indexOf("public.afi_domicilio") >= 0,
                 "La huella incluye afiliado y domicilio resueltos usados en asunto y PDF.");
-        verificar(consulta.sql.indexOf("'detalle_resuelto'") >= 0
-                && consulta.sql.indexOf("public.prestador") >= 0 && consulta.sql.indexOf("autorizaciones.nomenclador") >= 0,
+        verificar(cuerpo.indexOf("'detalle_resuelto'") >= 0
+                && detalle.indexOf("public.prestador") >= 0 && detalle.indexOf("autorizaciones.nomenclador") >= 0,
                 "La huella incluye nombres y prestaciones resueltos usados en documentos.");
         verificar(jdbc.conexionesCerradas == 0 && jdbc.resultadosCerrados == 1 && consulta.cerrada,
                 "La lectura respeta la conexion prestada y cierra statement/resultset.");
@@ -289,17 +306,17 @@ public class ComprasAutorizacionReservaJdbcTest {
         EditarRequerimientoCompraServiceUtil.Transaccion tx = transaccion(bloqueada);
         verificar(bloqueada.huella.equals(tx.getHuellaPreparacionAutorizacion(1376)),
                 "La fachada transaccional lee huella por su misma conexion.");
-        verificar(bloqueada.sentencias.size() == 8, "Siete datasets se bloquean antes de consultar huella.");
-        for (int i = 0; i < 7; i++) {
-            Sentencia lock = bloqueada.sentencias.get(i);
-            verificar(lock.sql.indexOf("FOR UPDATE") >= 0, "La huella de reserva bloquea dataset " + i);
-            verificar(Integer.valueOf(1376).equals(lock.parametros.get(Integer.valueOf(1))),
-                    "Bloqueo parametrizado del mismo requerimiento.");
-        }
-        verificar(bloqueada.sentencias.get(7).sql.startsWith("SELECT md5("),
+        verificar(bloqueada.sentencias.size() == 2, "El bloqueo de los documentos precede a la huella.");
+        Sentencia lock = bloqueada.sentencias.get(0);
+        verificar(lock.sql.contains("compras.bloquear_documentos_autorizacion(")
+                && Integer.valueOf(1376).equals(lock.parametros.get(Integer.valueOf(1))),
+                "Bloqueo parametrizado del mismo requerimiento.");
+        String locks = FuncionesComprasFixture.cuerpo(lock.sql);
+        verificar(locks.split("FOR UPDATE", -1).length - 1 == 7, "El bloqueo cubre los siete datasets.");
+        verificar(bloqueada.sentencias.get(1).sql.contains("compras.consulta_huella_autorizacion("),
                 "La huella se obtiene despues de todos los locks documentales.");
-        verificar(bloqueada.resultadosCerrados == 8 && bloqueada.conexionesCerradas == 0,
-                "La transaccion conserva conexion propia y cierra todos sus resultados.");
+        verificar(bloqueada.resultadosCerrados == 1 && bloqueada.conexionesCerradas == 0,
+                "La transaccion conserva conexion propia y cierra su resultado.");
         verificar(bloqueada.commits == 0 && bloqueada.rollbacks == 0,
                 "La comprobacion no confirma ni revierte transaccion implicitamente.");
     }

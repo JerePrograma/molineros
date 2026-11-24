@@ -115,7 +115,7 @@ public class ComprasDetalleSnapshotEdicionTest {
                 String sql=(String)args[0];
                 if("prepareCall".equals(n)&&sql.indexOf("compras.bloquear_requerimiento_reclamo_prestacional")<0)
                     throw new SQLException("No se admiten funciones de lectura en el fixture");
-                if(sql.indexOf("FROM compras.requerimiento ")>=0&&sql.indexOf("FOR UPDATE")>=0)eventos.add("LOCK_CABECERA");
+                if(sql.contains("compras.bloquear_requerimiento_y_detalles("))eventos.add("LOCK_CABECERA");
                 return Proxy.newProxyInstance(getClass().getClassLoader(),new Class[]{"prepareCall".equals(n)?CallableStatement.class:PreparedStatement.class},new Sentencia(this,sql));
             }
             if("commit".equals(n)){commits++;if(pendiente!=null)evento=pendiente;pendiente=null;return null;}
@@ -132,20 +132,20 @@ public class ComprasDetalleSnapshotEdicionTest {
             if("execute".equals(n))return Boolean.TRUE;
             if("executeQuery".equals(n)){
                 List<Map<String,Object>> filas=new ArrayList<Map<String,Object>>();String consulta=sql.toLowerCase();
-                if(consulta.startsWith("update compras.requerimiento_detalle set")){
+                if(consulta.contains("compras.actualizar_detalle_requerimiento(")){
                     e.updates++;e.eventos.add("UPDATE");e.pendiente=new HashMap<String,Object>(e.evento);
                     String[] campos={"id_requerimiento","tipo_item","id_tipo_prestacion","id_prestacion","id_tipo_nomenclador","codigo_nomenclador","descripcion_nomenclador","id_medicamento","troquel","nombre_medicamento","cantidad","observaciones"};
                     for(int i=0;i<campos.length;i++)e.pendiente.put(campos[i],parametros.get(Integer.valueOf(i+1)));
                     Map<String,Object> f=new HashMap<String,Object>();f.put("1",Integer.valueOf(445));filas.add(f);
-                }else if(consulta.indexOf("for update")<0&&consulta.indexOf("from compras.requerimiento_detalle")>=0){
+                }else if(consulta.contains("compras.consulta_detalle_requerimiento(")||consulta.contains("compras.consulta_detalle_persistido(")){
                     Map<String,Object> f=new HashMap<String,Object>(e.evento);
-                    String columnas=consulta.substring(0,consulta.indexOf("from compras.requerimiento_detalle"));
-                    if(columnas.indexOf("n.codigo")>=0){f.put("codigo_nomenclador","CODIGO-VIGENTE");f.put("descripcion_nomenclador","DESCRIPCION VIGENTE");f.put("id_tipo_nomenclador",Integer.valueOf(e.tipoDistinto?16:15));}
-                    if(e.medicamento&&columnas.indexOf("m.troquel")>=0){f.put("troquel",e.maestroAusente?null:Integer.valueOf(999));f.put("nombre_medicamento",e.maestroAusente?null:"MEDICAMENTO VIGENTE");}
+                    boolean maestro=consulta.contains("compras.consulta_detalle_requerimiento(");
+                    if(maestro){f.put("codigo_nomenclador","CODIGO-VIGENTE");f.put("descripcion_nomenclador","DESCRIPCION VIGENTE");f.put("id_tipo_nomenclador",Integer.valueOf(e.tipoDistinto?16:15));}
+                    if(e.medicamento&&maestro){f.put("troquel",e.maestroAusente?null:Integer.valueOf(999));f.put("nombre_medicamento",e.maestroAusente?null:"MEDICAMENTO VIGENTE");}
                     if(e.medicamento){f.put("codigo_nomenclador",null);f.put("descripcion_nomenclador",null);f.put("id_tipo_nomenclador",null);}
                     f.put("codigo_item",e.medicamento?f.get("troquel"):f.get("codigo_nomenclador"));
                     f.put("descripcion_item",e.medicamento?f.get("nombre_medicamento"):f.get("descripcion_nomenclador"));filas.add(f);
-                }else if(consulta.indexOf("for update")<0&&consulta.indexOf("from compras.requerimiento r")>=0){
+                }else if(consulta.contains("compras.consulta_requerimiento(")){
                     Map<String,Object> f=new HashMap<String,Object>();f.put("id",Integer.valueOf(1388));f.put("id_requerimiento",Integer.valueOf(1388));
                     f.put("id_estado",Integer.valueOf(1));f.put("estado",Integer.valueOf(1));f.put("id_sector",Integer.valueOf(2));f.put("sector_descripcion","DIABETES");filas.add(f);
                 }

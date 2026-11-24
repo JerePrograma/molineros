@@ -73,7 +73,7 @@ public class ComprasPresupuestoPrestadorInsercionTest {
         public Object invoke(Object p,Method m,Object[] a)throws Throwable{
             String n=m.getName();if("prepareCall".equals(n))throw new SQLException("Sin funciones SQL en esta frontera");
             if("prepareStatement".equals(n)){
-                final String sql=(String)a[0];final String q=sql.toLowerCase(Locale.ROOT);
+                final String sql=(String)a[0];final String q=FuncionesComprasFixture.cuerpo(sql).toLowerCase(Locale.ROOT);
                 final boolean auditor=q.indexOf("current_user")>=0;
                 final String[] campos=auditor?new String[0]:q.substring(q.indexOf('(')+1,q.indexOf(')')).split(",");
                 if(!auditor){

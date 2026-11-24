@@ -590,7 +590,7 @@ public class UploadPresupuestosComprasAction extends PortletAction {
         if (requerimiento == null
                 || (completarEmpresa
                     ? !requerimiento.isActivo() || !requerimiento.esSectorSinCotizacionPrestador()
-                        || (!requerimiento.isPendiente() && !requerimiento.isOrdenCompra())
+                        || (!requerimiento.puedeAdministrarPresupuestos() && !requerimiento.isOrdenCompra())
                     : !requerimiento.puedeAdministrarPresupuestos())) {
 
             throw new Exception(

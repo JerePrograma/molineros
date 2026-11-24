@@ -62,11 +62,12 @@ if (comparativaEditable) {
 <% if (renderRequest.getAttribute("comparativaReparada") != null) { %>
     <div class="portlet-msg-success">Comparativa corregida. Renglones retirados: <%= HtmlUtil.escape(String.valueOf(renderRequest.getAttribute("comparativaReparada"))) %>.</div>
 <% } %>
-<% if (comparativaReq != null && comparativaInconsistencias != null && !comparativaInconsistencias.isEmpty()) { %>
-    <h3>Comparativa del requerimiento <%= comparativaReq.getIdRequerimientoCompra() %></h3>
-    <fieldset class="block-labels">
+<% if (comparativaPuedeReparar && comparativaReq != null && comparativaInconsistencias != null && !comparativaInconsistencias.isEmpty()) { %>
+    <input type="button" value="Revisar prestaciones retiradas"
+           onclick="jQuery('#<portlet:namespace />comparativaRetiradas').show(); jQuery(this).hide();" />
+    <fieldset id="<portlet:namespace />comparativaRetiradas" class="block-labels" style="display:none;">
         <legend>Prestaciones fuera del requerimiento</legend>
-        <p>Revise los renglones que se quitar&aacute;n de la comparativa. Los dem&aacute;s renglones y los archivos de presupuesto se conservan.</p>
+        <p>Estas prestaciones ya est&aacute;n excluidas de la comparativa vigente. Puede eliminar sus renglones guardados de los presupuestos que se detallan abajo.</p>
         <table class="lfr-table" width="100%">
             <thead><tr><th>Proveedor</th><th>C&oacute;digo</th><th>Prestaci&oacute;n</th><th>Cantidad cotizada</th><th>Importe unitario neto</th><th>Subtotal</th><th>Situaci&oacute;n</th></tr></thead>
             <tbody>
@@ -84,13 +85,13 @@ if (comparativaEditable) {
             <% } } %>
             </tbody>
         </table>
-        <% if (comparativaPuedeReparar) {
+        <%
             PortletURL repararComparativaURL = renderResponse.createActionURL();
             repararComparativaURL.setWindowState(WindowState.MAXIMIZED);
             repararComparativaURL.setParameter("struts_action", "/compras/comparativa");
         %>
         <form action="<%= repararComparativaURL.toString() %>" method="post" name="<portlet:namespace />repararComparativaForm"
-              onsubmit="if (!confirm('Se quitaran de la comparativa todos los renglones mostrados. Sus totales se recalcularan. Desea continuar?')) { return false; } document.getElementById('<portlet:namespace />repararComparativaBoton').disabled = true;">
+              onsubmit="if (!confirm('Se eliminar&aacute;n los renglones hist&oacute;ricos mostrados. &iquest;Desea continuar?')) { return false; } document.getElementById('<portlet:namespace />repararComparativaBoton').disabled = true;">
             <input type="hidden" name="<portlet:namespace />cmd" value="REPARAR_COMPARATIVA" />
             <input type="hidden" name="<portlet:namespace />id_requerimiento_compra" value="<%= comparativaReq.getIdRequerimientoCompra() %>" />
             <input type="hidden" name="<portlet:namespace />compras_save_token" value="<%= HtmlUtil.escape((String) renderRequest.getAttribute("COMPRAS_SAVE_TOKEN")) %>" />
@@ -98,9 +99,7 @@ if (comparativaEditable) {
             <input type="hidden" name="<portlet:namespace />comparativa_confirmar_reparacion" value="SI" />
             <input type="submit" id="<portlet:namespace />repararComparativaBoton" value="Corregir comparativa" />
         </form>
-        <% } else { %>
-        <div class="portlet-msg-info">La correcci&oacute;n requiere permiso de edici&oacute;n, estado A COTIZAR o COTIZADO, bajas comprobadas y ning&uacute;n RP u orden de compra iniciados. Cierre esta vista y vuelva a abrir Ver Comparativa; si no se habilita, solicite revisi&oacute;n.</div>
-        <% } %>
+
     </fieldset>
 <% } %>
 <% if (comparativaReq != null && comparativas != null && (!comparativaEditable || comparativaOpcionesDisponibles)) { %>
@@ -239,9 +238,6 @@ if (comparativaEditable) {
                 </tr></thead>
                 <tbody>
                 <% for (RequerimientoCompraComparativaDetalle detalleComparativa : comparativa.getDetalles()) {
-                    if (!comparativaEditable && detalleComparativa.getIdDetalle() == 0) {
-                        continue;
-                    }
                     String claveComparativa = sufijoComparativa + "_" + detalleComparativa.getIdPrestacion();
                 %>
                     <tr>

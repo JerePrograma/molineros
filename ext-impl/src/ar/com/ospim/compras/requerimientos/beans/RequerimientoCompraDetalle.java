@@ -31,6 +31,7 @@ public class RequerimientoCompraDetalle {
     private String tipoPrestacionDescripcion;
     private String codigoItem;
     private String descripcionItem;
+    private boolean descripcionOrdenEditable;
 
     private Integer idPrestacion;
     private Integer idTipoNomenclador;
@@ -226,6 +227,14 @@ public class RequerimientoCompraDetalle {
                 WebKeysCompras.trimToNull(
                         codigoItem
                 );
+    }
+
+    public boolean isDescripcionOrdenEditable() {
+        return descripcionOrdenEditable;
+    }
+
+    public void setDescripcionOrdenEditable(boolean editable) {
+        descripcionOrdenEditable = editable;
     }
 
     public String getDescripcionItem() {

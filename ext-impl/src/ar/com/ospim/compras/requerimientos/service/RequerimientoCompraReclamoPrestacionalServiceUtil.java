@@ -67,6 +67,10 @@ public class RequerimientoCompraReclamoPrestacionalServiceUtil {
         );
     }
 
+    public static long cicloRecreacion(int idRequerimientoCompra) throws Exception {
+        return getInstance().cicloRecreacion(idRequerimientoCompra);
+    }
+
     public static void reservarCreacion(
             int idRequerimientoCompra,
             String tokenReserva,
@@ -77,6 +81,11 @@ public class RequerimientoCompraReclamoPrestacionalServiceUtil {
                 tokenReserva,
                 usuario
         );
+    }
+
+    public static void cancelarBorrador(int idRequerimientoCompra, String tokenReserva, String usuario)
+            throws Exception {
+        helper.cancelarBorrador(idRequerimientoCompra, tokenReserva, usuario);
     }
 
     public static boolean liberarReserva(

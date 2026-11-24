@@ -34,6 +34,8 @@ $productionSources=@(
  'ext-impl\src\ar\com\ospim\autorizaciones\action\EditarPrestacionReclamoAction.java',
  'ext-impl\src\ar\com\ospim\autorizaciones\action\ValidarReclamo.java',
  'ext-impl\src\ar\com\ospim\autorizaciones\beans\PrestacionesReclamo.java',
+ 'ext-impl\src\ar\com\ospim\compras\requerimientos\helper\ReclamoPrestacionalCompraPrecargaHelper.java',
+ 'ext-impl\src\ar\com\ospim\compras\requerimientos\beans\ReclamoPrestacionalCompraContexto.java',
  'ext-impl\src\ar\com\ospim\util\DateUtils.java'
 ) | ForEach-Object {Join-Path $repoPath $_}
 [IO.File]::WriteAllLines((Join-Path $artifactPath 'contexto.txt'),(@(

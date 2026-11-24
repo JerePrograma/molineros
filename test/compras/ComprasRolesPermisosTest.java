@@ -2,6 +2,8 @@ import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
 import java.util.ArrayList;
 import java.util.List;
+import ar.com.ospim.autorizaciones.services.WebKeysAutorizaciones;
+import ar.com.ospim.compras.requerimientos.action.IniciarReclamoPrestacionalCompraAction;
 import ar.com.ospim.compras.requerimientos.action.BuscarRequerimientosComprasAction;
 import ar.com.ospim.compras.requerimientos.action.CambiarEstadoRequerimientoCompraAction;
 import ar.com.ospim.compras.requerimientos.action.EditarRequerimientoCompraAction;
@@ -155,6 +157,30 @@ public class ComprasRolesPermisosTest {
         System.out.println("COMPRAS_ROLES_PERMISOS_REPRO_OK scenarios=" + scenarios + " checks=" + checks);
     }
 
+    private static void bajasEnCotizacion() throws Exception {
+        EditarRequerimientoCompraAction action = new EditarRequerimientoCompraAction();
+        Method bajas = action.getClass().getDeclaredMethod("getIdsDetallesEliminados", String.class, User.class);
+        bajas.setAccessible(true);
+        User cotizar = usuarioConRoles(new String[] {ROLES[3]});
+        User abmCotizar = usuarioConRoles(new String[] {ROLES[1], ROLES[3]});
+        if (!((List) bajas.invoke(action, "", cotizar)).isEmpty()) {
+            throw new AssertionError("Cotizar sin bajas debe conservar el detalle");
+        }
+        try {
+            bajas.invoke(action, "17", cotizar);
+            throw new AssertionError("Cotizar sin ABM permitio quitar prestaciones");
+        } catch (InvocationTargetException denegado) {
+            if (denegado.getCause().getMessage().indexOf("No posee permisos") < 0) throw denegado;
+        }
+        List autorizadas = (List) bajas.invoke(action, "17", abmCotizar);
+        if (autorizadas.size() != 1 || !Integer.valueOf(17).equals(autorizadas.get(0))) {
+            throw new AssertionError("ABM y Cotizar deben poder quitar la fila indicada");
+        }
+        checks += 3;
+        scenarios++;
+        System.out.println("PASS bajas en cotizacion requieren ABM");
+    }
+
     private static void negativos(Guardia[] guardias) throws Exception {
         User[] usuarios = {null, usuarioConRoles(new String[0]), usuarioConRoles(null),
                 usuarioConRoles(new String[] {null}), usuarioConRoles(new String[] {"ROL_AJENO"})};
@@ -168,6 +194,22 @@ public class ComprasRolesPermisosTest {
         }
         scenarios++;
         System.out.println("PASS negativos y ABM mas ANULAR");
+    }
+
+    private static void permisosCrearReclamo() throws Exception {
+        IniciarReclamoPrestacionalCompraAction accion = new IniciarReclamoPrestacionalCompraAction();
+        Guardia crear = new Guardia(accion, accion.getClass(), "validarPermisoCreacion", 0);
+        String abmRp = WebKeysAutorizaciones.ROL_ABM_RECLAM_PREST;
+        String consultaRp = WebKeysAutorizaciones.ROL_CONSULTA_RECLAMOS_PRESTACIONALES;
+        comprobar(crear, null, false, "Sin sesion");
+        comprobar(crear, usuarioConRoles(new String[0]), false, "Sin roles");
+        comprobar(crear, usuarioConRoles(new String[] {ROLES[1]}), false, "Solo ABM Compras");
+        comprobar(crear, usuarioConRoles(new String[] {abmRp}), false, "Solo ABM RP");
+        comprobar(crear, usuarioConRoles(new String[] {ROLES[3], consultaRp}), false, "Cotizador y consulta RP");
+        comprobar(crear, usuarioConRoles(new String[] {ROLES[1], abmRp}), true, "ABM Compras y RP");
+        comprobar(crear, usuarioConRoles(new String[] {ROLES[3], abmRp}), true, "Cotizador y ABM RP");
+        scenarios++;
+        System.out.println("PASS permisos de creacion inicial y posterior de RP");
     }
 
     private static void configuracionEnCaliente(Guardia[] guardias, ComprasFuenteDatosFixture datos) throws Exception {
@@ -216,6 +258,8 @@ public class ComprasRolesPermisosTest {
         matriz(guardias, ROLES, "roles individuales");
         matriz(guardias, ALIAS, "aliases legacy y mayusculas");
         negativos(guardias);
+        permisosCrearReclamo();
+        bajasEnCotizacion();
         configuracionEnCaliente(guardias, datos);
         configuracionFallida(guardias, datos);
         System.out.println("COMPRAS_ROLES_PERMISOS_OFFLINE_OK scenarios=" + scenarios + " checks=" + checks);

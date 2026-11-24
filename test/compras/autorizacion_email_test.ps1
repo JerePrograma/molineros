@@ -24,6 +24,7 @@ $sources = @(
     'ext-impl\src\ar\com\ospim\compras\requerimientos\helper\NotificarAutorizacionCompraHelper.java',
     'ext-impl\src\ar\com\ospim\compras\requerimientos\action\CambiarEstadoRequerimientoCompraAction.java',
     'test\compras\ComprasAutorizacionEmailTest.java',
+    'test\compras\FuncionesComprasFixture.java',
     'test\compras\ComprasAutorizacionReservaJdbcTest.java',
     'test\compras\ComprasAutorizacionRecuperacionActionTest.java',
     'test\compras\ComprasAutorizadorPermisosTest.java',

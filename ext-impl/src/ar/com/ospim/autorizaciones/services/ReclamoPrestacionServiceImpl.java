@@ -797,9 +797,9 @@ public class ReclamoPrestacionServiceImpl {
 		rp.setPrestacionesAsociadas(this.getPrestacionesAsociadasDelReclamo( rp.getCaso_vinculado() ));	
 		rp.setRevisiones(this.getRevisionesDelReclamo(id));
 		rp.setContactosCRM (this.getContactosDelReclamoxIdReclamo(rp.getAfiliado().getCuil_titular() , rp.getAfiliado().getInte(), id));
-//		rp.setAfiliadoTitular(EditarAfiliadoServiceUtil.getAfiliadoTitularEntry(rp.getAfiliado().getCuil_titular()));
-		
-		rp.setAfiliadoTitular(EditarAfiliadoServiceUtil.getAfiliadoInclusoDadoBajaPorCuil(rp.getAfiliado().getCuil_titular(), null));
+		Afiliado beneficiario = rp.getAfiliado();
+		rp.setAfiliadoTitular(beneficiario.esTitular() ? beneficiario
+				: EditarAfiliadoServiceUtil.getAfiliadoEntryInclusoDadoBaja(beneficiario.getCuil_titular(), 0));
 		rp.setCuenta(this.getReclamoPrestacionalCuenta(id));
 	    rp.setId(id);
 			

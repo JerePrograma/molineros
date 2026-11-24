@@ -3,7 +3,6 @@ import ar.com.ospim.compras.requerimientos.beans.RequerimientoCompraDetalle;
 import ar.com.ospim.compras.requerimientos.beans.RequerimientoCompraComparativa;
 import ar.com.ospim.compras.requerimientos.beans.RequerimientoCompraComparativaDetalle;
 import ar.com.ospim.compras.requerimientos.helper.RequerimientoCompraComparativaHelper;
-import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
 import java.lang.reflect.Field;
 import java.lang.reflect.Constructor;
@@ -30,33 +29,157 @@ public class ComprasComparativaRecuperacionTest {
     private static int checks;
 
     public static void main(String[] args) throws Exception {
-        probarLecturaEstricta();
+        probarLecturaVigente();
         if (args.length > 0 && "baseline".equals(args[0])) {
-            System.out.println("COMPARATIVA_RECUPERACION_BASELINE_REPRODUCIDO checks=" + checks);
+            System.out.println("COMPARATIVA_RECUPERACION_LECTURA_VIGENTE checks=" + checks);
             return;
         }
+        probarModeloVigente();
+        probarAusenciaDeComparativa();
+        probarCotizacionParcial();
         probarDiagnostico();
         probarFirma();
         probarReparacionTransaccional();
         System.out.println("COMPARATIVA_RECUPERACION_OK checks=" + checks);
     }
 
-    private static void probarLecturaEstricta() throws Exception {
+    private static void probarLecturaVigente() throws Exception {
         RequerimientoCompra r = requerimiento();
         RequerimientoCompraComparativa c = comparativa();
+        List<RequerimientoCompraComparativaDetalle> guardados = c.getDetalles();
+        completarDetalles(new RequerimientoCompraComparativaHelper(), r, c);
+        verificar(c.getDetalles().size() == 1 && c.getDetalles().get(0).getIdPrestacion() == 1,
+                "La comparativa selecciona las prestaciones vigentes");
+        verificar(guardados.size() == 2 && guardados.get(1).getIdDetalle() == 366,
+                "La consulta no retira el renglon historico de los datos guardados");
+    }
+
+    private static void probarModeloVigente() throws Exception {
+        RequerimientoCompra r = requerimiento();
+        RequerimientoCompraDetalle primera = r.getDetalles().get(0);
+        primera.setCantidad(Integer.valueOf(40));
+        primera.setPrecioUnitarioEstimado(new BigDecimal("999.99"));
+        RequerimientoCompraDetalle nueva = new RequerimientoCompraDetalle();
+        nueva.setIdPrestacion(Integer.valueOf(3));
+        nueva.setCodigoItem("COD3");
+        nueva.setDescripcionItem("Prestacion sin cotizar");
+        nueva.setCantidad(Integer.valueOf(8));
+        r.getDetalles().add(nueva);
+        List<RequerimientoCompraComparativa> ofertas = lista();
+        RequerimientoCompraComparativa ganadora = ofertas.get(1);
+        primera.setIdPrestadorAdjudicado(Integer.valueOf(ganadora.getIdPrestador()));
+        ganadora.getDetalles().get(0).setCantidad(Integer.valueOf(3));
+        ganadora.getDetalles().get(0).setImporteUnitario(new BigDecimal("20.50"));
+        ganadora.setIva(new BigDecimal("5.00"));
+        ganadora.setIibb(new BigDecimal("2.00"));
+        RequerimientoCompraComparativaHelper helper = new RequerimientoCompraComparativaHelper();
+        for (RequerimientoCompraComparativa oferta : ofertas) {
+            completarDetalles(helper, r, oferta);
+            verificar(oferta.getDetalles().size() == 2 && oferta.getDetalles().get(1).getIdPrestacion() == 3,
+                    "Lectura incluye nueva prestacion y excluye del calculo la prestacion retirada");
+        }
+        Map<String, Map<String, ?>> proveedores = new HashMap<String, Map<String, ?>>();
+        List<Map<String, ?>> filas = helper.filasReportePdf(r, ofertas, proveedores);
+        verificar("COD1 - Prestacion vigente".equals(filas.get(0).get("etiqueta"))
+                && "3".equals(filas.get(0).get("unidad")), "Unidad y nombre vigentes con el ganador en segunda columna");
+        verificar("COD3 - Prestacion sin cotizar".equals(filas.get(1).get("etiqueta"))
+                && "0".equals(filas.get(1).get("unidad")), "Renglon vigente sin ninguna cotizacion permanece con unidad cero");
+        Map<?, ?> celdas = (Map<?, ?>) filas.get(0).get("proveedores");
+        Map<?, ?> celdaGanadora = (Map<?, ?>) celdas.get(String.valueOf(ganadora.getIdPrestador()));
+        Map<?, ?> celdaOtra = (Map<?, ?>) celdas.get(String.valueOf(ofertas.get(0).getIdPrestador()));
+        verificar("20.50".equals(celdaGanadora.get("importe")) && "61.50".equals(celdaGanadora.get("subtotal"))
+                && "68.50".equals(celdaGanadora.get("total")), "Ganador usa precio, subtotal e impuestos de su oferta vigente");
+        verificar("100.00".equals(celdaOtra.get("importe")) && "100.00".equals(celdaOtra.get("subtotal"))
+                && "100.00".equals(celdaOtra.get("total")), "Otro proveedor conserva el precio y cantidad de su propia oferta");
+        verificar(primera.getCantidad().intValue() == 40 && nueva.getCantidad().intValue() == 8,
+                "Imprimir mantiene intacto el detalle almacenado del requerimiento");
+        primera.setIdPrestadorAdjudicado(Integer.valueOf(ofertas.get(0).getIdPrestador()));
+        filas = helper.filasReportePdf(r, ofertas, proveedores);
+        verificar("1".equals(filas.get(0).get("unidad")), "Reasignar el ganador cambia la cantidad mostrada");
+        primera.setIdPrestadorAdjudicado(null);
+        filas = helper.filasReportePdf(r, ofertas, proveedores);
+        verificar("40".equals(filas.get(0).get("unidad")) && "8".equals(filas.get(1).get("unidad")),
+                "Sin adjudicar se conservan las cantidades solicitadas");
+        primera.setIdPrestadorAdjudicado(Integer.valueOf(77));
+        filas = helper.filasReportePdf(r, ofertas, proveedores);
+        verificar("40".equals(filas.get(0).get("unidad")) && "8".equals(filas.get(1).get("unidad")),
+                "Adjudicacion historica sin oferta estructurada conserva las cantidades solicitadas");
+        RequerimientoCompraComparativa retirada = comparativa();
+        retirada.getDetalles().remove(0);
+        ofertas.set(0, retirada);
+        primera.setIdPrestadorAdjudicado(Integer.valueOf(retirada.getIdPrestador()));
+        completarDetalles(helper, r, retirada);
+        filas = helper.filasReportePdf(r, ofertas, proveedores);
+        verificar("0".equals(filas.get(0).get("unidad")) && "0".equals(filas.get(1).get("unidad")),
+                "Presupuesto estructurado con todas sus prestaciones retiradas deja las activas en cero");
+        RequerimientoCompraComparativa sinDesglose = comparativa();
+        sinDesglose.getDetalles().clear();
+        ofertas.set(0, sinDesglose);
+        completarDetalles(helper, r, sinDesglose);
+        filas = helper.filasReportePdf(r, ofertas, proveedores);
+        verificar("40".equals(filas.get(0).get("unidad")) && "8".equals(filas.get(1).get("unidad")),
+                "Cabecera sin ningun renglon historico conserva las cantidades solicitadas");
+    }
+
+    private static void completarDetalles(RequerimientoCompraComparativaHelper helper, RequerimientoCompra r,
+            RequerimientoCompraComparativa oferta) throws Exception {
         Method completar = RequerimientoCompraComparativaHelper.class.getDeclaredMethod(
                 "completarDetalles", new Class[] {RequerimientoCompra.class, RequerimientoCompraComparativa.class});
         completar.setAccessible(true);
-        boolean rechazado = false;
-        try {
-            completar.invoke(new RequerimientoCompraComparativaHelper(), new Object[] {r, c});
-        } catch (InvocationTargetException expected) {
-            Throwable causa = expected.getCause();
-            rechazado = causa instanceof IllegalArgumentException
-                    && causa.getMessage().indexOf("Hay prestaciones guardadas") >= 0;
+        completar.invoke(helper, new Object[] {r, oferta});
+    }
+
+    private static void probarCotizacionParcial() throws Exception {
+        RequerimientoCompra r = requerimiento();
+        List<RequerimientoCompraComparativa> ofertas = lista();
+        RequerimientoCompraComparativa ganador = ofertas.get(0);
+        r.getDetalles().get(0).setIdPrestadorAdjudicado(Integer.valueOf(ganador.getIdPrestador()));
+        RequerimientoCompraComparativaDetalle d = ganador.getDetalles().get(0);
+        d.setCantidad(Integer.valueOf(7));
+        d.setImporteUnitario(null);
+        RequerimientoCompraComparativaHelper helper = new RequerimientoCompraComparativaHelper();
+        for (RequerimientoCompraComparativa oferta : ofertas) {
+            completarDetalles(helper, r, oferta);
         }
-        verificar(rechazado, "La lectura estricta bloquea una prestacion fuera del requerimiento");
-        verificar(c.getDetalles().size() == 2, "La lectura fallida no retira datos guardados");
+        Map<String, ?> fila = helper.filasPdf(r, ofertas).get(0);
+        verificar("7".equals(fila.get("unidad")) && "".equals(fila.get("importe")) && "".equals(fila.get("subtotal")),
+                "Una cotizacion solo con cantidad muestra la cantidad y deja vacios precio y subtotal");
+        d.setCantidad(null);
+        d.setImporteUnitario(new BigDecimal("12.75"));
+        helper.calcular(ganador);
+        fila = helper.filasPdf(r, ofertas).get(0);
+        verificar("".equals(fila.get("unidad")) && "12.75".equals(fila.get("importe")) && "".equals(fila.get("subtotal")),
+                "Una cotizacion solo con precio deja vacias la cantidad desconocida y el subtotal");
+    }
+
+    private static void probarAusenciaDeComparativa() {
+        RequerimientoCompra r = requerimiento();
+        List<RequerimientoCompraComparativa> ofertas = new ArrayList<RequerimientoCompraComparativa>();
+        IllegalArgumentException sinOfertas = errorDeReporte(r, ofertas);
+        RequerimientoCompraComparativa borrador = comparativa();
+        borrador.setIdComparativa(0);
+        ofertas.add(borrador);
+        IllegalArgumentException sinCabeceraGuardada = errorDeReporte(r, ofertas);
+        verificar(sinOfertas instanceof RequerimientoCompraComparativaHelper.SinComparativaGuardadaException
+                && sinCabeceraGuardada instanceof RequerimientoCompraComparativaHelper.SinComparativaGuardadaException,
+                "Sin ofertas o con solo borradores se informa ausencia de comparativa guardada");
+        ofertas.add(comparativa());
+        r.getDetalles().clear();
+        IllegalArgumentException error = errorDeReporte(r, ofertas);
+        verificar(!(error instanceof RequerimientoCompraComparativaHelper.SinComparativaGuardadaException)
+                && error.getMessage().indexOf("no tiene prestaciones") >= 0,
+                "Una comparativa guardada con requerimiento sin prestaciones falla por datos invalidos");
+    }
+
+    private static IllegalArgumentException errorDeReporte(RequerimientoCompra r,
+            List<RequerimientoCompraComparativa> ofertas) {
+        try {
+            new RequerimientoCompraComparativaHelper().filasReportePdf(r, ofertas,
+                    new HashMap<String, Map<String, ?>>());
+        } catch (IllegalArgumentException esperado) {
+            return esperado;
+        }
+        throw new AssertionError("El reporte genero filas sin los datos requeridos");
     }
 
     private static void probarDiagnostico() throws Exception {
@@ -203,12 +326,10 @@ public class ComprasComparativaRecuperacionTest {
                         "Reparacion retira solamente las dos filas confirmadas y conserva proveedores");
                 verificar(e.actualizaciones == 2 && "recuperador_fixture".equals(e.actor),
                         "JDBC real audita ambas cabeceras con el actor recibido");
-                verificar(e.eventos.indexOf("LOCK_RP") < e.eventos.indexOf("LOCK_REQ")
-                        && e.eventos.indexOf("LOCK_REQ") < e.eventos.indexOf("LOCK_DET")
-                        && e.eventos.indexOf("LOCK_DET") < e.eventos.indexOf("LOCK_COMP")
-                        && e.eventos.indexOf("LOCK_COMP") < e.eventos.indexOf("LOCK_COMP_DET")
-                        && e.eventos.indexOf("LOCK_COMP_DET") < e.eventos.indexOf("WRITE"),
-                        "Reparacion mantiene orden legacy de locks antes de escribir");
+                verificar(e.eventos.indexOf("LOCK_REQ") >= 0
+                        && e.eventos.indexOf("LOCK_REQ") < e.eventos.indexOf("LOCK_COMP")
+                        && e.eventos.indexOf("LOCK_COMP") < e.eventos.indexOf("WRITE"),
+                        "Bloquea requerimiento y comparativas antes de escribir");
                 List<RequerimientoCompraComparativa> esperadas = copia(e.iniciales);
                 esperadas.get(0).getDetalles().remove(1); esperadas.get(1).getDetalles().remove(1);
                 verificar(firma(e.requerimiento, esperadas).equals(firma(e.requerimiento, e.guardadas)),
@@ -356,33 +477,10 @@ public class ComprasComparativaRecuperacionTest {
                     String n = m.getName();
                     if (n.startsWith("set")) { p.put((Integer) a[0], "setNull".equals(n) ? null : a[1]); return null; }
                     if ("close".equals(n)) return null;
-                    if ("execute".equals(n)) { eventos.add("LOCK_RP"); return Boolean.FALSE; }
-                    if ("executeUpdate".equals(n)) {
-                        eventos.add("WRITE");
-                        if (sql.startsWith("UPDATE compras.requerimiento_comparativa SET")) {
-                            actualizaciones++; actor = (String) p.get(Integer.valueOf(8));
-                            RequerimientoCompraComparativa c = comparativaPorId(((Integer) p.get(Integer.valueOf(11))).intValue());
-                            verificar(c != null && Integer.valueOf(1405).equals(p.get(Integer.valueOf(9)))
-                                    && Integer.valueOf(c.getIdPrestador()).equals(p.get(Integer.valueOf(10))), "UPDATE cabecera mantiene contexto");
-                            c.setFechaPresupuesto((java.sql.Date) p.get(Integer.valueOf(1))); c.setFormaPago((Integer) p.get(Integer.valueOf(2)));
-                            c.setPlazoEntrega((String) p.get(Integer.valueOf(3))); c.setValidezPresupuesto((Integer) p.get(Integer.valueOf(4)));
-                            c.setEnvio((String) p.get(Integer.valueOf(5))); c.setIva((BigDecimal) p.get(Integer.valueOf(6))); c.setIibb((BigDecimal) p.get(Integer.valueOf(7)));
-                            return Integer.valueOf(1);
-                        }
-                        if (sql.startsWith("DELETE FROM compras.requerimiento_comparativa_detalle")) {
-                            if ((fallo == 1 || fallo == 5) && borrados == 1) throw new SQLException("Delete parcial simulado");
-                            if (fallo == 2) return Integer.valueOf(0);
-                            Integer id = (Integer) p.get(Integer.valueOf(1));
-                            for (RequerimientoCompraComparativa c : guardadas) {
-                                for (Iterator<RequerimientoCompraComparativaDetalle> it = c.getDetalles().iterator(); it.hasNext();) {
-                                    if (it.next().getIdDetalle() == id.intValue()) { it.remove(); borrados++;
-                                        if (fallo == 3) c.getDetalles().get(0).setImporteUnitario(new BigDecimal("999.00"));
-                                        return Integer.valueOf(1); }
-                                }
-                            }
-                            return Integer.valueOf(0);
-                        }
-                        throw new SQLException("Escritura fuera de alcance: " + sql);
+                    if ("execute".equals(n) && sql.equals("SELECT * FROM compras.bloquear_requerimiento_y_detalles(?)")) {
+                        verificar(Integer.valueOf(1405).equals(p.get(Integer.valueOf(1))), "Bloqueo del requerimiento esperado");
+                        eventos.add("LOCK_REQ");
+                        return Boolean.TRUE;
                     }
                     if ("executeQuery".equals(n)) return resultado(filas(sql, p));
                     throw new UnsupportedOperationException(n);
@@ -395,16 +493,51 @@ public class ComprasComparativaRecuperacionTest {
         }
         private List<Map<String, Object>> filas(String sql, Map<Integer, Object> p) throws Exception {
             List<Map<String, Object>> filas = new ArrayList<Map<String, Object>>();
-            if (sql.startsWith("SELECT rp.id")) return filas;
-            if (sql.startsWith("SELECT id_requerimiento FROM compras.requerimiento_reclamo")) return filas;
-            if (sql.startsWith("SELECT id_requerimiento FROM compras.requerimiento ")) { eventos.add("LOCK_REQ"); filas.add(fila("1", Integer.valueOf(1405))); }
-            else if (sql.startsWith("SELECT id_detalle FROM compras.requerimiento_detalle")) { eventos.add("LOCK_DET"); filas.add(fila("1", Integer.valueOf(511))); }
-            else if (sql.startsWith("SELECT 1 FROM compras.requerimiento_reclamo")) { if (rp) filas.add(fila("1", Integer.valueOf(1))); }
-            else if (sql.startsWith("SELECT 1 FROM compras.requerimiento_orden")) { if (orden) filas.add(fila("1", Integer.valueOf(1))); }
-            else if (sql.startsWith("SELECT id_comparativa FROM")) { eventos.add("LOCK_COMP"); for (RequerimientoCompraComparativa c : guardadas) filas.add(fila("1", Integer.valueOf(c.getIdComparativa()))); }
-            else if (sql.startsWith("SELECT cd.id_prestacion")) { eventos.add("LOCK_COMP_DET"); for (RequerimientoCompraComparativa c : guardadas) for (RequerimientoCompraComparativaDetalle d : c.getDetalles()) filas.add(fila("1", Integer.valueOf(d.getIdPrestacion()))); }
-            else if (sql.startsWith("SELECT current_user")) filas.add(fila("1", "fixture_db"));
-            else if (sql.startsWith("SELECT c.*")) {
+            if (sql.startsWith("SELECT * FROM compras.guardar_cabecera_comparativa(")) {
+                eventos.add("WRITE");
+                actualizaciones++; actor = (String) p.get(Integer.valueOf(8));
+                RequerimientoCompraComparativa c = comparativaPorId(((Integer) p.get(Integer.valueOf(11))).intValue());
+                verificar(c != null && Integer.valueOf(1405).equals(p.get(Integer.valueOf(9)))
+                        && Integer.valueOf(c.getIdPrestador()).equals(p.get(Integer.valueOf(10))), "UPDATE cabecera mantiene contexto");
+                c.setFechaPresupuesto((java.sql.Date) p.get(Integer.valueOf(1))); c.setFormaPago((Integer) p.get(Integer.valueOf(2)));
+                c.setPlazoEntrega((String) p.get(Integer.valueOf(3))); c.setValidezPresupuesto((Integer) p.get(Integer.valueOf(4)));
+                c.setEnvio((String) p.get(Integer.valueOf(5))); c.setIva((BigDecimal) p.get(Integer.valueOf(6))); c.setIibb((BigDecimal) p.get(Integer.valueOf(7)));
+                filas.add(fila("1", Integer.valueOf(c.getIdComparativa())));
+                return filas;
+            }
+            if (sql.startsWith("SELECT compras.eliminar_detalle_comparativa(")) {
+                eventos.add("WRITE");
+                if ((fallo == 1 || fallo == 5) && borrados == 1) throw new SQLException("Delete parcial simulado");
+                filas.add(fila("1", null));
+                if (fallo == 2) return filas;
+                Integer id = (Integer) p.get(Integer.valueOf(1));
+                for (RequerimientoCompraComparativa c : guardadas) {
+                    for (Iterator<RequerimientoCompraComparativaDetalle> it = c.getDetalles().iterator(); it.hasNext();) {
+                        if (it.next().getIdDetalle() == id.intValue()) {
+                            it.remove(); borrados++;
+                            if (fallo == 3) c.getDetalles().get(0).setImporteUnitario(new BigDecimal("999.00"));
+                            return filas;
+                        }
+                    }
+                }
+                return filas;
+            }
+            if (sql.startsWith("SELECT * FROM compras.buscar_vinculo_rp_para_edicion(")) {
+                if (rp) filas.add(fila("1", Integer.valueOf(1)));
+            } else if (sql.startsWith("SELECT * FROM compras.buscar_orden_para_edicion(")) {
+                if (orden) filas.add(fila("1", Integer.valueOf(1)));
+            } else if (sql.startsWith("SELECT * FROM compras.bloquear_prestaciones_de_comparativas(")) {
+                verificar(Integer.valueOf(1405).equals(p.get(Integer.valueOf(1))), "Bloqueo de comparativas del requerimiento");
+                eventos.add("LOCK_COMP");
+                for (RequerimientoCompraComparativa c : guardadas) {
+                    for (RequerimientoCompraComparativaDetalle d : c.getDetalles()) {
+                        filas.add(fila("1", Integer.valueOf(d.getIdPrestacion())));
+                    }
+                }
+            } else if (sql.startsWith("SELECT * FROM compras.usuario_conexion_compras(")) filas.add(fila("1", "fixture_db"));
+            else if (sql.startsWith("SELECT * FROM compras.listar_comparativas(")) {
+                verificar(Integer.valueOf(1405).equals(p.get(Integer.valueOf(1)))
+                        && Boolean.TRUE.equals(p.get(Integer.valueOf(3))), "Lectura de recuperacion del requerimiento");
                 for (RequerimientoCompraComparativa c : guardadas) {
                     Map<String, Object> f = fila("id_comparativa", Integer.valueOf(c.getIdComparativa()));
                     f.put("prestador_id", Integer.valueOf(c.getIdPrestador())); f.put("descripcion", c.getPrestador());
@@ -412,8 +545,9 @@ public class ComprasComparativaRecuperacionTest {
                     f.put("plazo_entrega", c.getPlazoEntrega()); f.put("validez_presupuesto", c.getValidezPresupuesto());
                     f.put("envio", c.getEnvio()); f.put("iva", c.getIva()); f.put("iibb", c.getIibb()); filas.add(f);
                 }
-            } else if (sql.startsWith("SELECT cd.id_detalle")) {
-                RequerimientoCompraComparativa c = comparativaPorId(((Integer) p.get(Integer.valueOf(2))).intValue());
+            } else if (sql.startsWith("SELECT * FROM compras.listar_detalles_comparativa(")) {
+                verificar(Integer.valueOf(1405).equals(p.get(Integer.valueOf(2))), "Recuperacion de bajas del requerimiento");
+                RequerimientoCompraComparativa c = comparativaPorId(((Integer) p.get(Integer.valueOf(1))).intValue());
                 for (RequerimientoCompraComparativaDetalle d : c.getDetalles()) {
                     Map<String, Object> f = fila("id_detalle", Integer.valueOf(d.getIdDetalle()));
                     f.put("id_prestacion", Integer.valueOf(d.getIdPrestacion())); f.put("cantidad", d.getCantidad());

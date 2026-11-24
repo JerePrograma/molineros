@@ -87,7 +87,12 @@ public final class RequerimientoCompraGuardadoToken {
                 request.getPortletSession(false);
 
         if (session == null) {
-            throw rechazoEnvio();
+            throw rechazoEnvio("La sesión de Compras ya no está disponible. "
+                    + "Vuelva a ingresar y consulte el registro antes de guardar.");
+        }
+        if (token.length() == 0 || "null".equals(token)) {
+            throw rechazoEnvio("Falta la confirmación del formulario. "
+                    + "Vuelva a abrir la ficha desde el listado y revise los datos antes de guardar.");
         }
 
         synchronized (BLOQUEO) {
@@ -98,11 +103,9 @@ public final class RequerimientoCompraGuardadoToken {
                             )
                     );
 
-            if (token.length() == 0
-                    || "null".equals(token)
-                    || !tokens.remove(token)) {
-
-                throw rechazoEnvio();
+            if (!tokens.remove(token)) {
+                throw rechazoEnvio("Este formulario ya no está vigente. Abra la ficha desde el listado "
+                        + "y compruebe si los cambios ya se guardaron antes de repetir la operación.");
             }
 
             if (tokens.isEmpty()) {
@@ -132,11 +135,7 @@ public final class RequerimientoCompraGuardadoToken {
         return tokens;
     }
 
-    private static ValidacionCompraException rechazoEnvio() {
-        return new ValidacionCompraException(
-                "guardar",
-                "No se procesó este envío. Consulte el requerimiento "
-                        + "antes de guardar nuevamente."
-        );
+    private static ValidacionCompraException rechazoEnvio(String motivo) {
+        return new ValidacionCompraException("guardar", "No se procesó este envío. " + motivo);
     }
 }

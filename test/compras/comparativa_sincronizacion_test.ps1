@@ -15,6 +15,8 @@ foreach ($folder in @('lib\global', 'lib\portal', 'lib\development', 'ext-lib\gl
 $classpathEntries += 'C:\apache-tomcat-8.5.23\lib\ecj-4.6.3.jar'
 $classpath = $classpathEntries -join ';'
 $sources = @(
+    'ext-impl\src\ar\com\ospim\autorizaciones\action\DescargarDocumentoCompraReclamoAction.java',
+    'ext-impl\src\ar\com\ospim\compras\requerimientos\helper\RequerimientoCompraComparativaHelper.java',
     'ext-impl\src\ar\com\ospim\compras\requerimientos\documentos\DocumentoLibraryComprasHelper.java',
     'ext-impl\src\ar\com\ospim\compras\requerimientos\helper\RequerimientoCompraReclamoPrestacionalHelper.java',
     'ext-impl\src\ar\com\ospim\servlets\PdfServlet.java',
@@ -31,9 +33,9 @@ if (Test-Path -LiteralPath $logPath) {
     ('Inicio UTC: ' + [DateTime]::UtcNow.ToString('yyyy-MM-dd HH:mm:ss')),
     ('Inicio Argentina: ' + [TimeZoneInfo]::ConvertTimeBySystemTimeZoneId([DateTime]::UtcNow, 'Argentina Standard Time').ToString('yyyy-MM-dd HH:mm:ss')),
     ('HEAD inicial: ' + $initialHead),
-    'Estado inicial del defecto: imprimir sin ABM entra al flujo de generacion y sincronizacion del adjunto del RP.',
+    'Estado inicial del defecto: el adjunto de un RP puede devolver importes archivados frente a una compra vigente modificada.',
     ('Log inicial: ' + $initialLog),
-    'Pruebas: Jasper real, importes, multipagina, DL con fixtures, permisos, idempotencia e impresion solo lectura sin generar ni abrir transacciones. Sin DB externa.'
+    'Pruebas: Jasper real, importes, multipagina, DL con fixtures, permisos, idempotencia e impresion vigente sin escritura, historicos solo-documento y errores de lectura. Sin DB externa.'
 ), $latinEncoding)
 $sourcepath = @('ext-impl\src', 'ext-service\src', 'ext-web\docroot\WEB-INF\src') | ForEach-Object { Join-Path $repoPath $_ }
 $compileOutput = @(& 'C:\Program Files\Java\jdk1.8.0_251\bin\javac.exe' '-encoding' 'ISO-8859-1' '-source' '1.5' '-target' '1.5' '-classpath' $classpath '-sourcepath' ($sourcepath -join ';') '-d' $classOutput @sources 2>&1 | ForEach-Object { $_.ToString() })

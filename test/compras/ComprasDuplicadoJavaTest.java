@@ -23,7 +23,7 @@ public class ComprasDuplicadoJavaTest {
         comprobar(s.existeRequerimientoDuplicado(e.con,"  "+CUIL+"  ",0,100,fecha,0),"Coincidencia activa se decide por Helper real con JDBC crudo");
         comprobar(CUIL.equals(e.parametros.get(Integer.valueOf(1)))&&Integer.valueOf(0).equals(e.parametros.get(Integer.valueOf(2)))
                 &&Integer.valueOf(100).equals(e.parametros.get(Integer.valueOf(3))),"Parametros JDBC conservan btrim SQL e identidades exactas");
-        comprobar(e.consultas==2&&e.call==0&&!e.cerrada&&e.cierresStmt==2&&e.cierresRs==2,"Misma conexion caller preservada y recursos JDBC cerrados sin CALL de reglas");
+        comprobar(e.consultas==1&&e.call==0&&!e.cerrada&&e.cierresStmt==1&&e.cierresRs==1,"Misma conexion caller preservada y recursos JDBC cerrados sin CALL de reglas");
         e.filas.clear();comprobar(!s.existeRequerimientoDuplicado(e.con,CUIL,0,100,fecha,0),"Sin candidatos retorna false");
         e.filas.add(fila());
         comprobar(!s.existeRequerimientoDuplicado(e.con,CUIL,0,100,fecha,42),"Requerimiento propio positivo se excluye");
@@ -37,7 +37,8 @@ public class ComprasDuplicadoJavaTest {
         e.filas.set(0,fila());e.filas.get(0).put("estado",Integer.valueOf(99));
         comprobar(!s.existeRequerimientoDuplicado(e.con,CUIL,0,100,fecha,0),"ANULADO vigente se excluye");
         e.configuracion="ANULADO=199";
-        comprobar(s.existeRequerimientoDuplicado(e.con,CUIL,0,100,fecha,0),"Estado ANULADO se relee de configuracion sin cache ni 99 fijo");
+        comprobar(!s.existeRequerimientoDuplicado(e.con,CUIL,0,100,fecha,0),"El estado ANULADO fijo conserva precedencia sobre los valores de system_config");
+        comprobar(NomencladorCompraBusquedaHelper.evaluarRequerimientoDuplicado(CUIL, Integer.valueOf(0), Integer.valueOf(100), fecha, null, 199, datosMapeados(e.filas)), "La evaluacion respeta el identificador de estado recibido");
         for(String baja:new String[]{"requerimiento_baja","detalle_baja","documento_baja"}){
             e=new Estado();e.filas.add(fila());e.filas.get(0).put(baja,new Timestamp(1));
             comprobar(!s.existeRequerimientoDuplicado(e.con,CUIL,0,100,fecha,0),"Baja de "+baja+" excluye candidato");
@@ -59,14 +60,14 @@ public class ComprasDuplicadoJavaTest {
         e=new Estado();e.filas.add(fila());e.filas.get(0).put("estado",Integer.valueOf(99));e.filas.add(fila());
         comprobar(s.existeRequerimientoDuplicado(e.con,CUIL,0,100,fecha,0),"Candidato posterior valido se acepta aunque el primero no cumpla");
         e=new Estado();e.configuracion="";boolean error=false;
-        try{s.existeRequerimientoDuplicado(e.con,CUIL,0,100,fecha,0);}catch(ar.com.ospim.compras.requerimientos.helper.ConfiguracionComprasHelper.ConfiguracionInvalidaException esperado){error=true;}
-        comprobar(error&&!e.cerrada&&e.consultas==1,"Configuracion ausente falla tipada antes de leer candidatos");
+        try{ar.com.ospim.compras.requerimientos.helper.ConfiguracionComprasHelper.leerObligatoria("COMPRAS_TEST_DINAMICA",e.con);}catch(ar.com.ospim.compras.requerimientos.helper.ConfiguracionComprasHelper.ConfiguracionInvalidaException esperado){error=true;}
+        comprobar(error&&!e.cerrada&&e.consultas==1,"Configuracion dinamica vacia conserva el error tipado y la conexion del caller");
         e=new Estado();e.duplicarConfig=true;error=false;
-        try{s.existeRequerimientoDuplicado(e.con,CUIL,0,100,fecha,0);}catch(SQLException esperado){error=true;}
+        try{s.getConfiguracionCompra("COMPRAS_TEST_DINAMICA",e.con);}catch(SQLException esperado){error=true;}
         comprobar(error&&!e.cerrada&&e.cierresStmt==1&&e.cierresRs==1,"Config duplicada propaga error y preserva conexion caller");
         e=new Estado();e.falloDatos=true;error=false;
         try{s.existeRequerimientoDuplicado(e.con,CUIL,0,100,fecha,0);}catch(SQLException esperado){error=true;}
-        comprobar(error&&!e.cerrada&&e.cierresStmt==2,"Fallo de lectura propaga sin false ni cierre de conexion caller");
+        comprobar(error&&!e.cerrada&&e.cierresStmt==1,"Fallo de lectura propaga sin false ni cierre de conexion caller");
         System.out.println("APROBADAS_DUPLICADO="+pruebas+"; Helper/JDBC reales, sin DB ni UI");
     }
     private static void comprobar(boolean ok,String nombre)throws Exception{if(!ok)throw new Exception("FALLO: "+nombre);pruebas++;System.out.println("OK "+nombre);}
@@ -88,8 +89,8 @@ public class ComprasDuplicadoJavaTest {
             String n=m.getName();if("close".equals(n)){cerrada=true;return null;}if("isClosed".equals(n))return Boolean.valueOf(cerrada);
             if("prepareCall".equals(n)){call++;throw new SQLException("CALL prohibido");}
             if(!"prepareStatement".equals(n))throw new UnsupportedOperationException(n);
-            final String sql=(String)a[0];final boolean cfg=sql.equals("SELECT valor FROM public.system_config WHERE id = ?");
-            if(!cfg&&!sql.startsWith("SELECT r.id_requerimiento,r.estado"))throw new SQLException("SQL inesperado: "+sql);
+            final String sql=(String)a[0];final boolean cfg=sql.contains("compras.consulta_configuracion(");
+            if(!cfg&&!sql.contains("compras.consulta_datos_duplicado("))throw new SQLException("SQL inesperado: "+sql);
             return Proxy.newProxyInstance(getClass().getClassLoader(),new Class[]{PreparedStatement.class},new InvocationHandler(){
                 Map<Integer,Object> valores=new HashMap<Integer,Object>();
                 public Object invoke(Object p,Method m,Object[] a)throws Throwable{

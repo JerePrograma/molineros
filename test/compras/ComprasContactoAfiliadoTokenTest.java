@@ -29,7 +29,7 @@ import com.liferay.portal.struts.ActionConstants;
 
 /** Fronteras de sesion y lectura simuladas; token, permiso y validacion OC reales.
  * Referencias: ComprasOrdenHelperTest y validarPermisoReclamoPrestacional de
- * Autorizaciones/DescargarDocumentoCompraReclamoAction. No ejecuta CRM ni DB. */
+ * Autorizaciones/DescargarDocumentoCompraReclamoAction. Datos de contacto simulados. */
 public class ComprasContactoAfiliadoTokenTest {
     private static final String CUIL = "20111111112";
     private static int checks;
@@ -45,7 +45,7 @@ public class ComprasContactoAfiliadoTokenTest {
         contactoFamiliar();
         respuestaActualizacion();
         System.out.println("COMPRAS_CONTACTO_AFILIADO_OFFLINE_OK checks=" + checks);
-        System.out.println("Token/permiso/Helper productivos; sin guardar contactos, DB, CRM ni UI.");
+        System.out.println("Token/permiso/Helper productivos; sin guardar contactos ni acceder a DB o UI.");
     }
 
     private static void contextoSuministro() throws Exception {
@@ -84,7 +84,7 @@ public class ComprasContactoAfiliadoTokenTest {
         publicar(p, requerimiento(40), false);
         ActualizarContactoAfiliadoCompraToken.validar(p.request(), CUIL, 1);
         igual("token historico ABM conserva validar", Boolean.TRUE, Boolean.TRUE);
-        suministro("token generico anterior no habilita GESTION", p, CUIL, 1, 0, true);
+        suministro("token generico anterior no habilita gestion del suministro", p, CUIL, 1, 0, true);
         boolean rechazo = false;
         try {
             ActualizarContactoAfiliadoCompraToken.vincular(p.request(), "20222222223", 2);
@@ -116,6 +116,9 @@ public class ComprasContactoAfiliadoTokenTest {
         Peticion p = new Peticion(new Sesion());
         publicar(p, requerimiento(40), true);
         p.parametros.put("cmd", "view");
+        permiso("INDICOM sin Gestion no administra el contacto desde suministro", accion, p,
+                usuario(new String[] { ConfiguracionComprasHelper.getRolIndicomCompras() }), CUIL, 1, true);
+        permiso("ABM sin Gestion no administra el contacto desde suministro", accion, p, abm, CUIL, 1, true);
         permiso("GESTION abre contacto de OC", accion, p, gestion, CUIL, 1, false);
         igual("GESTION valida requerimiento de token", Integer.valueOf(40), Integer.valueOf(modelo.ultimoId));
         p.parametros.put("cmd", "save");
@@ -128,6 +131,7 @@ public class ComprasContactoAfiliadoTokenTest {
         permiso("GESTION no vincula otro afiliado", accion, p, gestion, CUIL, 1, true);
         igual("bind GESTION rechazado antes de leer OC", Integer.valueOf(lecturas), Integer.valueOf(modelo.lecturas));
         p.parametros.put("cmd", "save");
+        permiso("ABM y Gestion no evitan la identidad de la OC", accion, p, ambos, CUIL, 2, true);
         permiso("GESTION rechaza otro CUIL", accion, p, gestion, "20222222223", 1, true);
         permiso("GESTION rechaza otro integrante", accion, p, gestion, CUIL, 2, true);
         permiso("anonimo sin acceso", accion, p, null, CUIL, 1, true);
@@ -234,9 +238,6 @@ public class ComprasContactoAfiliadoTokenTest {
         RequerimientoCompra r = requerimiento(40); r.setAfiliadoInt(Integer.valueOf(7));
         publicar(p, r, true);
         suministro("token conserva integrante del requerimiento", p, CUIL, 7, 40, false);
-        CrmPrueba crm = new CrmPrueba();
-        igual("CRM ajeno a Compras mantiene integrante recibido", Integer.valueOf(7),
-                Integer.valueOf(crm.integranteContacto(p.request())));
     }
 
     private static void respuestaActualizacion() throws Exception {
@@ -246,12 +247,22 @@ public class ComprasContactoAfiliadoTokenTest {
                 new Class[] { com.liferay.portal.util.Portal.class }, new InvocationHandler() {
                     public Object invoke(Object objeto, Method metodo, Object[] args) {
                         if ("getPortletNamespace".equals(metodo.getName())) return "_" + args[0] + "_";
+                        if ("getHttpServletRequest".equals(metodo.getName()) || "getUser".equals(metodo.getName())) return null;
                         throw new UnsupportedOperationException("Operacion Portal inesperada: " + metodo.getName());
                     }
                 });
         com.liferay.portal.util.PortalUtil portalUtil = new com.liferay.portal.util.PortalUtil();
         portalUtil.setPortal(contenedor);
         try {
+            Peticion crm = new Peticion(new Sesion());
+            crm.parametros.put("inte", "7");
+            org.apache.struts.action.ActionMapping mapping = new org.apache.struts.action.ActionMapping() {
+                public ActionForward findForward(String nombre) { return new ActionForward("/prueba.jsp"); }
+            };
+            new ActualizaDomicilioAfiliadoAction().render(mapping, null, null,
+                    crm.request(), new Respuesta().proxy);
+            igual("CRM lee el integrante recibido", "7", crm.integranteLeido);
+
             Accion accion = new Accion(new Modelo());
             ActionForward popup = new ActionForward("/popup.jsp");
             Peticion p = new Peticion(new Sesion());
@@ -367,10 +378,6 @@ public class ComprasContactoAfiliadoTokenTest {
         }
     }
 
-    private static class CrmPrueba extends ActualizaDomicilioAfiliadoAction {
-        int integranteContacto(RenderRequest request) { return obtenerIntegranteContacto(request); }
-    }
-
     private static class Respuesta implements InvocationHandler {
         private final java.io.StringWriter salida = new java.io.StringWriter();
         private final java.io.PrintWriter writer = new java.io.PrintWriter(salida);
@@ -422,6 +429,7 @@ public class ComprasContactoAfiliadoTokenTest {
 
     private static class Peticion implements InvocationHandler {
         Map<String, String> parametros = new HashMap<String, String>();
+        String integranteLeido;
         Map<String, Object> atributos = new HashMap<String, Object>();
         private final Sesion sesion;
         private final RenderRequest proxy = (RenderRequest)Proxy.newProxyInstance(
@@ -445,7 +453,10 @@ public class ComprasContactoAfiliadoTokenTest {
         public Object invoke(Object objeto, Method metodo, Object[] args) {
             String nombre = metodo.getName();
             if ("getPortletSession".equals(nombre)) return sesion.proxy;
-            if ("getParameter".equals(nombre)) return parametros.get(args[0]);
+            if ("getParameter".equals(nombre)) {
+                if ("inte".equals(args[0])) integranteLeido = parametros.get("inte");
+                return parametros.get(args[0]);
+            }
             if ("getParameterValues".equals(nombre)) {
                 String valor = parametros.get(args[0]); return valor == null ? null : new String[] { valor };
             }

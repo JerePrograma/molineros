@@ -97,7 +97,9 @@ public class ComprasAfiliadoReferenciasSqlTest {
             con=(Connection)Proxy.newProxyInstance(getClass().getClassLoader(),new Class[]{Connection.class},this);}
         public Object invoke(Object p,Method m,Object[] a)throws Throwable{
             String n=m.getName();if("prepareCall".equals(n))throw new SQLException("No se admiten funciones SQL de lectura/escritura en esta prueba");
-            if("prepareStatement".equals(n)){String sql=(String)a[0];validarEsquema(sql);
+            if("prepareStatement".equals(n)){String sql=FuncionesComprasFixture.cuerpo((String)a[0]);if (sql.contains("compras.consulta_cabeceras()"))
+                    sql = FuncionesComprasFixture.cuerpo("SELECT * FROM compras.consulta_cabeceras()");
+                validarEsquema(sql);
                 return Proxy.newProxyInstance(getClass().getClassLoader(),new Class[]{PreparedStatement.class},new Sentencia(this,sql));}
             if("close".equals(n)){cerrada=true;return null;}if("isClosed".equals(n))return Boolean.valueOf(cerrada);
             if("commit".equals(n)){commits++;return null;}if("rollback".equals(n)){rollbacks++;return null;}return defecto(m.getReturnType());
@@ -131,16 +133,16 @@ public class ComprasAfiliadoReferenciasSqlTest {
                 }else if(consulta.startsWith("update compras.requerimiento set ")){
                     int cantidad=parametros.size();Object id=parametros.get(Integer.valueOf(cantidad-1)),estado=parametros.get(Integer.valueOf(cantidad));
                     if(e.fila.get("id_requerimiento").equals(id)&&e.fila.get("estado").equals(estado)&&e.fila.get("baja_fecha")==null){
-                        Matcher partes=Pattern.compile("([a-z_]+)\\s*=\\s*\\?").matcher(consulta.substring(consulta.indexOf(" set ")+5,consulta.indexOf(" where ")));int indice=1;
+                        Matcher partes=Pattern.compile("([a-z_]+)\\s*=\\s*(?:\\?|p_[a-z_]+)").matcher(consulta.substring(consulta.indexOf(" set ")+5,consulta.indexOf(" where ")));int indice=1;
                         while(partes.find())e.fila.put(partes.group(1),parametros.get(Integer.valueOf(indice++)));
                         Map<String,Object> r=new HashMap<String,Object>();r.put("1",Integer.valueOf(41));filas.add(r);
                     }
                 }else if(consulta.indexOf("from compras.requerimiento_detalle")>=0){
                     // El esquema sintetico define cero detalles para estos requerimientos de prueba.
-                }else if(consulta.indexOf("from compras.requerimiento r")>=0){
+                }else if(consulta.matches("(?s).*from compras\\.requerimiento (?:as )?r\\b.*")){
                     Map<String,Object> r=new HashMap<String,Object>(e.fila);r.put("id",e.fila.get("id_requerimiento"));r.put("id_estado",e.fila.get("estado"));
                     r.put("sector_descripcion","DIABETES");r.put("requiere_afiliado",Boolean.TRUE);
-                    if(consulta.indexOf("join public.afiliado a")>=0&&(!e.maestroDeBaja||consulta.indexOf("a.baja_fecha is null")<0)){
+                    if(consulta.contains("join public.afiliado ")&&(!e.maestroDeBaja||consulta.indexOf("a.baja_fecha is null")<0)){
                         r.put("afiliado_id_ospim",Integer.valueOf(1001));r.put("afiliado_nombre",e.nombreActual);r.put("afiliado_apellido","MAESTRO SINTETICO");
                         r.put("afiliado_documento_tipo","X");r.put("afiliado_documento_nro","FICTICIO");r.put("afiliado_direccion","DOMICILIO ACTUAL");
                         r.put("afiliado_localidad","LOCALIDAD ACTUAL");r.put("afiliado_provincia","PROVINCIA ACTUAL");r.put("afiliado_email","FICTICIO");

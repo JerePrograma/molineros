@@ -18,6 +18,7 @@ Efectos secundarios:
 --%>
 <%@ page import="ar.com.ospim.autorizaciones.services.WebKeysAutorizaciones" %>
 <%@ page import="ar.com.ospim.compras.requerimientos.action.RequerimientoCompraRenderActionUtil" %>
+<%@ page import="ar.com.ospim.compras.requerimientos.helper.RequerimientoCompraOrdenHelper" %>
 <%@ page import="ar.com.ospim.compras.requerimientos.beans.RequerimientoCompraReclamoPrestacional" %>
 <%
 int botoneraIdRequerimientoActual = req != null ? req.getIdRequerimientoCompra() : 0;
@@ -148,7 +149,7 @@ boolean botoneraPuedePasarAOrdenCompra =
                 : botoneraConsultaRelacionReclamoOk
                         && botoneraRelacionReclamo != null
                         && botoneraRelacionReclamo.isVinculado()
-                        && req.tieneCotizacionCompletaConPrestadorUnico());
+                        && RequerimientoCompraOrdenHelper.puedePrepararDetallePrestador(req));
 
 boolean botoneraPuedeVerOrdenCompra =
         botoneraRequerimientoPersistido && req.isActivo()
@@ -171,12 +172,13 @@ boolean botoneraPuedeEnviarAAutorizar =
         botoneraRequerimientoPersistido
         && req.isActivo()
         && botoneraTieneRolCotizar
-        && WebKeysCompras.puedeEnviarAAutorizar(
+        && (req.isEmpresaReabiertaPorOrden() && botoneraHayDetalles && botoneraHayCotizacionesEmpresa
+            || WebKeysCompras.puedeEnviarAAutorizar(
                 botoneraEstadoActual,
                 botoneraSectorDescripcionActual,
                 botoneraHayDetalles,
                 botoneraHayCotizacionesEmpresa
-        )
+        ))
         && (req.esSectorSinCotizacionPrestador()
                 ? botoneraEmpresasAdjudicadas == 1
                 : botoneraConsultaRelacionReclamoOk
@@ -240,7 +242,7 @@ botoneraComparativaURL.setParameter("struts_action", "/compras/comparativa");
 botoneraComparativaURL.setParameter("id_requerimiento_compra", String.valueOf(botoneraIdRequerimientoActual));
 
 boolean botoneraPuedeCrearReclamoPrestacional =
-        botoneraRequerimientoPersistido
+        botoneraRequerimientoPersistido && req.isActivo()
         && botoneraSectorPermiteReclamoPrestacional
         && WebKeysCompras.esCotizado(botoneraEstadoActual)
         && (puedeABM || botoneraTieneRolCotizar)
@@ -267,12 +269,26 @@ boolean botoneraPuedeVerReclamoPrestacional =
         && botoneraRelacionReclamo != null
         && botoneraRelacionReclamo.isVinculado();
 
-boolean botoneraReclamoEnProceso =
-        botoneraRequerimientoPersistido
-        && WebKeysCompras.esCotizado(botoneraEstadoActual)
-        && botoneraConsultaRelacionReclamoOk
-        && botoneraRelacionReclamo != null
-        && !botoneraRelacionReclamo.isVinculado();
+String botoneraAvisoReclamo = null;
+if (botoneraRequerimientoPersistido && req.isActivo()
+        && botoneraConsultaRelacionReclamoOk && botoneraRelacionReclamo != null
+        && (botoneraTieneRolVerReclamo || botoneraTieneRolCrearReclamo)) {
+    if (WebKeysCompras.VINCULO_RECLAMO_BAJA.equals(botoneraRelacionReclamo.getEstado())
+            && (WebKeysCompras.esACotizar(botoneraEstadoActual)
+                || WebKeysCompras.esCotizado(botoneraEstadoActual)
+                || WebKeysCompras.esReclamoRP(botoneraEstadoActual))) {
+        botoneraAvisoReclamo = "Baja de RP pendiente de revisión para volver a cotizar";
+    } else if (WebKeysCompras.esCotizado(botoneraEstadoActual)
+            && !botoneraRelacionReclamo.isVinculado()) {
+        if (botoneraRelacionReclamo.isReservado()) {
+            botoneraAvisoReclamo = "Creación de reclamo en proceso";
+        } else if (botoneraRelacionReclamo.isError()) {
+            botoneraAvisoReclamo = "Reclamo creado: vinculación pendiente";
+        } else {
+            botoneraAvisoReclamo = "Vínculo de RP pendiente de revisión";
+        }
+    }
+}
 
 PortletURL botoneraCambiarEstadoURL = renderResponse.createActionURL();
 botoneraCambiarEstadoURL.setWindowState(WindowState.MAXIMIZED);
@@ -483,13 +499,9 @@ String botoneraReclamoPrestacionalFormId =
                        onClick="document.getElementById('<%= botoneraReclamoPrestacionalFormId %>').submit(); return false;" />
             <% } %>
 
-            <% if (botoneraReclamoEnProceso
-                    && (botoneraTieneRolVerReclamo
-                        || botoneraTieneRolCrearReclamo)) { %>
+            <% if (botoneraAvisoReclamo != null) { %>
                 <input type="button"
-                       value="<%= botoneraRelacionReclamo.isError()
-                               ? "Reclamo creado: vinculación pendiente"
-                               : "Creación de reclamo en proceso" %>"
+                       value="<%= botoneraAvisoReclamo %>"
                        disabled="disabled" />
             <% } %>
 

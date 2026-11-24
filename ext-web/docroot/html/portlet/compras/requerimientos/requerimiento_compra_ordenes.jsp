@@ -9,6 +9,7 @@ Referencia legacy:
 <%@ page import="ar.com.ospim.compras.requerimientos.beans.RequerimientoCompraOrden" %>
 <%@ page import="ar.com.ospim.compras.requerimientos.action.RequerimientoCompraOrdenAction" %>
 <%@ page import="com.liferay.portal.kernel.util.GetterUtil" %>
+<%@ page import="com.liferay.portal.kernel.servlet.SessionMessages" %>
 <%
 if (!RequerimientoCompraOrdenAction.puedeConsultar(user)) {
 %>
@@ -52,7 +53,11 @@ if (!RequerimientoCompraOrdenAction.puedeConsultar(user)) {
         paginaOrdenesURL.setParameter(nombresFiltros[f], value);
     }
     int anioActualOrdenes = Calendar.getInstance().get(Calendar.YEAR);
+    Integer ordenDadaDeBaja = (Integer) SessionMessages.get(renderRequest, "orden-compra-dada-de-baja");
 %>
+<% if (ordenDadaDeBaja != null) { %>
+<div class="portlet-msg-success">Se dio de baja la Orden de Compra N&deg; <%= ordenDadaDeBaja %>.</div>
+<% } %>
 <form action="<%= buscarOrdenesURL %>" method="get" name="<portlet:namespace />fmOrdenesCompra">
     <liferay-portlet:renderURLParams varImpl="buscarOrdenesURL" />
     <fieldset class="block-labels">
@@ -123,6 +128,7 @@ if (!RequerimientoCompraOrdenAction.puedeConsultar(user)) {
             paginaOrdenesURL, cabecerasOrdenes, "No se encontraron ordenes de compra emitidas.");
     contenedorOrdenes.setTotal(ordenes.size());
     List filasOrdenes = contenedorOrdenes.getResultRows();
+    boolean puedeEditarOrden = RequerimientoCompraOrdenAction.puedeEditar(user);
     for (int i = 0; i < ordenes.size(); i++) {
         RequerimientoCompraOrden orden = ordenes.get(i);
         RequerimientoCompra requerimientoOrden = orden.getRequerimiento();
@@ -131,6 +137,7 @@ if (!RequerimientoCompraOrdenAction.puedeConsultar(user)) {
         verOrdenURL.setParameter("struts_action", "/compras/orden_compra");
         verOrdenURL.setParameter("id_requerimiento_compra", String.valueOf(orden.getIdRequerimientoCompra()));
         verOrdenURL.setParameter("origen_ordenes", "1");
+        verOrdenURL.setParameter("id_orden_compra", String.valueOf(orden.getIdOrdenCompra()));
         String referenciaOrden = requerimientoOrden.getAfiliadoNombreApellidoVisible();
         if (WebKeysCompras.isEmpty(referenciaOrden)) {
             referenciaOrden = "Compra del sector";
@@ -144,7 +151,12 @@ if (!RequerimientoCompraOrdenAction.puedeConsultar(user)) {
         filaOrden.addText(HtmlUtil.escape(requerimientoOrden.getSectorDescripcionVisible()), verOrdenURL);
         filaOrden.addText(HtmlUtil.escape(orden.getProveedor() == null ? "" : orden.getProveedor()), verOrdenURL);
         filaOrden.addText(HtmlUtil.escape(referenciaOrden), verOrdenURL);
-        filaOrden.addText("Ver", verOrdenURL);
+        if (puedeEditarOrden) {
+            filaOrden.addJSP("right", SearchEntry.DEFAULT_VALIGN,
+                    "/html/portlet/compras/requerimientos/requerimiento_compra_orden_acciones.jsp");
+        } else {
+            filaOrden.addText("Ver", verOrdenURL);
+        }
         filasOrdenes.add(filaOrden);
     }
 %>
@@ -154,7 +166,54 @@ if (!RequerimientoCompraOrdenAction.puedeConsultar(user)) {
 <style type="text/css">
 #<portlet:namespace />ordenesCompraListado .taglib-search-iterator { width: 100%; table-layout: fixed; }
 #<portlet:namespace />ordenesCompraListado .taglib-search-iterator td { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#<portlet:namespace />ordenesCompraListado .taglib-search-iterator td:last-child { white-space: normal; overflow: visible; }
 </style>
+<% if (puedeEditarOrden) { %>
+<script type="text/javascript">
+var <portlet:namespace />popupBajaOrden = null;
+
+function <portlet:namespace />confirmarBajaOrden(idOrden) {
+    var fila = document.getElementById('<portlet:namespace />accionesOrden' + idOrden);
+    if (!fila || <portlet:namespace />popupBajaOrden) return;
+    var menu = jQuery(fila).find('.lfr-actions');
+    var popup = Liferay.Popup({
+        title: 'Eliminar orden de compra',
+        modal: true,
+        width: 480,
+        onClose: function() {
+            <portlet:namespace />popupBajaOrden = null;
+            menu.focus();
+        }
+    });
+    <portlet:namespace />popupBajaOrden = popup;
+    var url = fila.getAttribute('data-confirmacion').split('#')[0];
+    popup.load(url + '&_=' + new Date().getTime() + ' .compras-baja-respuesta', function(respuesta, estado) {
+        if (<portlet:namespace />popupBajaOrden !== popup) return;
+        if ((estado != 'success' && estado != 'notmodified') || !popup.find('.compras-baja-respuesta').length) {
+            popup.html('<div class="portlet-msg-error">No se pudo cargar la confirmaci&oacute;n. Cierre esta ventana y vuelva a intentarlo.</div>');
+        }
+        if (!popup.find('form').length) {
+            jQuery('<input type="button" value="Cerrar" />').click(function() {
+                Liferay.Popup.close(popup);
+            }).appendTo(popup);
+        }
+        popup.find('input[type=button]:first').focus();
+    });
+}
+
+jQuery(function() {
+    jQuery('#<portlet:namespace />ordenesCompraListado .lfr-actions').attr('tabindex', '0')
+        .attr('role', 'button').attr('aria-haspopup', 'true').keydown(function(evento) {
+            if (evento.which != 13 && evento.which != 32) return;
+            var menu = jQuery(this);
+            this.click();
+            var opciones = menu.data('lfr-menu-list');
+            if (opciones && opciones.is(':visible')) opciones.find('a:first').focus();
+            return false;
+        });
+});
+</script>
+<% } %>
 <div class="taglib-search-iterator-page-iterator-bottom">
     <% if (paginaOrdenes > 1) {
         paginaOrdenesURL.setParameter("pagina_ordenes", String.valueOf(paginaOrdenes - 1)); %>

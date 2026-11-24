@@ -16,6 +16,7 @@ IDs o funciones JavaScript expuestos:
 Efectos secundarios:
     Sólo renderiza o incluye presentación; no ejecuta persistencia.
 --%>
+<%@ page import="ar.com.ospim.compras.requerimientos.action.RequerimientoCompraRenderActionUtil" %>
 <%@ page import="java.util.ArrayList" %>
 <%@ page import="java.util.List" %>
 
@@ -146,7 +147,10 @@ boolean puedeAdministrarCotizacionEmpresaPantalla =
 
 boolean eliminarDetalleEditablePorEstado =
         !esNuevo
-        && req.puedeEliminarDetalle();
+        && req.puedeEliminarDetalle()
+        && !req.isCotizado()
+        && Boolean.TRUE.equals(renderRequest.getAttribute(
+                RequerimientoCompraRenderActionUtil.ATTR_DETALLE_SIN_RP_NI_ORDEN));
 
 boolean puedeEliminarDetallePantalla =
         puedeABM

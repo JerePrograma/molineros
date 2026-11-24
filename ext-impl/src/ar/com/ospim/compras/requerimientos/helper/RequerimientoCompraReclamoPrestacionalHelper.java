@@ -158,6 +158,56 @@ public final class RequerimientoCompraReclamoPrestacionalHelper {
         return resultado;
     }
 
+    public String nuevoTokenCreacion(int idRequerimiento) throws Exception {
+        validarIdRequerimiento(idRequerimiento);
+        long ciclo = RequerimientoCompraReclamoPrestacionalServiceUtil.cicloRecreacion(idRequerimiento);
+        String nonce = java.util.UUID.randomUUID().toString();
+        return ciclo == 0 ? nonce : nonce + "." + ciclo;
+    }
+
+    public void validarCicloBorrador(int idRequerimiento, String token) throws Exception {
+        validarCicloBorrador(RequerimientoCompraReclamoPrestacionalServiceUtil.cicloRecreacion(idRequerimiento), token);
+    }
+
+    private void validarCicloBorrador(RequerimientoCompraReclamoPrestacionalTransaccion tx,
+            int idRequerimiento, String token) throws Exception {
+        validarCicloBorrador(tx.cicloRecreacion(idRequerimiento), token);
+    }
+
+    private void validarCicloBorrador(long ciclo, String token) {
+        if (ciclo > 0 && !token.endsWith("." + ciclo)) {
+            throw new IllegalStateException("El borrador corresponde a una adjudicacion anterior. "
+                    + "Vuelva a iniciar el Reclamo Prestacional desde Compras.");
+        }
+    }
+
+    public void cancelarBorrador(int id, String token, String usuario) throws Exception {
+        validarIdRequerimiento(id);
+        validarToken(token);
+        RequerimientoCompraReclamoPrestacionalTransaccion tx =
+                RequerimientoCompraReclamoPrestacionalServiceUtil.abrirTransaccion();
+        try {
+            bloquearRequerimiento(tx, id);
+            RequerimientoCompraReclamoPrestacional reserva = tx.obtenerPorRequerimiento(id);
+            if (reserva != null && reserva.isReservado() && token.equals(reserva.getTokenReserva())) {
+                validarReservaCompatible(reserva, token, usuario, tx);
+                if (tx.eliminarReserva(id, reserva.getEstado(), token) != 1) {
+                    throw new Exception("No se pudo confirmar la cancelacion de la reserva.");
+                }
+            }
+            tx.commit();
+        } catch (Exception e) {
+            try {
+                tx.rollback();
+            } catch (Exception rollbackError) {
+                e.addSuppressed(rollbackError);
+            }
+            throw e;
+        } finally {
+            tx.cerrar();
+        }
+    }
+
     public boolean liberarReserva(int id,String token,String usuario)throws Exception {
         RequerimientoCompraReclamoPrestacionalTransaccion tx=null;
         try{tx=RequerimientoCompraReclamoPrestacionalServiceUtil.abrirTransaccion();
@@ -180,7 +230,9 @@ public final class RequerimientoCompraReclamoPrestacionalHelper {
     public boolean reservarCreacionEnTransaccion(RequerimientoCompraReclamoPrestacionalTransaccion tx,
             int id,String token,String usuario)throws Exception {
         validarIdRequerimiento(id);validarToken(token);token=EditarRequerimientoCompraHelper.normalizarUsuarioAuditoria(token);
-        bloquearRequerimiento(tx,id);Map<String,Object> r=tx.obtenerCabeceraReserva(id);
+        bloquearRequerimiento(tx,id);
+        validarCicloBorrador(tx, id, token);
+        Map<String,Object> r=tx.obtenerCabeceraReserva(id);
         int cotizado=ConfiguracionComprasHelper.resolverEstado("COTIZADO",tx.getConfiguracionCompra(ConfiguracionComprasHelper.CONFIG_ESTADOS_IDS));
         if(r==null||r.get("baja")!=null)throw new Exception("No existe un requerimiento de compra activo con el identificador informado.");
         if(!Integer.valueOf(cotizado).equals(r.get("estado")))throw new Exception("El requerimiento no se encuentra COTIZADO.");
@@ -201,10 +253,11 @@ public final class RequerimientoCompraReclamoPrestacionalHelper {
             int id,String token,int reclamo,String usuario)throws Exception {
         validarIdRequerimiento(id);validarToken(token);if(reclamo<=0)throw new Exception("Debe informar el Reclamo Prestacional creado.");
         token=EditarRequerimientoCompraHelper.normalizarUsuarioAuditoria(token);bloquearRequerimiento(tx,id);
+        validarCicloBorrador(tx, id, token);
         RequerimientoCompraReclamoPrestacional r=tx.obtenerPorRequerimiento(id);
         if(r==null)throw new Exception("No existe una reserva para el requerimiento.");
         if(r.isVinculado()&&r.getIdReclamoPrestacionalInt()==reclamo)return true;
-        if(!r.isReservado()||!token.equals(r.getTokenReserva()))throw new Exception("La reserva del requerimiento no es valida.");
+        if(!reservaIntegra(r)||!token.equals(r.getTokenReserva()))throw new Exception("La reserva del requerimiento no es valida.");
         if(tx.actualizarVinculo(id,r.getEstado(),r.getTokenReserva(),reclamo,WebKeysCompras.VINCULO_RECLAMO_VINCULADO,null,true,usuario)!=1)
             throw new Exception("La reserva cambio mientras se vinculaba el Reclamo Prestacional.");
         return true;
@@ -213,7 +266,7 @@ public final class RequerimientoCompraReclamoPrestacionalHelper {
     public boolean liberarReservaEnTransaccion(RequerimientoCompraReclamoPrestacionalTransaccion tx,int id,String token)throws Exception {
         validarIdRequerimiento(id);validarToken(token);token=EditarRequerimientoCompraHelper.normalizarUsuarioAuditoria(token);
         bloquearRequerimiento(tx,id);RequerimientoCompraReclamoPrestacional r=tx.obtenerPorRequerimiento(id);
-        if(r==null||!r.isReservado()||r.getIdReclamoPrestacional()!=null||!token.equals(r.getTokenReserva()))return false;
+        if(!reservaIntegra(r)||!token.equals(r.getTokenReserva()))return false;
         return tx.eliminarReserva(id,r.getEstado(),r.getTokenReserva())==1;
     }
 
@@ -222,13 +275,66 @@ public final class RequerimientoCompraReclamoPrestacionalHelper {
         validarIdRequerimiento(id);validarToken(token);if(reclamo<=0)throw new Exception("Debe informar el Reclamo Prestacional creado.");
         token=EditarRequerimientoCompraHelper.normalizarUsuarioAuditoria(token);bloquearRequerimiento(tx,id);
         RequerimientoCompraReclamoPrestacional r=tx.obtenerPorRequerimiento(id);
-        if(r!=null&&r.isReservado()&&token.equals(r.getTokenReserva()))
+        if(reservaIntegra(r)&&token.equals(r.getTokenReserva()))
             return tx.actualizarVinculo(id,r.getEstado(),r.getTokenReserva(),reclamo,WebKeysCompras.VINCULO_RECLAMO_ERROR,
                     limitarError(error,tx),false,usuario)==1;
         return r!=null&&r.isError()&&r.getIdReclamoPrestacionalInt()==reclamo;
     }
 
-    /** Imprime el adjunto existente; solo ABM puede generarlo y sincronizarlo. */
+    /** Sirve la comparativa vigente con VIEW; solo ABM puede versionar el adjunto. */
+    public byte[] consultarComparativaVinculada(int idCompra, int idReclamo,
+            long grupo, long compania, PermissionChecker checker) throws Exception {
+        byte[] contenido = resolverComparativaVinculada(idCompra, idReclamo, grupo, compania, checker, null);
+        validarVinculoDocumentoVigente(idCompra, idReclamo);
+        return contenido;
+    }
+
+    public void validarVinculoDocumentoVigente(int idCompra, int idReclamo) throws Exception {
+        RequerimientoCompraReclamoPrestacional relacion = obtenerPorRequerimiento(idCompra);
+        if (relacion == null || !relacion.isVinculado() || relacion.getBajaFecha() != null
+                || relacion.getIdRequerimientoCompra() != idCompra
+                || relacion.getIdReclamoPrestacionalInt() != idReclamo) {
+            throw new IllegalStateException("El vinculo entre Compras y el RP cambio durante la lectura.");
+        }
+        ReclamoPrestacional reclamo = ReclamosPrestacionesServiceUtil.getReclamoPrestacional(idReclamo);
+        if (reclamo == null || reclamo.getId_reclamo() != idReclamo || reclamo.getBaja_fecha() != null) {
+            throw new IllegalStateException("El RP del documento ya no esta activo.");
+        }
+    }
+
+    private byte[] resolverComparativaVinculada(int idCompra, int idReclamo,
+            long grupo, long compania, PermissionChecker checker, ServiceContext actualizacion)
+            throws Exception {
+        DLFileEntry documento = DocumentoLibraryComprasHelper.obtenerComparativaReclamoPrestacional(
+                idCompra, idReclamo, grupo);
+        if (documento == null) {
+            throw new IllegalArgumentException("No hay una comparativa disponible para imprimir.");
+        }
+        if (checker == null || documento.getCompanyId() != compania) {
+            throw new PrincipalException();
+        }
+        DLFileEntryPermission.check(checker, documento.getFolderId(), documento.getName(), ActionKeys.VIEW);
+
+        byte[] contenido;
+        try {
+            contenido = new PdfServlet().crearComparativaCompraComoAdjunto(idCompra);
+        } catch (RequerimientoCompraComparativaHelper.SinComparativaGuardadaException historica) {
+            contenido = DocumentoLibraryComprasHelper.leerContenidoDocumentLibrary(documento);
+            if (contenido == null || contenido.length < 5
+                    || contenido[0] != '%' || contenido[1] != 'P' || contenido[2] != 'D'
+                    || contenido[3] != 'F' || contenido[4] != '-') {
+                throw new Exception("La comparativa no contiene un PDF valido.", historica);
+            }
+            return contenido;
+        }
+
+        if (actualizacion != null) {
+            DocumentoLibraryComprasHelper.actualizarComparativaReclamoPrestacional(
+                    idCompra, idReclamo, contenido, actualizacion, checker);
+        }
+        return contenido;
+    }
+
     public byte[] imprimirComparativa(
             int idRequerimientoCompra,
             User user,
@@ -260,34 +366,16 @@ public final class RequerimientoCompraReclamoPrestacionalHelper {
                 throw new IllegalArgumentException(
                         "El RP de la comparativa no existe o no esta activo.");
             }
-            DLFileEntry documento = DocumentoLibraryComprasHelper
-                    .obtenerComparativaReclamoPrestacional(
-                            idRequerimientoCompra, relacion.getIdReclamoPrestacionalInt(),
-                            serviceContext.getScopeGroupId());
-            if (documento == null) {
-                throw new IllegalArgumentException(
-                        "No hay una comparativa disponible para imprimir.");
-            }
-            if (documento.getCompanyId() != serviceContext.getCompanyId()) {
-                throw new PrincipalException();
-            }
-            DLFileEntryPermission.check(permissionChecker, documento.getFolderId(),
-                    documento.getName(), ActionKeys.VIEW);
-            byte[] contenido = DocumentoLibraryComprasHelper.leerContenidoDocumentLibrary(documento);
-            if (contenido == null || contenido.length < 5
-                    || contenido[0] != '%' || contenido[1] != 'P'
-                    || contenido[2] != 'D' || contenido[3] != 'F'
-                    || contenido[4] != '-') {
-                throw new Exception("La comparativa no contiene un PDF valido.");
-            }
-            return contenido;
+            return consultarComparativaVinculada(idRequerimientoCompra, relacion.getIdReclamoPrestacionalInt(),
+                    serviceContext.getScopeGroupId(), serviceContext.getCompanyId(), permissionChecker);
         }
         if (relacion == null || !relacion.isVinculado()) {
             return new PdfServlet().crearComparativaCompraComoAdjunto(
                     idRequerimientoCompra);
         }
-        if (user == null || serviceContext == null
+        if (serviceContext == null || permissionChecker == null
                 || user.getUserId() != serviceContext.getUserId()
+                || permissionChecker.getUserId() != user.getUserId()
                 || user.getCompanyId() != serviceContext.getCompanyId()) {
             throw new Exception(
                     "No se pudo identificar al usuario de la impresion de comparativa.");
@@ -315,13 +403,11 @@ public final class RequerimientoCompraReclamoPrestacionalHelper {
             }
 
             // Generar despues del bloqueo evita sobrescribir con otra impresion atrasada.
-            byte[] contenido = new PdfServlet().crearComparativaCompraComoAdjunto(
-                    idRequerimientoCompra);
-            if (vinculado) {
-                DocumentoLibraryComprasHelper.actualizarComparativaReclamoPrestacional(
-                        idRequerimientoCompra, relacion.getIdReclamoPrestacionalInt(),
-                        contenido, serviceContext, permissionChecker);
-            }
+            byte[] contenido = vinculado
+                    ? resolverComparativaVinculada(idRequerimientoCompra, relacion.getIdReclamoPrestacionalInt(),
+                            serviceContext.getScopeGroupId(), serviceContext.getCompanyId(),
+                            permissionChecker, serviceContext)
+                    : new PdfServlet().crearComparativaCompraComoAdjunto(idRequerimientoCompra);
             transaccion.commit();
             return contenido;
         } catch (Exception e) {
@@ -426,6 +512,7 @@ public final class RequerimientoCompraReclamoPrestacionalHelper {
                     idRequerimientoCompra
             );
 
+            validarCicloBorrador(transaccion, idRequerimientoCompra, tokenReserva);
             RequerimientoCompraReclamoPrestacional relacion =
                     transaccion.obtenerPorRequerimiento(
                             idRequerimientoCompra
@@ -630,6 +717,7 @@ public final class RequerimientoCompraReclamoPrestacionalHelper {
         RequerimientoCompra requerimiento = transaccion.getRequerimientoCompra(idRequerimiento);
         ReclamoPrestacionalCompraPrecargaHelper.validarRequerimientoOrigen(
                 requerimiento, contexto, reclamo);
+        contexto.validarDetallesOrigen(requerimiento.getDetalles());
         ReclamoPrestacionalCompraPrecargaHelper.validarRecuperablesParaGuardar(
                 requerimiento, reclamo.getPrestaciones());
         java.util.Set<Integer> detalles = new java.util.HashSet<Integer>();
@@ -685,9 +773,27 @@ public final class RequerimientoCompraReclamoPrestacionalHelper {
         RequerimientoCompraReclamoPrestacionalTransaccion transaccion =
                 RequerimientoCompraReclamoPrestacionalServiceUtil.abrirTransaccion();
         try {
-            transaccion.bloquearReclamoPrestacional(idReclamo);
+            // Mismo orden que la reserva y la OC: requerimiento (advisory), RP, vinculo, cabecera.
+            Integer idRequerimiento = transaccion.buscarRequerimientoPorRP(idReclamo);
+            if (idRequerimiento != null) {
+                bloquearRequerimiento(transaccion, idRequerimiento.intValue());
+            }
+            if (transaccion.bloquearReclamoPrestacional(idReclamo) != null) {
+                throw new IllegalStateException("El Reclamo Prestacional ya fue dado de baja.");
+            }
             List<RequerimientoCompraReclamoPrestacional> anteriores =
                     transaccion.obtenerVinculosPorRPForUpdate(idReclamo);
+            if (anteriores.size() != (idRequerimiento == null ? 0 : 1)) {
+                throw new IllegalStateException("El vinculo con Compras cambio. Vuelva a consultar el reclamo.");
+            }
+            if (!anteriores.isEmpty()) {
+                RequerimientoCompraReclamoPrestacional vinculo = anteriores.get(0);
+                if (!vinculo.isVinculado() || vinculo.getIdRequerimientoCompra() != idRequerimiento.intValue()
+                        || vinculo.getBajaFecha() != null || vinculo.getBajaUsr() != null
+                        || vinculo.getTokenReserva() != null || vinculo.getUltimoError() != null) {
+                    throw new IllegalStateException("El vinculo con Compras requiere reconciliacion antes de la baja.");
+                }
+            }
             if (transaccion.borrarReclamoPrestacional(idReclamo, user.getScreenName()) != 1) {
                 throw new Exception("La baja del Reclamo Prestacional no fue confirmada.");
             }
@@ -699,9 +805,6 @@ public final class RequerimientoCompraReclamoPrestacionalHelper {
                     transaccion.obtenerVinculosPorRPForUpdate(idReclamo);
             for (int i = 0; i < anteriores.size(); i++) {
                 RequerimientoCompraReclamoPrestacional anterior = anteriores.get(i);
-                if (!anterior.isVinculado() && !WebKeysCompras.VINCULO_RECLAMO_ERROR.equals(anterior.getEstado())) {
-                    continue;
-                }
                 RequerimientoCompraReclamoPrestacional actual = buscarVinculo(
                         actuales, anterior.getIdRequerimientoCompra());
                 if (actual != null && WebKeysCompras.VINCULO_RECLAMO_BAJA.equals(actual.getEstado())
@@ -724,17 +827,18 @@ public final class RequerimientoCompraReclamoPrestacionalHelper {
                     transaccion.obtenerVinculosPorRPForUpdate(idReclamo);
             for (int i = 0; i < anteriores.size(); i++) {
                 RequerimientoCompraReclamoPrestacional anterior = anteriores.get(i);
-                if (anterior.isVinculado()
-                        || WebKeysCompras.VINCULO_RECLAMO_ERROR.equals(anterior.getEstado())) {
-                    RequerimientoCompraReclamoPrestacional finalizado = buscarVinculo(
-                            finales, anterior.getIdRequerimientoCompra());
-                    if (!WebKeysCompras.VINCULO_RECLAMO_BAJA.equals(finalizado.getEstado())
-                            || !fechaBaja.equals(finalizado.getBajaFecha())
-                            || finalizado.getTokenReserva() != null
-                            || !user.getScreenName().equals(finalizado.getBajaUsr())) {
-                        throw new Exception("La baja del vinculo no confirmo fecha, auditoria y estado.");
-                    }
+                RequerimientoCompraReclamoPrestacional finalizado = buscarVinculo(
+                        finales, anterior.getIdRequerimientoCompra());
+                if (!WebKeysCompras.VINCULO_RECLAMO_BAJA.equals(finalizado.getEstado())
+                        || !fechaBaja.equals(finalizado.getBajaFecha())
+                        || finalizado.getTokenReserva() != null
+                        || !user.getScreenName().equals(finalizado.getBajaUsr())) {
+                    throw new Exception("La baja del vinculo no confirmo fecha, auditoria y estado.");
                 }
+                String estados = transaccion.getConfiguracionCompra(ConfiguracionComprasHelper.CONFIG_ESTADOS_IDS);
+                transaccion.reabrirPorBajaRp(anterior.getIdRequerimientoCompra(), idReclamo,
+                        user.getScreenName(), ConfiguracionComprasHelper.resolverEstado("RECLAMO_RP", estados),
+                        ConfiguracionComprasHelper.resolverEstado("A_COTIZAR", estados));
             }
             transaccion.commit();
         } catch (Exception e) {
@@ -789,6 +893,7 @@ public final class RequerimientoCompraReclamoPrestacionalHelper {
                     idRequerimientoCompra
             );
 
+            validarCicloBorrador(transaccion, idRequerimientoCompra, tokenReserva);
             RequerimientoCompraReclamoPrestacional relacion =
                     transaccion.obtenerPorRequerimiento(
                             idRequerimientoCompra
@@ -919,6 +1024,12 @@ public final class RequerimientoCompraReclamoPrestacionalHelper {
         }
     }
 
+    private boolean reservaIntegra(RequerimientoCompraReclamoPrestacional relacion) {
+        return relacion != null && relacion.isReservado() && relacion.getIdReclamoPrestacional() == null
+                && relacion.getBajaFecha() == null && relacion.getBajaUsr() == null
+                && relacion.getUltimoError() == null && relacion.getReservaFecha() != null;
+    }
+
     private void validarReservaCompatible(
             RequerimientoCompraReclamoPrestacional relacion,
             String tokenReserva,String usuario,RequerimientoCompraReclamoPrestacionalTransaccion tx) throws Exception {
@@ -940,7 +1051,7 @@ public final class RequerimientoCompraReclamoPrestacionalHelper {
             );
         }
 
-        if (!relacion.isReservado()) {
+        if (!reservaIntegra(relacion)) {
             throw new Exception(
                     "La relación del requerimiento posee un estado incompatible "
                             + "con la creación del Reclamo Prestacional."

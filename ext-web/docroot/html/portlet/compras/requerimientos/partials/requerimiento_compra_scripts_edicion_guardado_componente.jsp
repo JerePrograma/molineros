@@ -1235,6 +1235,7 @@ String afiliadoAntecedentes = (String) request.getAttribute("compras.requerimien
         }
 
         return <portlet:namespace />enviarOperacionCompra(form, {
+            boton: document.getElementById('<portlet:namespace />btnGuardarCotizacionCompra'),
             alError: function(reintentoSeguro) {
                 if (reintentoSeguro) { <portlet:namespace />cancelarGuardadoCompra(); }
                 else { <portlet:namespace />guardandoCompra = false; }

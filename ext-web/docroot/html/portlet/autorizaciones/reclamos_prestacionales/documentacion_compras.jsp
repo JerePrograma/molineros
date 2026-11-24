@@ -5,6 +5,7 @@
 <%@ page import="ar.com.ospim.compras.requerimientos.beans.RequerimientoCompraPresupuesto" %>
 <%@ page import="ar.com.ospim.compras.requerimientos.beans.RequerimientoCompraReclamoPrestacional" %>
 <%@ page import="ar.com.ospim.compras.requerimientos.documentos.DocumentoLibraryComprasHelper" %>
+<%@ page import="ar.com.ospim.compras.requerimientos.helper.RequerimientoCompraReclamoPrestacionalHelper" %>
 <%@ page import="com.liferay.portlet.documentlibrary.model.DLFileEntry" %>
 <%@ page import="ar.com.ospim.compras.requerimientos.service.BusquedaRequerimientoCompraServiceUtil" %>
 <%@ page import="ar.com.ospim.compras.requerimientos.service.RequerimientoCompraComparativaServiceUtil" %>
@@ -128,6 +129,8 @@ if (reclamoprestacional != null
                                             .getIdReclamoPrestacionalInt(),
                                     themeDisplay.getScopeGroupId()
                             );
+            new RequerimientoCompraReclamoPrestacionalHelper().validarVinculoDocumentoVigente(
+                    idRequerimientoDocumentacionCompras, reclamoprestacional.getId_reclamo());
         }
 
     } catch (Exception errorDocumentacion) {

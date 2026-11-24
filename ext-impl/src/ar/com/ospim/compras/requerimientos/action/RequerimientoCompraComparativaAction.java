@@ -108,24 +108,17 @@ public class RequerimientoCompraComparativaAction extends PortletAction {
             }
             request.setAttribute("comparativaRequerimiento", r);
             request.setAttribute("comparativaEditable", Boolean.valueOf(editar));
-            List<RequerimientoCompraComparativa> guardadas =
-                    helper.listarParaRecuperacion(r.getIdRequerimientoCompra());
-            List<RequerimientoCompraComparativa> inconsistencias =
-                    helper.obtenerInconsistencias(r, guardadas);
-            if (!inconsistencias.isEmpty()) {
-                request.setAttribute("comparativaInconsistencias", inconsistencias);
-                boolean puedeReparar = !editar && puedeEditar(user)
-                        && helper.puedeReparar(r, inconsistencias);
-                request.setAttribute("comparativaPuedeReparar", Boolean.valueOf(puedeReparar));
-                if (puedeReparar) {
+            if (!editar && puedeEditar(user)) {
+                List<RequerimientoCompraComparativa> guardadas =
+                        helper.listarParaRecuperacion(r.getIdRequerimientoCompra());
+                List<RequerimientoCompraComparativa> inconsistencias =
+                        helper.obtenerInconsistencias(r, guardadas);
+                if (!inconsistencias.isEmpty() && helper.puedeReparar(r, inconsistencias)) {
+                    request.setAttribute("comparativaInconsistencias", inconsistencias);
+                    request.setAttribute("comparativaPuedeReparar", Boolean.TRUE);
                     request.setAttribute("comparativaFirmaReparacion", helper.firmaRecuperacion(r, guardadas));
                     RequerimientoCompraGuardadoToken.publicar(request);
                 }
-                if (request.getAttribute("comparativaError") == null) {
-                    request.setAttribute("comparativaError",
-                            "Hay prestaciones guardadas que ya no pertenecen al requerimiento.");
-                }
-                return mapping.findForward("portlet.compras.comparativa");
             }
             List<RequerimientoCompraComparativa> lista;
             if (editar) {

@@ -1,9 +1,21 @@
+import ar.com.ospim.autorizaciones.action.DescargarDocumentoCompraReclamoAction;
 import ar.com.ospim.autorizaciones.beans.ReclamoPrestacional;
+import com.liferay.portal.theme.ThemeDisplay;
+import com.liferay.portal.util.Portal;
+import com.liferay.portal.util.PortalUtil;
+import com.liferay.portal.util.WebKeys;
+import javax.portlet.ActionRequest;
+import javax.portlet.ActionResponse;
+import javax.portlet.PortletRequest;
+import javax.servlet.ServletOutputStream;
+import javax.servlet.http.HttpServletResponse;
 import ar.com.ospim.autorizaciones.services.ReclamoPrestacionServiceImpl;
 import ar.com.ospim.autorizaciones.services.ReclamosPrestacionesServiceUtil;
 import ar.com.ospim.compras.WebKeysCompras;
 import ar.com.ospim.compras.requerimientos.beans.RequerimientoCompraReclamoPrestacional;
 import ar.com.ospim.compras.requerimientos.helper.RequerimientoCompraReclamoPrestacionalHelper;
+import ar.com.ospim.compras.requerimientos.service.RequerimientoCompraComparativaServiceImpl;
+import ar.com.ospim.compras.requerimientos.service.RequerimientoCompraComparativaServiceUtil;
 import ar.com.ospim.compras.requerimientos.service.RequerimientoCompraReclamoPrestacionalServiceImpl;
 import ar.com.ospim.compras.requerimientos.service.RequerimientoCompraReclamoPrestacionalServiceUtil;
 import ar.com.ospim.util.ConnectionHelper;
@@ -66,9 +78,15 @@ public class ComprasComparativaSincronizacionTest {
     private static final String TITULO = "68180-ComparativaCompra_1376";
 
     public static void main(String[] args) throws Exception {
+        final Fixture vigente = fixture(2, 3, false);
         ComprasFuenteDatosFixture configuracion = new ComprasFuenteDatosFixture() {
             public RequerimientoCompra getRequerimientoCompra(int id) {
-                throw new AssertionError("Imprimir sin ABM no debe cargar datos para generar PDF.");
+                if (id != 1376) throw new AssertionError("Consulto otro requerimiento.");
+                return vigente.requerimiento;
+            }
+            public List<RequerimientoCompraDetalle> getDetalles(int id) {
+                if (id != 1376) throw new AssertionError("Consulto prestaciones ajenas.");
+                return vigente.requerimiento.getDetalles();
             }
         };
         configuracion.cargarConfiguracionPrueba();
@@ -125,7 +143,7 @@ public class ComprasComparativaSincronizacionTest {
         rechazarComparacion(null, correcto, "PDF_ANTERIOR_NULO");
         rechazarComparacion(correcto, pdfVacio(), "PDF_SIN_TEXTO");
         probarActualizacion(erroneo, correcto, otraMetadata);
-        probarImpresionSoloLectura(erroneo, correcto);
+        probarImpresionSoloLectura(erroneo, vigente);
         System.out.println("COMPARATIVA_SINCRONIZACION_OK pruebas=" + pruebas);
     }
 
@@ -240,7 +258,7 @@ public class ComprasComparativaSincronizacionTest {
         fixture.requerimiento = r;
         String[] importes = {"5710879.00", "6003744.00", "6120890.00", "1234.56", "3210.99"};
         for (int p = 0; p < cantidadProveedores; p++) {
-            RequerimientoCompraComparativa c = new RequerimientoCompraComparativa();
+            RequerimientoCompraComparativa c = RequerimientoCompraComparativa.paraMapeo();
             c.setIdComparativa(34 + p);
             c.setIdRequerimiento(1376);
             c.setIdPrestador(p == 0 ? 89638 : 2200 + p);
@@ -393,8 +411,7 @@ public class ComprasComparativaSincronizacionTest {
     }
 
     /** Adapta usuarioConRoles de ComprasRolesPermisosTest y la frontera DL existente. */
-    private static void probarImpresionSoloLectura(byte[] guardado, byte[] distinto) throws Exception {
-        verificar(!Arrays.equals(guardado, distinto), "El PDF persistido debe diferir del recalculado.");
+    private static void probarImpresionSoloLectura(byte[] guardado, final Fixture vigente) throws Exception {
         ClassLoader loaderAnterior = PortalClassLoaderUtil.getClassLoader();
         PortalClassLoaderUtil.setClassLoader(ComprasComparativaSincronizacionTest.class.getClassLoader());
         final BibliotecaFake fake = new BibliotecaFake(guardado);
@@ -423,12 +440,31 @@ public class ComprasComparativaSincronizacionTest {
                         return rp;
                     }
                 });
+        final boolean[] historica = {false};
+        final boolean[] fallaConsulta = {false};
+        final boolean[] cambiarRpDuranteLectura = {false};
+        RequerimientoCompraComparativaServiceImpl datosComparativa = new RequerimientoCompraComparativaServiceImpl() {
+            public List<RequerimientoCompraComparativa> listar(int id) throws Exception {
+                if (id != 1376) throw new AssertionError("Consulto otra comparativa.");
+                if (fallaConsulta[0]) throw new java.sql.SQLException("Fallo de consulta simulado.");
+                if (cambiarRpDuranteLectura[0]) {
+                    RequerimientoCompraReclamoPrestacional nuevo = new RequerimientoCompraReclamoPrestacional();
+                    nuevo.setIdRequerimientoCompra(id);
+                    nuevo.setIdReclamoPrestacional(Integer.valueOf(68181));
+                    nuevo.setEstado(WebKeysCompras.VINCULO_RECLAMO_VINCULADO);
+                    relacion[0] = nuevo;
+                }
+                return historica[0] ? new ArrayList<RequerimientoCompraComparativa>() : vigente.comparativas;
+            }
+        };
+        Object comparativas = reemplazarCampo(RequerimientoCompraComparativaServiceUtil.class,
+                "service", datosComparativa);
         Object datos = reemplazarCampo(ConnectionHelper.class, "datasource", proxy(PooledDataSource.class,
                 new InvocationHandler() {
                     public Object invoke(Object obj, Method method, Object[] args) {
                         if ("getConnection".equals(method.getName())) {
                             conexiones[0]++;
-                            throw new AssertionError("Imprimir sin ABM no debe abrir una transaccion ni generar PDF.");
+                            throw new AssertionError("La impresion de consulta no debe abrir una transaccion de escritura.");
                         }
                         return valorDefecto(method.getReturnType());
                     }
@@ -437,12 +473,36 @@ public class ComprasComparativaSincronizacionTest {
             String[] roles = {"VIEW_COMPRAS", "COTIZAR_COMPRAS", "AUTORIZAR_COMPRAS", "ANULAR_COMPRAS"};
             for (int i = 0; i < roles.length; i++) {
                 byte[] resultado = imprimir(usuario(roles[i]), fake);
-                verificar(Arrays.equals(guardado, resultado), "Regenero el archivo para " + roles[i]);
+                String textoActual = texto(resultado).replaceAll("\\s+", "");
+                verificar(textoActual.indexOf("6.003.744,00") >= 0 && textoActual.indexOf("36.044.942.017.536,00") < 0,
+                        "Entrego la version desactualizada a " + roles[i]);
                 verificar(fake.actualizaciones == 0 && fake.altas == 0 && fake.version == 1D
                         && !fake.permisos.contains("UPDATE") && conexiones[0] == 0,
                         "Imprimir sin ABM altero el documento o abrio una transaccion.");
-                aprobado(roles[i] + "_IMPRIME_BYTES_EXISTENTES_SIN_ESCRIBIR");
+                aprobado(roles[i] + "_IMPRIME_VIGENTE_SIN_ESCRIBIR");
             }
+            probarDescargaRp(fake, false);
+            RequerimientoCompraReclamoPrestacional vinculoInicial = relacion[0];
+            cambiarRpDuranteLectura[0] = true;
+            boolean cambioDetectado = false;
+            try {
+                imprimir(usuario("VIEW_COMPRAS"), fake);
+            } catch (IllegalStateException esperada) {
+                cambioDetectado = esperada.getMessage().indexOf("vinculo") >= 0;
+            }
+            verificar(cambioDetectado, "La impresion debe rechazar el cambio de RP antes de entregar el PDF.");
+            aprobado("CAMBIO_DE_RP_DURANTE_GENERACION");
+            relacion[0] = vinculoInicial;
+            probarDescargaRp(fake, true);
+            cambiarRpDuranteLectura[0] = false;
+            relacion[0] = vinculoInicial;
+            historica[0] = true;
+            verificar(Arrays.equals(guardado, imprimir(usuario("VIEW_COMPRAS"), fake)),
+                    "Una compra historica sin fuente estructurada debe conservar su adjunto.");
+            aprobado("SOLO_DOCUMENTO_HISTORICO_CONSERVA_BYTES");
+            fallaConsulta[0] = true;
+            rechazarImpresion(usuario("VIEW_COMPRAS"), fake, "ERROR_CONSULTA_NO_ENTREGA_PDF_VIEJO");
+            fallaConsulta[0] = false;
             int lecturas = fake.lecturas;
             fake.permiteVer = false;
             rechazarImpresion(usuario("VIEW_COMPRAS"), fake, "IMPRESION_SIN_VIEW_RECHAZADA");
@@ -482,7 +542,79 @@ public class ComprasComparativaSincronizacionTest {
             reemplazarCampo(RequerimientoCompraReclamoPrestacionalServiceUtil.class, "instance", persistencia);
             reemplazarCampo(ReclamosPrestacionesServiceUtil.class, "instance", reclamos);
             reemplazarCampo(ConnectionHelper.class, "datasource", datos);
+            reemplazarCampo(RequerimientoCompraComparativaServiceUtil.class, "service", comparativas);
             PortalClassLoaderUtil.setClassLoader(loaderAnterior);
+        }
+    }
+
+    private static void probarDescargaRp(final BibliotecaFake fake, boolean cambiaElRp) throws Exception {
+        final Map<String, Object> cabeceras = new HashMap<String, Object>();
+        final ByteArrayOutputStream cuerpo = new ByteArrayOutputStream();
+        final HttpServletResponse respuesta = (HttpServletResponse) proxy(HttpServletResponse.class, new InvocationHandler() {
+            public Object invoke(Object obj, Method metodo, Object[] args) {
+                String operacion = metodo.getName();
+                if ("setHeader".equals(operacion) || "setDateHeader".equals(operacion)) {
+                    cabeceras.put((String) args[0], args[1]);
+                } else if ("setContentLength".equals(operacion) || "setContentType".equals(operacion)) {
+                    cabeceras.put(operacion, args[0]);
+                } else if ("getOutputStream".equals(operacion)) {
+                    return new ServletOutputStream() {
+                        public void write(int b) { cuerpo.write(b); }
+                    };
+                }
+                return valorDefecto(metodo.getReturnType());
+            }
+        });
+        final ThemeDisplay contexto = new ThemeDisplay() {
+            public long getCompanyId() { return ID_COMPANIA; }
+            public long getScopeGroupId() { return ID_GRUPO; }
+        };
+        contexto.setPermissionChecker((PermissionChecker) proxy(PermissionChecker.class, fake.permiso));
+        ActionRequest peticion = (ActionRequest) proxy(ActionRequest.class, new InvocationHandler() {
+            public Object invoke(Object obj, Method metodo, Object[] args) {
+                if ("getAttribute".equals(metodo.getName()) && WebKeys.THEME_DISPLAY.equals(args[0])) return contexto;
+                return valorDefecto(metodo.getReturnType());
+            }
+        });
+        Object portal = reemplazarCampo(PortalUtil.class, "_portal", proxy(Portal.class, new InvocationHandler() {
+            public Object invoke(Object obj, Method metodo, Object[] args) {
+                if ("getHttpServletResponse".equals(metodo.getName())) return respuesta;
+                return valorDefecto(metodo.getReturnType());
+            }
+        }));
+        try {
+            DescargarDocumentoCompraReclamoAction action = new DescargarDocumentoCompraReclamoAction() {
+                protected void setForward(PortletRequest request, String forward) {
+                    if (!com.liferay.portal.struts.ActionConstants.COMMON_NULL.equals(forward))
+                        throw new AssertionError("La descarga debe finalizar sin render adicional.");
+                }
+            };
+            Method descarga = DescargarDocumentoCompraReclamoAction.class.getDeclaredMethod("descargarComparativa",
+                    ActionRequest.class, ActionResponse.class, Integer.TYPE, Integer.TYPE);
+            descarga.setAccessible(true);
+            try {
+                descarga.invoke(action, peticion, null, Integer.valueOf(1376), Integer.valueOf(68180));
+            } catch (InvocationTargetException error) {
+                if (!cambiaElRp || !(error.getCause() instanceof IllegalStateException)) throw error;
+                verificar(cuerpo.size() == 0 && cabeceras.isEmpty(),
+                        "El RP anterior recibio cabeceras o bytes del ciclo nuevo.");
+                aprobado("DESCARGA_HTTP_RP_ANTERIOR_SIN_BYTES");
+                return;
+            }
+            verificar(!cambiaElRp, "La descarga HTTP acepto el documento de otro ciclo.");
+            verificar("private, no-store, no-cache, must-revalidate".equals(cabeceras.get("Cache-Control"))
+                    && "no-cache".equals(cabeceras.get("Pragma")) && Long.valueOf(0L).equals(cabeceras.get("Expires")),
+                    "La descarga RP admite cache compartida u obsoleta.");
+            verificar(("attachment; filename=\"" + TITULO + ".pdf\"").equals(cabeceras.get("Content-Disposition"))
+                    && "application/pdf".equals(cabeceras.get("setContentType"))
+                    && Integer.valueOf(cuerpo.size()).equals(cabeceras.get("setContentLength")),
+                    "La descarga RP perdio el nombre, tipo MIME o longitud.");
+            String contenido = texto(cuerpo.toByteArray()).replaceAll("\\s+", "");
+            verificar(contenido.indexOf("6.003.744,00") >= 0 && contenido.indexOf("36.044.942.017.536,00") < 0,
+                    "La descarga del RP envio el PDF archivado.");
+            aprobado("DESCARGA_HTTP_RP_VIGENTE_PRIVADA_SIN_CACHE");
+        } finally {
+            reemplazarCampo(PortalUtil.class, "_portal", portal);
         }
     }
 
@@ -516,6 +648,11 @@ public class ComprasComparativaSincronizacionTest {
     private static Object reemplazarCampo(Class tipo, String nombre, Object valor) throws Exception {
         Field campo = tipo.getDeclaredField(nombre);
         campo.setAccessible(true);
+        if (java.lang.reflect.Modifier.isFinal(campo.getModifiers())) {
+            Field modificadores = Field.class.getDeclaredField("modifiers");
+            modificadores.setAccessible(true);
+            modificadores.setInt(campo, campo.getModifiers() & ~java.lang.reflect.Modifier.FINAL);
+        }
         Object anterior = campo.get(null);
         campo.set(null, valor);
         return anterior;

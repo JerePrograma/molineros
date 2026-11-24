@@ -1552,6 +1552,9 @@ Efectos secundarios:
         addHidden('<%= Constants.CMD %>', cmd);
         addHidden('id_requerimiento_compra', idReq);
         addHidden('id_detalle', detalle.id);
+        if (cmd == 'deleteItem' && <%= soloLecturaDetalle ? "true" : "false" %>) {
+            addHidden('modo', 'ver');
+        }
         addHidden('tipo_item', detalle.tipoItem);
         addHidden('id_tipo_prestacion', detalle.idTipoPrestacion);
         addHidden('codigo_item', detalle.codigoItem);

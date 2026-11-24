@@ -5,11 +5,11 @@ import ar.com.ospim.compras.requerimientos.helper.ConfiguracionComprasHelper;
 import ar.com.ospim.compras.WebKeysCompras;
 import ar.com.ospim.compras.requerimientos.beans.PrestadorCotizacion;
 import ar.com.ospim.compras.requerimientos.beans.RequerimientoCompra;
+import ar.com.ospim.compras.requerimientos.beans.RequerimientoCompraDetalle;
 import ar.com.ospim.compras.requerimientos.helper.EditarRequerimientoCompraHelper;
 import ar.com.ospim.compras.requerimientos.beans.RequerimientoCompraPresupuesto;
 import ar.com.ospim.compras.requerimientos.documentos.DocumentoLibraryComprasHelper;
 import ar.com.ospim.compras.requerimientos.helper.RequerimientoCompraComparativaHelper;
-import ar.com.ospim.compras.requerimientos.helper.RequerimientoCompraReclamoPrestacionalHelper;
 import ar.com.ospim.util.PermissionUtil;
 import com.liferay.portal.model.User;
 import com.liferay.portal.util.PortalUtil;
@@ -40,6 +40,9 @@ public final class RequerimientoCompraRenderActionUtil {
 
     public static final String ATTR_ORDEN_COMPRA_EMITIDA =
             "compras.requerimiento.ordenCompraEmitida";
+
+    public static final String ATTR_DETALLE_SIN_RP_NI_ORDEN =
+            "compras.requerimiento.detalleSinRpNiOrden";
 
     public static final String ATTR_PUEDE_CORREGIR_ITEM =
             "compras.requerimiento.puedeCorregirItem";
@@ -83,6 +86,43 @@ public final class RequerimientoCompraRenderActionUtil {
     private RequerimientoCompraRenderActionUtil() {
     }
 
+    public static String mensajeCotizacionGuardada(RequerimientoCompra requerimiento,
+            boolean avanceGuardado, boolean cotizacionCompleta) {
+        String avance = "Avance guardado.";
+        String cierre = "Cotización cerrada.";
+        if (requerimiento != null && requerimiento.getIdRequerimientoCompra() > 0) {
+            if (requerimiento.isCotizado()) {
+                return cierre;
+            }
+            if (requerimiento.isACotizar()) {
+                boolean faltanPrecios = false;
+                boolean faltanCantidades = false;
+                for (RequerimientoCompraDetalle detalle : requerimiento.getDetalles()) {
+                    if (detalle != null) {
+                        faltanPrecios |= !detalle.tienePrecioUnitarioEstimado();
+                        faltanCantidades |= detalle.getCantidad() == null;
+                    }
+                }
+                String pendiente = "";
+                if (faltanPrecios && faltanCantidades) {
+                    pendiente = "completar precios y cantidades";
+                } else if (faltanPrecios) {
+                    pendiente = "completar los precios";
+                } else if (faltanCantidades) {
+                    pendiente = "completar las cantidades";
+                }
+                if (!requerimiento.tienePrestadorAdjudicado()) {
+                    pendiente = "seleccionar el prestador" + (pendiente.length() == 0 ? "" : " y " + pendiente);
+                }
+                return pendiente.length() == 0 ? avance : avance + " Falta " + pendiente + ".";
+            }
+        }
+        if (cotizacionCompleta) {
+            return cierre;
+        }
+        return avanceGuardado ? avance : "Cotización guardada.";
+    }
+
     public static void publicarContexto(
             RenderRequest renderRequest,
             RequerimientoCompra requerimiento) {
@@ -91,6 +131,8 @@ public final class RequerimientoCompraRenderActionUtil {
             return;
         }
 
+        int idRequerimiento = requerimiento == null ? 0 : requerimiento.getIdRequerimientoCompra();
+        String avisoValoresOriginales = " Se muestran los valores originales del requerimiento.";
         renderRequest.removeAttribute(ATTR_DETALLE_ADJUDICADO);
         renderRequest.removeAttribute(ATTR_ERROR_DETALLE_ADJUDICADO);
         try {
@@ -99,11 +141,16 @@ public final class RequerimientoCompraRenderActionUtil {
             if (detalleAdjudicado != null) {
                 renderRequest.setAttribute(ATTR_DETALLE_ADJUDICADO, detalleAdjudicado);
             }
+        } catch (EditarRequerimientoCompraHelper.MensajeUsuarioException e) {
+            LogFactoryUtil.getLog(RequerimientoCompraRenderActionUtil.class).warn(
+                    "Detalle adjudicado del requerimiento " + idRequerimiento + ". " + e.getMessage());
+            renderRequest.setAttribute(ATTR_ERROR_DETALLE_ADJUDICADO,
+                    e.getMessage() + avisoValoresOriginales);
         } catch (Exception e) {
             LogFactoryUtil.getLog(RequerimientoCompraRenderActionUtil.class).error(
-                    "No se pudo consultar el detalle adjudicado del requerimiento.", e);
+                    "No se pudo consultar el detalle adjudicado del requerimiento " + idRequerimiento + ".", e);
             renderRequest.setAttribute(ATTR_ERROR_DETALLE_ADJUDICADO,
-                    "No se pudo consultar el detalle adjudicado. Se muestran los valores originales del requerimiento.");
+                    "No se pudo consultar el detalle adjudicado." + avisoValoresOriginales);
         }
 
         boolean puedeCrearOrdenCompra = false;
@@ -139,24 +186,29 @@ public final class RequerimientoCompraRenderActionUtil {
         }
         renderRequest.setAttribute(ATTR_ORDEN_COMPRA_EMITIDA, Boolean.valueOf(ordenCompraEmitida));
 
+        boolean detalleSinRpNiOrden = false;
         boolean puedeCorregirItem = false;
         if (requerimiento != null && requerimiento.getIdRequerimientoCompra() > 0
                 && requerimiento.isActivo()
-                && WebKeysCompras.puedeCorregirItem(requerimiento.getEstado())
-                && !WebKeysCompras.esSectorDetalleObservacionCompras(requerimiento.getSectorDescripcion())) {
+                && (requerimiento.puedeEditarEstructura() || requerimiento.puedeEliminarDetalle()
+                        || WebKeysCompras.puedeCorregirItem(requerimiento.getEstado()))) {
             try {
                 User user = PortalUtil.getUser(renderRequest);
                 boolean permiso = user != null
                         && (PermissionUtil.userContainsRole(user, ConfiguracionComprasHelper.getRolAbmCompras())
                         || PermissionUtil.userContainsRole(user, ConfiguracionComprasHelper.getRolCotizarCompras()));
-                puedeCorregirItem = permiso && new RequerimientoCompraReclamoPrestacionalHelper()
-                        .obtenerPorRequerimiento(requerimiento.getIdRequerimientoCompra()) == null;
+                detalleSinRpNiOrden = permiso && !EditarRequerimientoCompraHelper.tieneRpUOrden(
+                        requerimiento.getIdRequerimientoCompra());
+                puedeCorregirItem = detalleSinRpNiOrden
+                        && WebKeysCompras.puedeCorregirItem(requerimiento.getEstado())
+                        && !WebKeysCompras.esSectorDetalleObservacionCompras(requerimiento.getSectorDescripcion());
             } catch (Exception e) {
                 LogFactoryUtil.getLog(RequerimientoCompraRenderActionUtil.class).warn(
                         "No se pudo habilitar la corrección de medicamentos o prestaciones. Requerimiento="
                                 + requerimiento.getIdRequerimientoCompra(), e);
             }
         }
+        renderRequest.setAttribute(ATTR_DETALLE_SIN_RP_NI_ORDEN, Boolean.valueOf(detalleSinRpNiOrden));
         renderRequest.setAttribute(ATTR_PUEDE_CORREGIR_ITEM, Boolean.valueOf(puedeCorregirItem));
 
         List<PrestadorCotizacion> prestadoresEnviados =

@@ -1,3 +1,4 @@
+import ar.com.ospim.compras.requerimientos.action.RequerimientoCompraRenderActionUtil;
 import ar.com.ospim.compras.requerimientos.beans.*;
 import ar.com.ospim.compras.requerimientos.helper.*;
 import ar.com.ospim.compras.requerimientos.service.RequerimientoCompraOrdenServiceUtil;
@@ -15,7 +16,9 @@ public class ComprasDetalleAdjudicadoVistaTest {
         decimalesYExtras();
         elegibilidad();
         datosInvalidos();
+        adjudicacionHistoricaIncompleta();
         consumidoresOriginales();
+        mensajeCotizacionTrasRedireccion();
         System.out.println("DETALLE_ADJUDICADO_VISTA_OK checks=" + checks + "; sin DB, UI ni persistencia real");
     }
     private static void casoBase() throws Exception {
@@ -93,17 +96,87 @@ public class ComprasDetalleAdjudicadoVistaTest {
         f = fuente(); f.lista.get(0).getDetalles().get(0).setCantidad(Integer.valueOf(-1));
         falla(f, requerimiento(), "Cantidad invalida no produce proyeccion");
     }
+    private static void adjudicacionHistoricaIncompleta() throws Exception {
+        RequerimientoCompra requerimiento = requerimiento();
+        requerimiento.setIdRequerimientoCompra(55);
+        for (RequerimientoCompraDetalle detalle : requerimiento.getDetalles()) {
+            detalle.setIdRequerimientoCompra(55);
+            detalle.setIdPrestador(Integer.valueOf(92967));
+        }
+        RequerimientoCompraDetalle original = requerimiento.getDetalles().get(0);
+        original.setIdPrestacion(Integer.valueOf(11503));
+        original.setCodigoNomenclador("9100058");
+        Fuente fuente = fuente();
+        RequerimientoCompraComparativa comparativa = fuente.lista.get(0);
+        comparativa.setIdComparativa(35);
+        comparativa.setIdRequerimiento(55);
+        comparativa.setIdPrestador(92967);
+        RequerimientoCompraComparativaDetalle parcial = comparativa.getDetalles().get(0);
+        parcial.setIdDetalle(49);
+        parcial.setIdPrestacion(11503);
+        parcial.setCantidad(null);
+        parcial.setImporteUnitario(new BigDecimal("20.00"));
+        parcial.setSubtotal(null);
+
+        try {
+            fuente.obtenerDetalleAdjudicadoParaVista(requerimiento);
+            throw new AssertionError("Se acepto una adjudicacion historica sin cantidad cotizada");
+        } catch (EditarRequerimientoCompraHelper.MensajeUsuarioException esperado) {
+            String mensaje = esperado.getMessage();
+            check(mensaje.indexOf("Falta la cantidad cotizada") >= 0
+                    && mensaje.indexOf("35") >= 0 && mensaje.indexOf("11503") >= 0
+                    && mensaje.indexOf("9100058") >= 0,
+                    "El aviso identifica cantidad, comparativa, ID y codigo de prestacion");
+        }
+        valores(original, 10, "100.00", "1000.00");
+        valores(requerimiento.getDetalles().get(1), 5, "200.00", "1000.00");
+        check(parcial.getCantidad() == null && parcial.getSubtotal() == null
+                && new BigDecimal("20.00").equals(parcial.getImporteUnitario()),
+                "La consulta conserva la cantidad faltante y el unitario de la oferta");
+    }
+    private static void mensajeCotizacionTrasRedireccion() {
+        RequerimientoCompra req = requerimiento();
+        req.setEstado(2);
+        RequerimientoCompraDetalle primero = req.getDetalles().get(0);
+        RequerimientoCompraDetalle segundo = req.getDetalles().get(1);
+        primero.setIdPrestador(null);
+        segundo.setIdPrestador(null);
+        primero.setPrecioUnitarioEstimado(null);
+        segundo.setPrecioUnitarioEstimado(null);
+        verificarMensajeCotizacion(req, "Avance guardado. Falta seleccionar el prestador y completar los precios.");
+        primero.setPrecioUnitarioEstimado(BigDecimal.ZERO);
+        segundo.setPrecioUnitarioEstimado(BigDecimal.ZERO);
+        verificarMensajeCotizacion(req, "Avance guardado. Falta seleccionar el prestador.");
+        primero.setIdPrestador(Integer.valueOf(20));
+        segundo.setIdPrestador(Integer.valueOf(20));
+        verificarMensajeCotizacion(req, "Avance guardado.");
+        segundo.setPrecioUnitarioEstimado(null);
+        verificarMensajeCotizacion(req, "Avance guardado. Falta completar los precios.");
+        segundo.setCantidad(null);
+        verificarMensajeCotizacion(req, "Avance guardado. Falta completar precios y cantidades.");
+        segundo.setPrecioUnitarioEstimado(BigDecimal.ZERO);
+        verificarMensajeCotizacion(req, "Avance guardado. Falta completar las cantidades.");
+        segundo.setCantidad(Integer.valueOf(1));
+        req.setEstado(3);
+        verificarMensajeCotizacion(req, "Cotización cerrada.");
+        verificarMensajeCotizacion(null, "Cotización guardada.");
+    }
+
+    private static void verificarMensajeCotizacion(RequerimientoCompra requerimiento, String esperado) {
+        String mensaje = RequerimientoCompraRenderActionUtil.mensajeCotizacionGuardada(requerimiento, false, false);
+        check(esperado.equals(mensaje), "Retorno sin mensajes de sesion: " + mensaje);
+    }
     private static void consumidoresOriginales() throws Exception {
         Fuente f = fuente(); RequerimientoCompra r = requerimiento();
-        Method pdf = RequerimientoCompraComparativaHelper.class.getDeclaredMethod("filaPdf",
-                RequerimientoCompra.class, RequerimientoCompraComparativa.class, RequerimientoCompraComparativaDetalle.class);
-        pdf.setAccessible(true);
-        Object[] parametros = new Object[] {r, f.lista.get(0), f.lista.get(0).getDetalles().get(0)};
-        Map antes = (Map) pdf.invoke(new RequerimientoCompraComparativaHelper(), parametros);
+        RequerimientoCompraComparativaHelper pdf = new RequerimientoCompraComparativaHelper();
+        List<Map<String, ?>> antes = pdf.filasPdf(r, f.lista);
         f.obtenerDetalleAdjudicadoParaVista(r);
-        Map despues = (Map) pdf.invoke(new RequerimientoCompraComparativaHelper(), parametros);
-        check(antes.equals(despues) && "10".equals(despues.get("unidad")) && "7".equals(despues.get("cantidad")),
-                "Fuente de PDF intacta: solicitada10, cotizada7 y mismos importes");
+        List<Map<String, ?>> despues = pdf.filasPdf(r, f.lista);
+        check(antes.equals(despues) && despues.size() == 2
+                && "7".equals(despues.get(0).get("unidad")) && "7".equals(despues.get(0).get("cantidad"))
+                && "120".equals(despues.get(0).get("importe")) && "840.00".equals(despues.get(0).get("subtotal"))
+                && "0".equals(despues.get(1).get("unidad")) && "".equals(despues.get(1).get("importe")),
+                "PDF refleja la oferta adjudicada y conserva la prestacion sin cotizar antes y despues de abrir el requerimiento");
         Method rp = ReclamoPrestacionalCompraPrecargaHelper.class.getDeclaredMethod("validarDetalleCotizado", RequerimientoCompraDetalle.class);
         rp.setAccessible(true);
         Method oc = RequerimientoCompraOrdenHelper.class.getDeclaredMethod("validarDetalles", RequerimientoCompra.class,

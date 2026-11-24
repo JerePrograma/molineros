@@ -54,31 +54,10 @@ public class RequerimientoCompraComparativaServiceImpl {
         List<RequerimientoCompraComparativa> resultado =
                 new ArrayList<RequerimientoCompraComparativa>();
         try {
-            stmt = con.prepareStatement(
-                    recuperacion
-                    ? "SELECT c.*, c.id_prestador AS prestador_id, p.descripcion "
-                        + "FROM compras.requerimiento_comparativa c "
-                        + "JOIN public.prestador p ON p.id_prestador = c.id_prestador "
-                        + "WHERE c.id_requerimiento = ? ORDER BY c.id_comparativa"
-                    : idPrestador > 0
-                    ? "SELECT c.*, p.id_prestador AS prestador_id, p.descripcion "
-                        + "FROM public.prestador p "
-                        + "LEFT JOIN compras.requerimiento_comparativa c "
-                        + "ON c.id_prestador = p.id_prestador AND c.id_requerimiento = ? "
-                        + "WHERE p.id_prestador = ?"
-                    : "SELECT c.*, rp.id_prestador AS prestador_id, p.descripcion "
-                    + "FROM compras.requerimiento_presupuesto rp "
-                    + "JOIN public.prestador p ON p.id_prestador = rp.id_prestador "
-                    + "LEFT JOIN compras.requerimiento_comparativa c "
-                    + "ON c.id_requerimiento = rp.id_requerimiento "
-                    + "AND c.id_prestador = rp.id_prestador "
-                    + "WHERE rp.id_requerimiento = ? AND rp.tipo_documento = 1 "
-                    + "AND rp.baja_fecha IS NULL "
-                    + "ORDER BY rp.id_prestador");
+            stmt = con.prepareStatement("SELECT * FROM compras.listar_comparativas(?, ?, ?)");
             stmt.setInt(1, idRequerimiento);
-            if (idPrestador > 0) {
-                stmt.setInt(2, idPrestador);
-            }
+            stmt.setInt(2, idPrestador);
+            stmt.setBoolean(3, recuperacion);
             ResultSet rs = stmt.executeQuery();
             try {
                 while (rs.next()) {
@@ -103,26 +82,16 @@ public class RequerimientoCompraComparativaServiceImpl {
                 rs.close();
             }
             stmt.close();
-            stmt = con.prepareStatement(recuperacion
-                    ? "SELECT cd.id_detalle, cd.id_prestacion, cd.cantidad, cd.importe_unitario, "
-                        + "n.codigo, n.descripcion, EXISTS (SELECT 1 FROM compras.requerimiento_detalle d "
-                        + "WHERE d.id_requerimiento = ? AND d.id_prestacion = cd.id_prestacion "
-                        + "AND d.baja_fecha IS NOT NULL) AS baja_real "
-                        + "FROM compras.requerimiento_comparativa_detalle cd "
-                        + "LEFT JOIN autorizaciones.nomenclador n ON n.id_prestacion = cd.id_prestacion "
-                        + "WHERE cd.id_comparativa = ? ORDER BY cd.id_prestacion"
-                    : "SELECT id_detalle, id_prestacion, cantidad, importe_unitario "
-                        + "FROM compras.requerimiento_comparativa_detalle "
-                        + "WHERE id_comparativa = ? ORDER BY id_prestacion");
+            stmt = con.prepareStatement("SELECT * FROM compras.listar_detalles_comparativa(?, ?)");
             for (RequerimientoCompraComparativa c : resultado) {
                 if (c.getIdComparativa() == 0) {
                     continue;
                 }
+                stmt.setInt(1, c.getIdComparativa());
                 if (recuperacion) {
-                    stmt.setInt(1, idRequerimiento);
-                    stmt.setInt(2, c.getIdComparativa());
+                    stmt.setInt(2, idRequerimiento);
                 } else {
-                    stmt.setInt(1, c.getIdComparativa());
+                    stmt.setNull(2, Types.INTEGER);
                 }
                 rs = stmt.executeQuery();
                 try {
@@ -169,11 +138,11 @@ public class RequerimientoCompraComparativaServiceImpl {
                 }
             }
             PreparedStatement stmt = con.prepareStatement(
-                    "DELETE FROM compras.requerimiento_comparativa_detalle WHERE id_detalle = ?");
+                    "SELECT compras.eliminar_detalle_comparativa(?)");
             try {
                 for (Integer id : detallesVaciados) {
                     stmt.setInt(1, id.intValue());
-                    stmt.executeUpdate();
+                    stmt.executeQuery().close();
                 }
             } finally {
                 stmt.close();
@@ -183,15 +152,8 @@ public class RequerimientoCompraComparativaServiceImpl {
     private void guardarCabecera(Connection con, RequerimientoCompraComparativa c,
             String usuario) throws Exception {
         boolean alta = c.getIdComparativa() == 0;
-        PreparedStatement stmt = con.prepareStatement(alta
-                ? "INSERT INTO compras.requerimiento_comparativa "
-                    + "(fecha_presupuesto, forma_pago, plazo_entrega, validez_presupuesto, "
-                    + "envio, iva, iibb, alta_usr, id_requerimiento, id_prestador) "
-                    + "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id_comparativa"
-                : "UPDATE compras.requerimiento_comparativa SET fecha_presupuesto = ?, "
-                    + "forma_pago = ?, plazo_entrega = ?, validez_presupuesto = ?, "
-                    + "envio = ?, iva = ?, iibb = ?, modi_usr = ?, modi_fecha = now() "
-                    + "WHERE id_requerimiento = ? AND id_prestador = ? AND id_comparativa = ?");
+        PreparedStatement stmt = con.prepareStatement(
+                "SELECT * FROM compras.guardar_cabecera_comparativa(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)");
         try {
             stmt.setDate(1, c.getFechaPresupuesto() == null ? null
                     : new java.sql.Date(c.getFechaPresupuesto().getTime()));
@@ -204,21 +166,18 @@ public class RequerimientoCompraComparativaServiceImpl {
             stmt.setString(8, usuario);
             stmt.setInt(9, c.getIdRequerimiento());
             stmt.setInt(10, c.getIdPrestador());
-            if (alta) {
-                ResultSet rs = stmt.executeQuery();
-                try {
-                    if (!rs.next()) {
-                        throw new SQLException("No se obtuvo la cabecera de la comparativa.");
-                    }
+            stmt.setInt(11, c.getIdComparativa());
+            ResultSet rs = stmt.executeQuery();
+            try {
+                if (!rs.next()) {
+                    throw new SQLException(alta ? "No se obtuvo la cabecera de la comparativa."
+                            : "No se pudo actualizar la cabecera de la comparativa.");
+                }
+                if (alta) {
                     c.setIdComparativa(rs.getInt(1));
-                } finally {
-                    rs.close();
                 }
-            } else {
-                stmt.setInt(11, c.getIdComparativa());
-                if (stmt.executeUpdate() != 1) {
-                    throw new SQLException("No se pudo actualizar la cabecera de la comparativa.");
-                }
+            } finally {
+                rs.close();
             }
         } finally {
             stmt.close();
@@ -227,25 +186,22 @@ public class RequerimientoCompraComparativaServiceImpl {
 
     private void guardarDetalle(Connection con, int idComparativa,
             RequerimientoCompraComparativaDetalle d, String usuario) throws Exception {
-        boolean alta = d.getIdDetalle() == 0;
-        PreparedStatement stmt = con.prepareStatement(alta
-                ? "INSERT INTO compras.requerimiento_comparativa_detalle "
-                    + "(cantidad, importe_unitario, alta_usr, id_comparativa, id_prestacion) "
-                    + "VALUES (?, ?, ?, ?, ?)"
-                : "UPDATE compras.requerimiento_comparativa_detalle SET cantidad = ?, "
-                    + "importe_unitario = ?, modi_usr = ?, modi_fecha = now() "
-                    + "WHERE id_comparativa = ? AND id_prestacion = ? AND id_detalle = ?");
+        PreparedStatement stmt = con.prepareStatement(
+                "SELECT * FROM compras.guardar_detalle_comparativa(?, ?, ?, ?, ?, ?)");
         try {
             stmt.setObject(1, d.getCantidad(), Types.INTEGER);
             stmt.setBigDecimal(2, d.getImporteUnitario());
             stmt.setString(3, usuario);
             stmt.setInt(4, idComparativa);
             stmt.setInt(5, d.getIdPrestacion());
-            if (!alta) {
-                stmt.setInt(6, d.getIdDetalle());
-            }
-            if (stmt.executeUpdate() != 1) {
-                throw new SQLException("No se pudo guardar la prestación de la comparativa.");
+            stmt.setInt(6, d.getIdDetalle());
+            ResultSet rs = stmt.executeQuery();
+            try {
+                if (!rs.next()) {
+                    throw new SQLException("No se pudo guardar la prestación de la comparativa.");
+                }
+            } finally {
+                rs.close();
             }
         } finally {
             stmt.close();

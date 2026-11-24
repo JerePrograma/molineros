@@ -203,6 +203,12 @@ public class ComprasConfiguracionTest {
             check(ConfiguracionComprasHelper.listarEstados().size()==8&&ConfiguracionComprasHelper.esEstadoValido(3)&&!ConfiguracionComprasHelper.esEstadoValido(43),"catalogo legacy");
             check("COTIZADO".equals(ConfiguracionComprasHelper.getEstadoDescripcion(3))&&"".equals(ConfiguracionComprasHelper.getEstadoDescripcion(43)),"descripciones");
             check(ConfiguracionComprasHelper.puedeCorregirItem(1)&&ConfiguracionComprasHelper.puedeCorregirItem(3),"correccion rechazada");
+            for (int estado = 1; estado <= 3; estado++) {
+                check(ConfiguracionComprasHelper.puedeEliminarDetalle(estado), "baja rechazada en estado " + estado);
+            }
+            for (int estado : new int[]{4, 5, 6, 7, 99}) {
+                check(!ConfiguracionComprasHelper.puedeEliminarDetalle(estado), "baja habilitada en estado " + estado);
+            }
             check(!ConfiguracionComprasHelper.puedeCorregirItem(43)&&!ConfiguracionComprasHelper.puedeCorregirItem(141),"pertenencia por subcadena");
             check(ConfiguracionComprasHelper.puedeAdministrarPresupuestos(2)&&!ConfiguracionComprasHelper.puedeAdministrarPresupuestos(3),"administracion ampliada");
         }});
@@ -228,7 +234,7 @@ public class ComprasConfiguracionTest {
         test("defaults RP y limites conservan valores legacy sin DB",new Scenario(){public void run() throws Exception{
             fuenteReal();check(ConfiguracionComprasHelper.getRecuperableSur()==1&&ConfiguracionComprasHelper.getNoRecuperable()==2&&ConfiguracionComprasHelper.getRecuperableIntegracion()==3,"recuperables legacy");
             check(ConfiguracionComprasHelper.getEstadoPrestacionInicialRP()==0&&ConfiguracionComprasHelper.getTipoPrestacionInicialRP()==1,"defaults numericos");
-            check(ConfiguracionComprasHelper.getMaxObservacionRP()==200&&"UNICA".equals(ConfiguracionComprasHelper.getFrecuenciaInicialRP()),"default RP");
+            check(ConfiguracionComprasHelper.getMaxObservacionRP()==200&&"MENSUAL".equals(ConfiguracionComprasHelper.getFrecuenciaInicialRP()),"default RP");
             check("OTR".equals(ConfiguracionComprasHelper.getComprobanteInicialRP())&&"NO ES RECUPERABLE".equals(ConfiguracionComprasHelper.getDescripcionNoRecuperableRP()),"default texto");
             check("000".equals(ConfiguracionComprasHelper.getSucursalComprobanteInicialRP())&&ConfiguracionComprasHelper.getVigenciaContextoMillis()==7200000L,"sucursal y vigencia");
             check(ConfiguracionComprasHelper.getMaxPrestadoresEnviados()==500&&ConfiguracionComprasHelper.getMaxExtensionDocumento()==20&&ConfiguracionComprasHelper.getMaxTituloDocumento()==240,"limites");
@@ -277,7 +283,7 @@ public class ComprasConfiguracionTest {
                 {"COMPRAS_ESTADOS_EDITAR_ESTRUCTURA","1"},
                 {"COMPRAS_ESTADOS_EDITAR_OBSERVACION_INTERNA","1;2;3;4;5;6;7;99"},
                 {"COMPRAS_ESTADOS_EDITAR_SURGE","1;2"},
-                {"COMPRAS_ESTADOS_ELIMINAR_DETALLE","1;2"},
+                {"COMPRAS_ESTADOS_ELIMINAR_DETALLE","1;2;3"},
                 {"COMPRAS_ESTADOS_ENVIAR_AUTORIZAR","4"},
                 {"COMPRAS_ESTADOS_ENVIAR_COTIZAR","1"},
                 {"COMPRAS_ESTADOS_ENVIO","PENDIENTE=PENDIENTE;PROCESANDO=PROCESANDO;ENVIADO=ENVIADO;COTIZADO=COTIZADO;ERROR=ERROR;EMAIL_INVALIDO=EMAIL_INVALIDO"},
@@ -293,12 +299,12 @@ public class ComprasConfiguracionTest {
                 {"COMPRAS_LIMITES","PRESUPUESTOS_POR_CARGA=10;PRESTADORES_ENVIADOS=500;DL_EXTENSION=20;DL_TITULO=240;ITEMS_HISTORICOS_AFILIADO=20;ORDENES_MEDICAS_POR_CARGA=20;REQUERIMIENTOS_POR_PAGINA=50;RECETA_ORDEN_MEDICA=100"},
                 {"COMPRAS_MAX_ERROR_NOTIFICACION","4000"},
                 {"COMPRAS_OC_MAX_IMPORTE","99999999999999.99"},
-                {"COMPRAS_ROLES","VIEW=VIEW_COMPRAS;ABM=ABM_COMPRAS;ANULAR=ANULAR_COMPRAS;COTIZAR=COTIZAR_COMPRAS;AUTORIZAR=AUTORIZAR_COMPRAS"},
+                {"COMPRAS_ROLES","VIEW=VIEW_COMPRAS;ABM=ABM_COMPRAS;ANULAR=ANULAR_COMPRAS;COTIZAR=COTIZAR_COMPRAS;AUTORIZAR=AUTORIZAR_COMPRAS;INDICOM=INDICOM_COMPRAS"},
                 {"COMPRAS_RP_COMPROBANTE_INICIAL","OTR"},
                 {"COMPRAS_RP_DESCRIPCION_NO_RECUPERABLE","NO ES RECUPERABLE"},
                 {"COMPRAS_RP_ERROR_DEFECTO","Error de vinculacion no especificado."},
                 {"COMPRAS_RP_ESTADO_PRESTACION_INICIAL","0"},
-                {"COMPRAS_RP_FRECUENCIA_INICIAL","UNICA"},
+                {"COMPRAS_RP_FRECUENCIA_INICIAL","MENSUAL"},
                 {"COMPRAS_RP_MAX_ERROR","2000"},
                 {"COMPRAS_RP_MAX_OBSERVACION","200"},
                 {"COMPRAS_RP_NO_RECUPERABLE","2"},

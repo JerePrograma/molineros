@@ -47,12 +47,7 @@ public class NotificarCotizacionPrestadorServiceImpl {
     }
 
     private List<PrestadorCotizacion> listarPrestadoresNotificados(Connection con,int id) throws Exception {
-        PreparedStatement stmt=con.prepareStatement("SELECT DISTINCT p.id_prestador,p.descripcion,p.cuit,NULL::VARCHAR AS email,"
-                + "p.id_tipo_prestador,tp.descripcion AS tipo_prestador,p.baja_fecha,p.solicitar_cotizacion,"
-                + "rcp.estado_envio,rcp.email_destino FROM compras.requerimiento_cotizacion_prestador rcp "
-                + "JOIN public.prestador p ON p.id_prestador=rcp.id_prestador "
-                + "LEFT JOIN trae_tipos_prestadores() tp ON tp.id_tipo_prestador=p.id_tipo_prestador "
-                + "WHERE rcp.id_requerimiento=? ORDER BY p.descripcion,p.cuit,p.id_prestador");
+        PreparedStatement stmt = con.prepareStatement("SELECT * FROM compras.cotizacion_prestadores_notificados(?)");
         try{stmt.setInt(1,id);ResultSet rs=stmt.executeQuery();try{
             List<PrestadorCotizacion> filas=new ArrayList<PrestadorCotizacion>();
             while(rs.next()){
@@ -66,10 +61,13 @@ public class NotificarCotizacionPrestadorServiceImpl {
     private List<Map<String, Object>> listarRubrosPrestadores(Connection con, Integer id)
             throws Exception {
         PreparedStatement stmt = con.prepareStatement(
-                "SELECT id_prestador, rubro FROM public.prestador_rubro"
-                        + (id == null ? "" : " WHERE id_prestador = ?"));
+                "SELECT * FROM compras.cotizacion_rubros_prestadores(?)");
         try {
-            if (id != null) stmt.setInt(1, id.intValue());
+            if (id == null) {
+                stmt.setNull(1, java.sql.Types.INTEGER);
+            } else {
+                stmt.setInt(1, id.intValue());
+            }
             ResultSet rs = stmt.executeQuery();
             try {
                 List<Map<String, Object>> filas = new ArrayList<Map<String, Object>>();
@@ -86,9 +84,7 @@ public class NotificarCotizacionPrestadorServiceImpl {
     private List<Map<String, Object>> listarRubrosRequerimiento(Connection con, int id)
             throws Exception {
         PreparedStatement stmt = con.prepareStatement(
-                "SELECT d.id_tipo_prestacion, t.descripcion, d.baja_fecha "
-                        + "FROM compras.requerimiento_detalle d LEFT JOIN compras.tipo_prestacion t "
-                        + "ON t.id_tipo_prestacion = d.id_tipo_prestacion WHERE d.id_requerimiento = ?");
+                "SELECT * FROM compras.cotizacion_rubros_requerimiento(?)");
         try {
             stmt.setInt(1, id); ResultSet rs = stmt.executeQuery();
             try {
@@ -111,15 +107,7 @@ public class NotificarCotizacionPrestadorServiceImpl {
         for (int i = 0; i < ids.size(); i++) { if (i > 0) parametros.append(','); parametros.append(ids.get(i).intValue()); }
         parametros.append('}');
         PreparedStatement stmt = con.prepareStatement(
-                "SELECT p.id_prestador, p.descripcion, p.cuit, NULL::VARCHAR AS email, "
-                        + "p.id_tipo_prestador, tp.descripcion AS tipo_prestador, "
-                        + "p.baja_fecha, p.solicitar_cotizacion, rcp.estado_envio, rcp.email_destino "
-                        + "FROM public.prestador p LEFT JOIN trae_tipos_prestadores() tp "
-                        + "ON tp.id_tipo_prestador = p.id_tipo_prestador "
-                        + "LEFT JOIN compras.requerimiento_cotizacion_prestador rcp "
-                        + "ON rcp.id_prestador = p.id_prestador AND rcp.id_requerimiento = ? "
-                        + "WHERE p.id_prestador = ANY(?::INTEGER[]) "
-                        + "ORDER BY p.descripcion, p.id_prestador");
+                "SELECT * FROM compras.cotizacion_prestadores_por_ids(?, ?::integer[])");
         try {
             stmt.setInt(1, idRequerimiento);
             stmt.setString(2, parametros.toString());
@@ -141,11 +129,7 @@ public class NotificarCotizacionPrestadorServiceImpl {
     private List<Map<String, Object>> listarContactosPrestador(Connection con, int id)
             throws Exception {
         PreparedStatement stmt = con.prepareStatement(
-                "SELECT ce.id_contacto_e, ce.tipo_contacto_e, ce.contacto, lower(btrim(ce.contacto)) AS contacto_clave, ce.baja_fecha, "
-                        + "ce.modi_fecha, ce.alta_fecha, ce.vigen_desde AS contacto_desde, "
-                        + "pce.vigen_desde AS relacion_desde "
-                        + "FROM public.prestad_contacto_e pce JOIN public.contacto_e ce "
-                        + "ON ce.id_contacto_e = pce.id_contacto_e WHERE pce.id_prestador = ?");
+                "SELECT * FROM compras.cotizacion_contactos_prestador(?)");
         try {
             stmt.setInt(1, id); ResultSet rs = stmt.executeQuery();
             try {
@@ -166,11 +150,9 @@ public class NotificarCotizacionPrestadorServiceImpl {
 
     private ReservaCotizacionPrestador obtenerNotificacion(Connection con, int id,
             int prestador, boolean bloquear) throws Exception {
-        PreparedStatement stmt = con.prepareStatement(
-                "SELECT estado_envio, intentos, email_destino "
-                        + "FROM compras.requerimiento_cotizacion_prestador "
-                        + "WHERE id_requerimiento = ? AND id_prestador = ?"
-                        + (bloquear ? " FOR UPDATE" : ""));
+        PreparedStatement stmt = con.prepareStatement(bloquear
+                ? "SELECT * FROM compras.cotizacion_bloquear_notificacion(?, ?)"
+                : "SELECT * FROM compras.cotizacion_obtener_notificacion(?, ?)");
         try {
             stmt.setInt(1, id); stmt.setInt(2, prestador); ResultSet rs = stmt.executeQuery();
             try {
@@ -186,13 +168,10 @@ public class NotificarCotizacionPrestadorServiceImpl {
     private int insertarNotificacion(Connection con, int id, int prestador,
             String estado, String email, String usuario) throws Exception {
         PreparedStatement stmt = con.prepareStatement(
-                "INSERT INTO compras.requerimiento_cotizacion_prestador "
-                        + "(id_requerimiento, id_prestador, estado_envio, intentos, email_destino, fecha_creacion, alta_usr) "
-                        + "VALUES (?, ?, ?, 0, ?, clock_timestamp(), ?) "
-                        + "ON CONFLICT (id_requerimiento, id_prestador) DO NOTHING");
+                "SELECT compras.cotizacion_insertar_notificacion(?, ?, ?, ?, ?)");
         try {
             stmt.setInt(1, id); stmt.setInt(2, prestador); stmt.setString(3, estado);
-            stmt.setString(4, email); stmt.setString(5, usuario); return stmt.executeUpdate();
+            stmt.setString(4, email); stmt.setString(5, usuario); return FuncionesComprasJdbc.leerFilasAfectadas(stmt);
         } finally { stmt.close(); }
     }
 
@@ -200,34 +179,28 @@ public class NotificarCotizacionPrestadorServiceImpl {
             int intento, String email, String usuario, String estadoEsperado, int intentoEsperado)
             throws Exception {
         PreparedStatement stmt = con.prepareStatement(
-                "UPDATE compras.requerimiento_cotizacion_prestador SET estado_envio = ?, intentos = ?, "
-                        + "email_destino = ?, fecha_ultimo_intento = clock_timestamp(), fecha_envio = NULL, "
-                        + "ultimo_error = NULL, modi_fecha = clock_timestamp(), modi_usr = ? "
-                        + "WHERE id_requerimiento = ? AND id_prestador = ? AND estado_envio = ? AND intentos = ?");
+                "SELECT compras.cotizacion_actualizar_reserva(?, ?, ?, ?, ?, ?, ?, ?)");
         try {
             stmt.setString(1, estado); stmt.setInt(2, intento); stmt.setString(3, email); stmt.setString(4, usuario);
             stmt.setInt(5, id); stmt.setInt(6, prestador); stmt.setString(7, estadoEsperado); stmt.setInt(8, intentoEsperado);
-            return stmt.executeUpdate();
+            return FuncionesComprasJdbc.leerFilasAfectadas(stmt);
         } finally { stmt.close(); }
     }
 
     private int persistirFinalizacion(Connection con, int id, int prestador, String estado,
             Timestamp fechaEnvio, String error, String usuario, String estadoEsperado) throws Exception {
         PreparedStatement stmt = con.prepareStatement(
-                "UPDATE compras.requerimiento_cotizacion_prestador SET estado_envio = ?, fecha_envio = ?, "
-                        + "ultimo_error = ?, modi_fecha = clock_timestamp(), modi_usr = ? "
-                        + "WHERE id_requerimiento = ? AND id_prestador = ? AND estado_envio = ?");
+                "SELECT compras.cotizacion_finalizar_notificacion(?, ?, ?, ?, ?, ?, ?)");
         try {
             stmt.setString(1, estado); stmt.setTimestamp(2, fechaEnvio); stmt.setString(3, error); stmt.setString(4, usuario);
-            stmt.setInt(5, id); stmt.setInt(6, prestador); stmt.setString(7, estadoEsperado); return stmt.executeUpdate();
+            stmt.setInt(5, id); stmt.setInt(6, prestador); stmt.setString(7, estadoEsperado); return FuncionesComprasJdbc.leerFilasAfectadas(stmt);
         } finally { stmt.close(); }
     }
 
     private RequerimientoCompraPedidoCotizacion obtenerPedido(Connection con, int id,
             int prestador, int intento) throws Exception {
         PreparedStatement stmt = con.prepareStatement(
-                "SELECT * FROM compras.requerimiento_pedido_cotizacion "
-                        + "WHERE id_requerimiento = ? AND id_prestador = ? AND intento = ?");
+                "SELECT * FROM compras.cotizacion_obtener_pedido(?, ?, ?)");
         try {
             stmt.setInt(1, id); stmt.setInt(2, prestador); stmt.setInt(3, intento); ResultSet rs = stmt.executeQuery();
             try {
@@ -245,17 +218,14 @@ public class NotificarCotizacionPrestadorServiceImpl {
     private int insertarPedido(Connection con, RequerimientoCompraPedidoCotizacion d,
             String usuario) throws Exception {
         PreparedStatement stmt = con.prepareStatement(
-                "INSERT INTO compras.requerimiento_pedido_cotizacion "
-                        + "(id_requerimiento, id_prestador, intento, dl_group_id, dl_folder_id, dl_file_entry_id, "
-                        + "dl_file_uuid, nombre_original, nombre_persistido, titulo, alta_usr) "
-                        + "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)");
+                "SELECT compras.cotizacion_insertar_pedido(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)");
         try {
             stmt.setInt(1, d.getIdRequerimiento().intValue()); stmt.setInt(2, d.getIdPrestador().intValue());
             stmt.setInt(3, d.getIntento().intValue()); stmt.setLong(4, d.getDlGroupId().longValue());
             stmt.setLong(5, d.getDlFolderId().longValue()); stmt.setLong(6, d.getDlFileEntryId().longValue());
             stmt.setString(7, d.getDlFileUuid()); stmt.setString(8, d.getNombreOriginal());
             stmt.setString(9, d.getNombrePersistido()); stmt.setString(10, d.getTitulo()); stmt.setString(11, usuario);
-            return stmt.executeUpdate();
+            return FuncionesComprasJdbc.leerFilasAfectadas(stmt);
         } finally { stmt.close(); }
     }
 
@@ -267,14 +237,14 @@ public class NotificarCotizacionPrestadorServiceImpl {
         private Transaccion(NotificarCotizacionPrestadorServiceImpl s, Connection c, boolean propia) { service=s;con=c;this.propia=propia; }
         public RequerimientoCompra getRequerimiento(int id, boolean bloquear) throws Exception {
             if (bloquear) {
-                PreparedStatement stmt = con.prepareStatement("SELECT id_requerimiento FROM compras.requerimiento WHERE id_requerimiento = ? FOR UPDATE");
+                PreparedStatement stmt = con.prepareStatement("SELECT * FROM compras.bloquear_fila_requerimiento(?)");
                 try { stmt.setInt(1, id); ResultSet rs = stmt.executeQuery(); try { while (rs.next()) rs.getInt(1); } finally { rs.close(); } } finally { stmt.close(); }
             }
             return BusquedaRequerimientoCompraServiceUtil.getRequerimientoCompra(con, id);
         }
         public String getConfiguracionCompra(String clave) throws Exception { return BusquedaRequerimientoCompraServiceUtil.getConfiguracionCompra(clave, con); }
         public List<Map<String, Object>> listarHabilitacionPrestadores(int id) throws Exception {
-            PreparedStatement stmt = con.prepareStatement("SELECT p.id_prestador, p.baja_fecha, p.solicitar_cotizacion, rcp.estado_envio FROM public.prestador p LEFT JOIN compras.requerimiento_cotizacion_prestador rcp ON rcp.id_prestador = p.id_prestador AND rcp.id_requerimiento = ?");
+            PreparedStatement stmt = con.prepareStatement("SELECT * FROM compras.cotizacion_habilitacion_prestadores(?)");
             try {
                 stmt.setInt(1, id); ResultSet rs = stmt.executeQuery();
                 try {
@@ -291,7 +261,7 @@ public class NotificarCotizacionPrestadorServiceImpl {
             } finally { stmt.close(); }
         }
         public Map<String, Object> obtenerRubro(int id) throws Exception {
-            PreparedStatement stmt = con.prepareStatement("SELECT t.descripcion, s.activo, s.baja_fecha FROM compras.tipo_prestacion t JOIN compras.sector_requerimiento s ON s.id_sector = t.id_sector WHERE t.id_tipo_prestacion = ?");
+            PreparedStatement stmt = con.prepareStatement("SELECT * FROM compras.cotizacion_obtener_rubro(?)");
             try {
                 stmt.setInt(1, id); ResultSet rs = stmt.executeQuery();
                 try {
@@ -303,26 +273,26 @@ public class NotificarCotizacionPrestadorServiceImpl {
             } finally { stmt.close(); }
         }
         public String getUsuarioActual() throws Exception {
-            PreparedStatement stmt = con.prepareStatement("SELECT CURRENT_USER");
+            PreparedStatement stmt = con.prepareStatement("SELECT * FROM compras.usuario_conexion_compras()");
             try { ResultSet rs = stmt.executeQuery(); try { return rs.next() ? rs.getString(1) : null; } finally { rs.close(); } }
             finally { stmt.close(); }
         }
         public Timestamp getFechaEvento() throws Exception {
-            PreparedStatement stmt = con.prepareStatement("SELECT clock_timestamp()");
+            PreparedStatement stmt = con.prepareStatement("SELECT pg_catalog.clock_timestamp()");
             try { ResultSet rs = stmt.executeQuery(); try { if (!rs.next()) throw new SQLException("No se obtuvo la fecha DB del evento."); return rs.getTimestamp(1); } finally { rs.close(); } } finally { stmt.close(); }
         }
         public Timestamp getAhora() throws Exception {
-            PreparedStatement stmt = con.prepareStatement("SELECT LOCALTIMESTAMP");
+            PreparedStatement stmt = con.prepareStatement("SELECT pg_catalog.transaction_timestamp()::timestamp");
             try { ResultSet rs = stmt.executeQuery(); try { if (!rs.next()) throw new SQLException("No se obtuvo la fecha DB."); return rs.getTimestamp(1); } finally { rs.close(); } } finally { stmt.close(); }
         }
         public List<PrestadorCotizacion> listarPrestadoresNotificados(int id) throws Exception {return service.listarPrestadoresNotificados(con,id);}
         public List<String> listarEstadosNotificaciones(int id) throws Exception {
-            PreparedStatement stmt=con.prepareStatement("SELECT estado_envio FROM compras.requerimiento_cotizacion_prestador WHERE id_requerimiento=? ORDER BY id_prestador");
+            PreparedStatement stmt = con.prepareStatement("SELECT * FROM compras.cotizacion_estados_notificaciones(?)");
             try{stmt.setInt(1,id);ResultSet rs=stmt.executeQuery();try{List<String> estados=new ArrayList<String>();while(rs.next())estados.add(rs.getString(1));return estados;}finally{rs.close();}}finally{stmt.close();}
         }
         public int cambiarEstadoRequerimiento(int id,int anterior,int nuevo,String usuario)throws Exception {
-            PreparedStatement stmt=con.prepareStatement("UPDATE compras.requerimiento SET estado=?,modi_fecha=now(),modi_usr=? WHERE id_requerimiento=? AND estado=? AND baja_fecha IS NULL");
-            try{stmt.setInt(1,nuevo);stmt.setString(2,usuario);stmt.setInt(3,id);stmt.setInt(4,anterior);return stmt.executeUpdate();}finally{stmt.close();}
+            PreparedStatement stmt = con.prepareStatement("SELECT * FROM compras.actualizar_estado_vigente(?, ?, ?, ?)");
+            try{stmt.setInt(1,nuevo);stmt.setString(2,usuario);stmt.setInt(3,id);stmt.setInt(4,anterior);return FuncionesComprasJdbc.leerFilasAfectadas(stmt);}finally{stmt.close();}
         }
         public List<Map<String, Object>> listarRubrosPrestadores(Integer id) throws Exception { return service.listarRubrosPrestadores(con, id); }
         public List<Map<String, Object>> listarRubrosRequerimiento(int id) throws Exception { return service.listarRubrosRequerimiento(con, id); }

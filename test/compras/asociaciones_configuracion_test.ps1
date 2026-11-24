@@ -37,6 +37,7 @@ $sources = @(
     'ext-impl\src\ar\com\ospim\compras\requerimientos\service\RequerimientoCompraReclamoPrestacionalTransaccion.java',
     'ext-impl\src\ar\com\ospim\autorizaciones\action\EditarReclamosEntryAction.java',
     'test\compras\ComprasReservaRpJavaTest.java',
+    'test\compras\FuncionesComprasFixture.java',
     'test\compras\ComprasDuplicadoJavaTest.java',
     'test\compras\ComprasCorreccionJavaTransaccionTest.java',
     'test\compras\ComprasAsociacionesConfiguracionTest.java'

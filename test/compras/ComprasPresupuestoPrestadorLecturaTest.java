@@ -120,7 +120,10 @@ public class ComprasPresupuestoPrestadorLecturaTest {
         public Object invoke(Object p,Method m,Object[] a)throws Throwable {
             String n=m.getName();if("prepareCall".equals(n))throw new SQLException("No SQL functions in offline boundary");
             if("prepareStatement".equals(n)){
-                sql=(String)a[0];binds.clear();String q=sql.toLowerCase(Locale.ROOT);
+                sql=FuncionesComprasFixture.cuerpo((String)a[0]);if (sql.contains("compras.consulta_documentos_resueltos()")) {
+                    sql += " " + FuncionesComprasFixture.cuerpo("SELECT * FROM compras.consulta_documentos_resueltos()");
+                }
+                binds.clear();String q=sql.toLowerCase(Locale.ROOT);
                 if(Pattern.compile("\\brp\\.descripcion_prestador\\b").matcher(q).find()){columnasAusentes++;throw new SQLException("column rp.descripcion_prestador does not exist","42703");}
                 return Proxy.newProxyInstance(getClass().getClassLoader(),new Class[]{PreparedStatement.class},new InvocationHandler(){
                     public Object invoke(Object p,Method method,Object[] args)throws Throwable {

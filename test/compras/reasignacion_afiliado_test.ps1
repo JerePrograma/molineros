@@ -40,6 +40,7 @@ $sources = @(
 
 
 
+    'test\compras\FuncionesComprasFixture.java',
     'test\compras\ComprasReasignacionAfiliadoTest.java'
 ) | ForEach-Object { Join-Path $repoPath $_ }
 [System.IO.File]::WriteAllLines((Join-Path $artifactPath 'context.txt'), @(

@@ -109,6 +109,51 @@ public class NotificarCotizacionPrestadorHelper {
         return new ArrayList<Integer>(ids);
     }
 
+    /** Usa los contactos de OC vigentes y el destino de pruebas configurado para Compras. */
+    public String[] resolverDestinosOrdenCompra(int prestador, String emailOrdenCompra) throws Exception {
+        if (prestador <= 0) {
+            throw new IllegalArgumentException("La OC carece de un prestador adjudicado.");
+        }
+        String contactos = normalizarEmail(emailOrdenCompra);
+        if (contactos == null) {
+            contactos = resolverContactosCotizacion(prestador);
+        } else if (!esDireccionOrdenValida(contactos)) {
+            throw new IllegalArgumentException("El correo de OC del prestador es invalido. Corrijalo en el ABM.");
+        }
+        boolean redireccion = redireccionQaHabilitada();
+        String[] destinos = resolverEmailsDestino(resolverEmailsPrestador(contactos), redireccion);
+        List<String> validos = new ArrayList<String>();
+        for (String destino : destinos) {
+            if (esDireccionOrdenValida(destino)) validos.add(destino);
+        }
+        if (validos.isEmpty()) {
+            throw new IllegalArgumentException(redireccion
+                    ? "Falta un destinatario valido para la redireccion de Compras."
+                    : "El prestador adjudicado carece de un correo vigente y valido para la OC.");
+        }
+        return validos.toArray(new String[validos.size()]);
+    }
+
+    private boolean esDireccionOrdenValida(String contacto) {
+        if (!esEmailValido(contacto) || contacto.indexOf(';') >= 0 || contacto.indexOf(',') >= 0) return false;
+        try {
+            javax.mail.internet.InternetAddress direccion = new javax.mail.internet.InternetAddress(contacto, true);
+            direccion.validate();
+            return contacto.equals(direccion.getAddress());
+        } catch (javax.mail.internet.AddressException e) {
+            return false;
+        }
+    }
+
+    String resolverContactosCotizacion(int prestador) throws Exception {
+        Transaccion tx = abrirTransaccionNotificacion();
+        try {
+            return resolverEmailsCrudos(tx, prestador);
+        } finally {
+            try { tx.rollback(); } finally { tx.cerrar(); }
+        }
+    }
+
     private String resolverEmailsCrudos(Transaccion tx, int prestador) throws Exception {
         List<String> tipos = ConfiguracionComprasHelper.resolverTiposContactoEmail(
                 tx.getConfiguracionCompra(ConfiguracionComprasHelper.CONFIG_TIPOS_CONTACTO_EMAIL));

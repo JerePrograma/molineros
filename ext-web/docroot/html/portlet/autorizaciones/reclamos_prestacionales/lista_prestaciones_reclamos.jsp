@@ -349,3 +349,10 @@ function onOffcombosestadosprestaciones(activo){
 
 
 </script>
+<%
+Boolean edicionComprobanteConfirmada = (Boolean) request.getAttribute("edicionComprobanteComprasConfirmada");
+Integer idEdicionComprobante = (Integer) request.getAttribute("idRegistroEdicionComprobanteCompras");
+if (edicionComprobanteConfirmada != null && idEdicionComprobante != null) {
+%><!--<portlet:namespace />comprobante-<%=idEdicionComprobante%>-<%=edicionComprobanteConfirmada.booleanValue() ? "confirmado" : "rechazado"%>--><%
+}
+%>

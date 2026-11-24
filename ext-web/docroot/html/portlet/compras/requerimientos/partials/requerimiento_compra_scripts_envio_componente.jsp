@@ -19,10 +19,11 @@
         opciones = opciones || {};
         if (!form || <portlet:namespace />enviandoOperacionCompra) { return false; }
         if (form.comprasResultadoIncierto || <portlet:namespace />operacionCompraIncierta) {
-            alert('Verifique el resultado de la operacion antes de volver a enviarla. Los datos permanecen en pantalla.');
+            jQuery('#<portlet:namespace />resultado_operacion_compra').focus();
             return false;
         }
         <portlet:namespace />enviandoOperacionCompra = true;
+        jQuery('.<portlet:namespace />resultadoGuardadoCompra, #<portlet:namespace />resultado_operacion_compra').remove();
         var botones = jQuery(form).find('input[type="submit"], input[type="button"], button');
         if (opciones.boton) { botones = botones.add(opciones.boton); }
         var estadosBotones = [];
@@ -37,6 +38,9 @@
         }
         flag.val('true');
         var idAntes = jQuery(form).find('input[name="<portlet:namespace />id_requerimiento_compra"]').val();
+        var selectorToken = 'input[name="<portlet:namespace />compras_save_token"]';
+        var campoToken = jQuery(form).find(selectorToken);
+        var tokenEnviado = jQuery.trim(campoToken.val() || '');
         var nombre = '<portlet:namespace />iframeOperacionCompra_' + (++<portlet:namespace />secuenciaOperacionCompra);
         var iframe = jQuery('<iframe name="' + nombre + '" src="about:blank" title="Operacion de compras" style="display:none;"></iframe>');
         var destinoAnterior = jQuery(form).attr('target');
@@ -49,7 +53,6 @@
             window.clearTimeout(temporizador);
             iframe.unbind('load');
             window.setTimeout(function() { iframe.remove(); }, 100);
-            <portlet:namespace />enviandoOperacionCompra = false;
             var respuesta = jQuery(documentoRespuesta || []);
             var marca = respuesta.find('#<portlet:namespace />respuestaOperacionCompra');
             var mismoId = marca.length == 1 && parseInt(idAntes, 10) > 0
@@ -61,11 +64,14 @@
             var exito = mismoId && marca.attr('data-compras-error') == 'false'
                     && marca.attr('data-compras-guardado') == 'true' && url
                     && enlace.protocol == window.location.protocol && enlace.host == window.location.host;
+            <portlet:namespace />enviandoOperacionCompra = exito;
             var reintentoSeguro = errorServidor && marca.attr('data-compras-reintento-seguro') == 'true';
-            if (reintentoSeguro) {
-                var token = respuesta.find('input[name="<portlet:namespace />compras_save_token"]').eq(0).val();
-                if (token && jQuery.trim(token) != '' && token != 'null') {
-                    jQuery('input[name="<portlet:namespace />compras_save_token"]').val(token);
+            if (reintentoSeguro && campoToken.length) {
+                var token = jQuery.trim(respuesta.find(selectorToken).eq(0).val() || '');
+                if (token && token != 'null' && token != tokenEnviado) {
+                    jQuery(selectorToken).each(function() {
+                        if (this.value == tokenEnviado) this.value = token;
+                    });
                 } else { reintentoSeguro = false; }
             }
             if (!exito) {
@@ -75,11 +81,12 @@
                     mensaje = jQuery.trim(respuesta.find('.compras-notificacion-resumen, .portlet-msg-alert').eq(0).text()).replace(/\s+/g, ' ');
                 }
                 if (mensaje == '') {
-                    mensaje = 'No se pudo confirmar la operacion. La informacion cargada permanece en pantalla. Verifique el resultado antes de volver a enviarla.';
+                    mensaje = 'No se pudo confirmar la operaci\u00f3n.';
                 }
-                form.comprasResultadoIncierto = !errorServidor;
-                <portlet:namespace />operacionCompraIncierta = !errorServidor;
-                if (errorServidor) {
+                var necesitaConsulta = !errorServidor || (campoToken.length > 0 && !reintentoSeguro);
+                form.comprasResultadoIncierto = necesitaConsulta;
+                <portlet:namespace />operacionCompraIncierta = necesitaConsulta;
+                if (!necesitaConsulta) {
                     for (var i = 0; i < estadosBotones.length; i++) {
                         estadosBotones[i].nodo.disabled = estadosBotones[i].disabled;
                     }
@@ -91,8 +98,7 @@
                     var posicion = jQuery('#<portlet:namespace />compras_layout');
                     aviso.insertBefore(posicion.length > 0 ? posicion : form);
                 }
-                aviso.addClass('portlet-msg-error').attr('role', 'alert').text(mensaje).show();
-                alert(mensaje);
+                aviso.addClass('portlet-msg-error').attr('role', 'alert').attr('tabindex', '-1').text(mensaje).show().focus();
             }
             if (opciones.alFinalizar) { opciones.alFinalizar(); }
             if (exito) { window.location.href = url; }

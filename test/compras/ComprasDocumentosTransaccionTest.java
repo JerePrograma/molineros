@@ -106,7 +106,7 @@ public class ComprasDocumentosTransaccionTest {
             String name=method.getName();
             if("prepareStatement".equals(name)||"prepareCall".equals(name)) {
                 String sql=(String)args[0];statements.add(sql);
-                if(sql.indexOf("FROM compras.requerimiento ")>=0&&sql.indexOf("FOR UPDATE")>=0)events.add("lock-cabecera");
+                if(sql.contains("compras.bloquear_requerimiento_y_detalles("))events.add("lock-cabecera");
                 return statement(sql);
             }
             if("commit".equals(name)){commits++;if(failCommit)throw new SQLException("COMMIT_SIMULADO");return null;}
@@ -126,22 +126,21 @@ public class ComprasDocumentosTransaccionTest {
                     String name=method.getName();
                     if(name.startsWith("set")&&args!=null&&args.length>=2&&args[0] instanceof Integer){values.put((Integer)args[0],"setNull".equals(name)?null:args[1]);return null;}
                     if("getConnection".equals(name))return con;
-                    if("executeUpdate".equals(name)) {
-                        if(sql.indexOf("SET empresa_adjudicada = FALSE")>=0) {
-                            adjudWrites++;events.add("limpiar-adjudicacion");for(RequerimientoCompraPresupuesto row:data.documentos.values())if(row.isCotizacionEmpresa())row.setEmpresaAdjudicada(false);
-                        }
-                        if(sql.indexOf("SET empresa_adjudicada = TRUE")>=0) {
-                            if(failAdjudMark)throw new SQLException("ADJUDICACION_SIMULADA");adjudWrites++;events.add("marcar-adjudicacion");data.documentos.get((Integer)values.get(Integer.valueOf(1))).setEmpresaAdjudicada(true);
-                        }
-                        if(sql.startsWith("UPDATE compras.requerimiento SET modi_fecha")) {events.add("auditar-adjudicacion");headerAuditUser=(String)values.get(Integer.valueOf(1));}
-                        if(sql.indexOf("compras.requerimiento_comparativa")>=0) {if(failComparison)throw new SQLException("COMPARATIVA_SIMULADA");comparisonWrites++;}
-                        return Integer.valueOf(1);
-                    }
                     if("executeQuery".equals(name)) {
-                        boolean exists=true;int value=999;
-                        if(sql.indexOf("SELECT 1 FROM compras.requerimiento_reclamo_prestacional")>=0)exists=rpPresent;
-                        if(sql.indexOf("SELECT rp.id_requerimiento")>=0&&sql.indexOf("numero_receta")>=0){exists=duplicateReq!=null;value=duplicateReq==null?0:duplicateReq.intValue();}
-                        if(sql.startsWith("INSERT")&&sql.indexOf("compras.requerimiento_comparativa")>=0){if(failComparison)throw new SQLException("COMPARATIVA_SIMULADA");comparisonWrites++;}
+                        boolean exists=true;int value=sql.contains("compras.usuario_conexion_compras(")?999:1;
+                        if(sql.contains("compras.quitar_adjudicacion_empresas(")) {
+                            adjudWrites++;events.add("limpiar-adjudicacion");for(RequerimientoCompraPresupuesto row:data.documentos.values())if(row.isCotizacionEmpresa())row.setEmpresaAdjudicada(false);
+                        } else if(sql.contains("compras.marcar_cotizacion_empresa(")) {
+                            if(failAdjudMark)throw new SQLException("ADJUDICACION_SIMULADA");adjudWrites++;events.add("marcar-adjudicacion");data.documentos.get((Integer)values.get(Integer.valueOf(1))).setEmpresaAdjudicada(true);
+                        } else if(sql.contains("compras.auditar_edicion_requerimiento(")) {
+                            events.add("auditar-adjudicacion");headerAuditUser=(String)values.get(Integer.valueOf(1));
+                        } else if(sql.contains("compras.buscar_vinculo_rp_para_edicion(")) {
+                            exists=rpPresent;
+                        } else if(sql.contains("compras.buscar_receta_duplicada(")) {
+                            exists=duplicateReq!=null;value=exists?duplicateReq.intValue():0;
+                        } else if(sql.contains("compras.guardar_cabecera_comparativa(") || sql.contains("compras.guardar_detalle_comparativa(")) {
+                            if(failComparison)throw new SQLException("COMPARATIVA_SIMULADA");comparisonWrites++;value=999;
+                        }
                         return rows(exists,value);
                     }
                     return defaults(method.getReturnType());
@@ -347,7 +346,7 @@ public class ComprasDocumentosTransaccionTest {
             for(String sql:f.statements)check(sql.indexOf("call compras.registrar_requerimiento")<0&&sql.indexOf("call compras.baja_requerimiento_presupuesto")<0,"decision SQL de negocio conservada en escritura raw");check(f.bindings.get(0).get(Integer.valueOf(1)).equals(Integer.valueOf(7001)),"parametro requerimiento cambiado");check(f.commits==0&&f.closes==0,"JDBC raw cierra conexion del caller");
         }});
         test("advisory SQL conserva namespace y origen autoritativo de la cabecera",new Scenario(){public void run() throws Exception{
-            Fixture f=new Fixture();new EditarRequerimientoCompraServiceImpl().bloquearClaveReceta(f.con,7001,java.sql.Date.valueOf("2020-10-10"),"A1");String sql=f.statements.get(0);check(sql.indexOf("hashtext('compras.orden_medica.receta')")>=0&&sql.indexOf("r.afiliado_cuil_titular")>=0&&sql.indexOf("chr(31)")>=0,"clave distinta de instalada");
+            Fixture f=new Fixture();new EditarRequerimientoCompraServiceImpl().bloquearClaveReceta(f.con,7001,java.sql.Date.valueOf("2020-10-10"),"A1");String sql=FuncionesComprasFixture.cuerpo(f.statements.get(0));check(sql.indexOf("hashtext('compras.orden_medica.receta')")>=0&&sql.indexOf("r.afiliado_cuil_titular")>=0&&sql.indexOf("chr(31)")>=0,"clave distinta de instalada");
         }});
         test("comparativa guarda JDBC real con guardas Java y conexion del caller",new Scenario(){public void run() throws Exception{
             Fixture f=new Fixture();new RequerimientoCompraComparativaHelper().guardar(f.tx,comparativa(f),entrada(),"fixture");check(f.comparisonWrites==2,"cabecera y detalle no guardados");
@@ -442,7 +441,7 @@ public class ComprasDocumentosTransaccionTest {
         }});
         test("raw documental normaliza auditoria por mismaCon y conserva tabs",new Scenario(){public void run()throws Exception{
             Fixture f=new Fixture();EditarRequerimientoCompraServiceImpl real=new EditarRequerimientoCompraServiceImpl();real.insertarDocumento(f.con,presupuesto(0,101),null);
-            check(f.statements.get(0).toLowerCase(java.util.Locale.ROOT).indexOf("current_user")>=0,"fallback no se leyo en conexioncaller");check("999".equals(f.bindings.get(f.bindings.size()-1).get(Integer.valueOf(16))),"no uso current_user en INSERT");
+            check(f.statements.get(0).contains("compras.usuario_conexion_compras("),"fallback no se leyo en conexioncaller");check("999".equals(f.bindings.get(f.bindings.size()-1).get(Integer.valueOf(16))),"no uso current_user en INSERT");
             real.insertarDocumento(f.con,presupuesto(0,101)," \tfixture\t ");check("\tfixture\t".equals(f.bindings.get(f.bindings.size()-1).get(Integer.valueOf(16))),"trim removio tabs noASCII de contrato");check(f.commits==0&&f.closes==0,"auditoria cierra conexion");
         }});
         test("Action real respeta maximo adjuntos DB superior a20 y retorno UI1",new Scenario(){public void run()throws Exception{
@@ -459,9 +458,9 @@ public class ComprasDocumentosTransaccionTest {
         }});
         test("reactivacion proveedor audita politica DB y Empresa conserva ausencia de auditor",new Scenario(){public void run()throws Exception{
             final Fixture f=new Fixture();RequerimientoCompraPresupuesto doc=presupuesto(20,101);doc.setBajaFecha(new java.util.Date());f.data.documentos.put(Integer.valueOf(20),doc);f.useJdbcStatus=true;
-            EditarRequerimientoCompraServiceUtil.reactivarPresupuesto(20,7001);check("sistema".equals(binding(f,"SET estado_envio").get(Integer.valueOf(2))),"no preservo sistema configuradoinstalled");
-            doc.setBajaFecha(new java.util.Date());f.envios.put(Integer.valueOf(101),"ENVIADO");f.data.configuracion.put("COMPRAS_DOCUMENTOS_USUARIO_REACTIVACION","auditor_configurado");new PresupuestoCompraHelper().cambiarAsociacionEnTransaccion(f.tx,7001,20,true,"usuario_recibido");check("auditor_configurado".equals(binding(f,"SET estado_envio").get(Integer.valueOf(2))),"politica cacheada o reemplazada por caller");
-            StringBuilder longUser=new StringBuilder();for(int i=0;i<101;i++)longUser.append('a');doc.setBajaFecha(new java.util.Date());f.envios.put(Integer.valueOf(101),"ENVIADO");f.data.configuracion.put("COMPRAS_DOCUMENTOS_USUARIO_REACTIVACION",longUser.toString());new PresupuestoCompraHelper().cambiarAsociacionEnTransaccion(f.tx,7001,20,true,null);check(((String)binding(f,"SET estado_envio").get(Integer.valueOf(2))).length()==100,"LEFT100 estructural perdido");
+            EditarRequerimientoCompraServiceUtil.reactivarPresupuesto(20,7001);check("sistema".equals(binding(f,"compras.actualizar_estado_prestador_cotizacion(").get(Integer.valueOf(2))),"no preservo sistema configuradoinstalled");
+            doc.setBajaFecha(new java.util.Date());f.envios.put(Integer.valueOf(101),"ENVIADO");f.data.configuracion.put("COMPRAS_DOCUMENTOS_USUARIO_REACTIVACION","auditor_configurado");new PresupuestoCompraHelper().cambiarAsociacionEnTransaccion(f.tx,7001,20,true,"usuario_recibido");check("auditor_configurado".equals(binding(f,"compras.actualizar_estado_prestador_cotizacion(").get(Integer.valueOf(2))),"politica cacheada o reemplazada por caller");
+            StringBuilder longUser=new StringBuilder();for(int i=0;i<101;i++)longUser.append('a');doc.setBajaFecha(new java.util.Date());f.envios.put(Integer.valueOf(101),"ENVIADO");f.data.configuracion.put("COMPRAS_DOCUMENTOS_USUARIO_REACTIVACION",longUser.toString());new PresupuestoCompraHelper().cambiarAsociacionEnTransaccion(f.tx,7001,20,true,null);check(((String)binding(f,"compras.actualizar_estado_prestador_cotizacion(").get(Integer.valueOf(2))).length()==100,"LEFT100 estructural perdido");
             doc.setBajaFecha(new java.util.Date());f.envios.put(Integer.valueOf(101),"ENVIADO");f.data.configuracion.remove("COMPRAS_DOCUMENTOS_USUARIO_REACTIVACION");reject(new Scenario(){public void run()throws Exception{new PresupuestoCompraHelper().cambiarAsociacionEnTransaccion(f.tx,7001,20,true,null);}});check(!doc.isActivo(),"config ausente reactivo parcialmente");
             f.empresa();RequerimientoCompraPresupuesto company=empresa(30,"20123456786",null);company.setBajaFecha(new java.util.Date());f.data.documentos.put(Integer.valueOf(30),company);int reads=f.data.lecturas("COMPRAS_DOCUMENTOS_USUARIO_REACTIVACION");check(new PresupuestoCompraHelper().cambiarAsociacionEnTransaccion(f.tx,7001,30,true,null),"empresa no reactiva");check(reads==f.data.lecturas("COMPRAS_DOCUMENTOS_USUARIO_REACTIVACION"),"empresa aplica politica no existente eninstalled");
         }});

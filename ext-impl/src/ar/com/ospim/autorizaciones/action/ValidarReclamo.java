@@ -7,6 +7,7 @@ import java.util.List;
 
 import javax.servlet.http.HttpServletRequest;
 import javax.servlet.http.HttpServletResponse;
+import javax.servlet.http.HttpSession;
 
 import org.apache.struts.action.ActionForm;
 import org.apache.struts.action.ActionMapping;
@@ -15,10 +16,15 @@ import com.liferay.portal.kernel.log.Log;
 import com.liferay.portal.kernel.log.LogFactoryUtil;
 import com.liferay.portal.kernel.util.ParamUtil;
 import com.liferay.portal.struts.JSONAction;
+import com.liferay.portal.model.User;
+import com.liferay.portal.util.PortalUtil;
 
 import ar.com.ospim.autorizaciones.beans.Nomenclador;
 import ar.com.ospim.autorizaciones.beans.PrestacionesReclamo;
 import ar.com.ospim.autorizaciones.services.NomencladorServiceUtil;
+import ar.com.ospim.autorizaciones.services.WebKeysAutorizaciones;
+import ar.com.ospim.compras.WebKeysCompras;
+import ar.com.ospim.compras.requerimientos.helper.ReclamoPrestacionalCompraPrecargaHelper;
 import ar.com.ospim.farmacia.beans.Medicamento;
 import ar.com.ospim.farmacia.services.BusquedaMedicamentoServiceUtil;
 import ar.com.ospim.liquidaciones.beans.Prestador;
@@ -75,7 +81,36 @@ public class ValidarReclamo extends JSONAction  {
 			}	
 		}
 		
-		if (prestacionFromRequest.getTipoPrestacion()==1){
+        if ("compras".equalsIgnoreCase(ParamUtil.getString(req, "origen")) && req.getParameter("idRegistro") != null) {
+            if ("0".equals(codError)) {
+                try {
+                    HttpSession session = req.getSession();
+                    synchronized (session) {
+                        User usuario = PortalUtil.getUser(req);
+                        ReclamoPrestacionalCompraPrecargaHelper.validarContextoEditor(session,
+                                ParamUtil.getString(req, WebKeysCompras.PARAM_RECLAMO_PRESTACIONAL_NONCE),
+                                "compras", usuario != null ? usuario.getScreenName() : "",
+                                ParamUtil.getInteger(req, "id_reclamosel"));
+                        List<PrestacionesReclamo> filas = (List<PrestacionesReclamo>) session.getAttribute(
+                                WebKeysAutorizaciones.LISTADO_PRESTACIONES_RECLAMOS_EN_SESION);
+                        PrestacionesReclamo clave = new PrestacionesReclamo();
+                        clave.setIdRegistro(ParamUtil.getInteger(req, "idRegistro"));
+                        int posicion = filas != null ? filas.indexOf(clave) : -1;
+                        if (posicion < 0) {
+                            throw new Exception("La prestacion en edicion ya no esta vigente.");
+                        }
+                        PrestacionesReclamo fila = filas.get(posicion);
+                        ReclamoPrestacionalCompraPrecargaHelper.resolverNomencladorEdicion(session, fila,
+                                ParamUtil.getInteger(req, "tipoNomenclador_edit"), ParamUtil.getString(req, "prestacion"),
+                                ParamUtil.getInteger(req, "id_prestacion_nomenclador_edit"),
+                                ParamUtil.getInteger(req, "nom_seleccionado_edit"), ParamUtil.getInteger(req, "id_medicamento_edit"));
+                    }
+                } catch (Exception error) {
+                    _log.error("No se pudo validar la prestacion del borrador de Compras.", error);
+                    codError = "8";
+                }
+            }
+        } else if (prestacionFromRequest.getTipoPrestacion()==1){
 			List<Nomenclador> nomencladores = NomencladorServiceUtil.getListaNomenclador(tipoNomnecladorPrestacion,"",0, prestacionFromRequest.getCodigoPrestacion(),false,"");
 			if(nomencladores==null || nomencladores.size()==0){
 				codError = "4";//No existe Prestación
@@ -98,6 +133,38 @@ public class ValidarReclamo extends JSONAction  {
 	}
 	
 	
+    static String validarComprobanteCompartidoCompras(String tipo, String letra, String sucursal, String numero,
+            String cuit, String sucursalEmisor, List<PrestacionesReclamo> prestaciones, PrestacionesReclamo origen,
+            Date fechaPrestacion, Date emision) {
+        boolean admiteDatosVacios = "OTR".equals(tipo) || "AUT".equals(tipo);
+        if (!admiteDatosVacios && !"FCP".equals(tipo) && !"RCB".equals(tipo)) {
+            return "Seleccione un tipo de comprobante válido.";
+        }
+        if (!admiteDatosVacios && (letra == null || letra.trim().length() == 0)) {
+            return "Debe ingresar la letra del comprobante.";
+        }
+        if (!numeroComprobanteValido(sucursal, admiteDatosVacios)) {
+            return "La sucursal del comprobante no es válida.";
+        }
+        if (!numeroComprobanteValido(numero, admiteDatosVacios)) {
+            return "El número del comprobante no es válido.";
+        }
+        if (cuit == null || !cuit.matches("[0-9]{11}|[0-9]{2}-[0-9]{8}-[0-9]")) {
+            return "El CUIT del emisor debe tener 11 dígitos.";
+        }
+        if (sucursalEmisor == null || sucursalEmisor.trim().length() == 0) {
+            return "Debe ingresar la sucursal del emisor del comprobante.";
+        }
+        return validarFechaEmisionCompras(prestaciones, origen, fechaPrestacion, emision);
+    }
+
+    private static boolean numeroComprobanteValido(String valor, boolean opcional) {
+        if (valor == null || valor.length() == 0) {
+            return opcional;
+        }
+        return valor.matches("[0-9]+") && (opcional || !valor.matches("0+"));
+    }
+
     public static String validarFechaEmisionCompras(
             List<PrestacionesReclamo> prestaciones, PrestacionesReclamo origen,
             Date fechaPrestacionOrigen, Date fechaEmision) {

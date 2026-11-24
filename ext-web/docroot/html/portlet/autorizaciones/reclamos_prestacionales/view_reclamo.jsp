@@ -1716,6 +1716,7 @@ jQuery('#<portlet:namespace/>reconocidoSSS').attr('readonly', true);
 
 
 var addprestacion=false;
+var <portlet:namespace />edicionComprobanteComprasBloqueada = false;
 var load =false;
 var sectorIni='';
 var estadoIni='';
@@ -2186,6 +2187,7 @@ function <portlet:namespace />buscarNomencladorAutocompletar(){
 	    url += '&descripcionnomenclador='+encodeURI(nombre_nomenclador)+'&tiponomenclador='+tipoNomenclador +'&codigonomenclador='+encodeURI(codigo_nomenclador)+'&soloActivos=true';
 	    url += '&marcareinliq='+marcaReinliq+'&esPrestMed='+esPrestMed;
 	    	   
+	    jQuery(popupMD).data('edicionNomenclador', false);
 	    jQuery(popupMD).load(url);
     }
 }
@@ -2204,12 +2206,20 @@ function <portlet:namespace />buscarNomencladorAutocompletar_edit(){
     	
 	    var url = '<portlet:renderURL windowState="<%=LiferayWindowState.EXCLUSIVE.toString()%>"/>&struts_action=/autorizaciones/buscar_nomenclador';
 	    url += '&descripcionnomenclador='+encodeURI(nombre_nomenclador)+'&tiponomenclador='+tipoNomenclador +'&codigonomenclador='+encodeURI(codigo_nomenclador)+'&soloActivos=true';
+	    if (jQuery('#<portlet:namespace />nom_seleccionado_edit').length) {
+            url += '&seleccionEdicionCompras=true';
+        }
+	    jQuery(popupMD).data('edicionNomenclador', true);
 	    jQuery(popupMD).load(url);
     }
 }
 
 
-function <portlet:namespace />limpiarNomencladorAutocompletar(){	
+function <portlet:namespace />limpiarNomencladorAutocompletar(edicion){
+    if (jQuery('#<portlet:namespace />nom_seleccionado_edit').length) {
+        <portlet:namespace />actualizarSeleccionCompras(edicion, 0, '', '');
+        return;
+    }
 	jQuery("#<portlet:namespace />descripcionSeguimiento_filtro").val('');
 	jQuery("#<portlet:namespace />codigoSeguimiento_filtro").val('');
 	jQuery("#<portlet:namespace />descripcionSeguimiento_filtro_edit").val('');
@@ -2230,7 +2240,12 @@ function <portlet:namespace />limpiarNomencladorAutocompletar(){
 	  
 } --%>	 
  
-function seleccionaCamposNm(tipoNomenclador, codigo, descripcion) {
+function seleccionaCamposNm(tipoNomenclador, codigo, descripcion, idPrestacion) {
+    if (jQuery('#<portlet:namespace />nom_seleccionado_edit').length) {
+        <portlet:namespace />actualizarSeleccionCompras(jQuery(popupMD).data('edicionNomenclador'), tipoNomenclador, codigo, descripcion, idPrestacion);
+        Liferay.Popup.close(popupMD);
+        return;
+    }
 	jQuery('#<portlet:namespace />codigoSeguimiento_filtro').val(codigo);
 	jQuery("#<portlet:namespace />descripcionSeguimiento_filtro").val(descripcion);
 	jQuery("#<portlet:namespace />nom_seleccionado").val("1"); // selecciona el tipo de nomenclador	 
@@ -2246,8 +2261,8 @@ function seleccionaCamposNm(tipoNomenclador, codigo, descripcion) {
 
 }
 
-function pasarParametrosAParentNm(tipoNomenclador,codigo,descripcion) {	
-	seleccionaCamposNm(tipoNomenclador, codigo, descripcion);
+function pasarParametrosAParentNm(tipoNomenclador, codigo, descripcion, valor4, valor5, descripcionTipo, idPrestacion) {
+	seleccionaCamposNm(tipoNomenclador, codigo, descripcion, idPrestacion);
     <portlet:namespace />cerrarNm();
 }
 
@@ -2550,6 +2565,9 @@ function ValidarDatosObligatorios(Edicion){
 
 
 function <portlet:namespace />saveReclamo() {
+    if (<portlet:namespace />edicionComprobanteComprasBloqueada) {
+        return false;
+    }
 	
 /* 	// para el alta
 	habilitarControlesCierre();	 */
@@ -3084,6 +3102,9 @@ function <portlet:namespace />vercontactosdelreclamo() {
 	
 
 function <portlet:namespace />editarPrestacionSeleccionada(tipoAccion) {
+    if (<portlet:namespace />edicionComprobanteComprasBloqueada) {
+        return false;
+    }
 	//tipoAccion=1 edicion 
 	//tipoAccion=2 Autorizacion prestacion 
 	//tipoAccion=3 Rechazo de  prestacion	
@@ -3242,8 +3263,17 @@ function <portlet:namespace />editarPrestacionSeleccionada(tipoAccion) {
     
     var codigoSeguimiento_filtro_edit = jQuery('#<portlet:namespace />codigoSeguimiento_filtro_edit').val();
 	var descripcionSeguimiento_filtro_edit = jQuery("#<portlet:namespace />descripcionSeguimiento_filtro_edit").val();
-	var nom_seleccionado_edit = jQuery("#<portlet:namespace />nom_seleccionado").val(); 
-	var tipoNomenclador_edit = jQuery('#<portlet:namespace />tipoNomenclador').val();
+	var edicionCompras = jQuery('#<portlet:namespace />nom_seleccionado_edit').length > 0;
+    var sufijo = edicionCompras ? '_edit' : '';
+    var nom_seleccionado_edit = jQuery('#<portlet:namespace />nom_seleccionado' + sufijo).val();
+    var tipoNomenclador_edit = jQuery('#<portlet:namespace />tipoNomenclador' + sufijo).val();
+    if (edicionCompras) {
+        id_medicamento_edit = 0;
+        if (!<portlet:namespace />referenciaEdicionComprasConfirmada()) {
+            alert('Debe seleccionar la prestaci\u00f3n en el buscador');
+            return false;
+        }
+    }
 		
 
 	if (nom_seleccionado_edit ==1){		 
@@ -3256,7 +3286,7 @@ function <portlet:namespace />editarPrestacionSeleccionada(tipoAccion) {
 			  return false;
 	    }
 		
-	}else{		
+	}else if (!edicionCompras){
 		if ( id_medicamento_edit <1) {
 			alert('Debe seleccionar el medicamento');
 			return false;
@@ -3328,7 +3358,10 @@ function <portlet:namespace />editarPrestacionSeleccionada(tipoAccion) {
 						   "id_tercerizadora": idTecerizadora
 						   };	
 	
- 	var url = '<portlet:renderURL windowState="<%= LiferayWindowState.EXCLUSIVE.toString() %>"><portlet:param name="struts_action" value="/autorizaciones/editar_reclamosprestaciones" /></portlet:renderURL>';
+    if (edicionCompras) {
+        params.id_prestacion_nomenclador_edit = jQuery('#<portlet:namespace />id_prestacion_nomenclador_edit').val();
+    }
+    var url = '<portlet:renderURL windowState="<%= LiferayWindowState.EXCLUSIVE.toString() %>"><portlet:param name="struts_action" value="/autorizaciones/editar_reclamosprestaciones" /></portlet:renderURL>';
     url = <portlet:namespace />urlContextoReclamo(url);
  	
 	if(cpbteTipo != 'OTR' && cpbteTipo != 'AUT'){
@@ -3338,12 +3371,56 @@ function <portlet:namespace />editarPrestacionSeleccionada(tipoAccion) {
 	}
 	    
  	
-	params.aplicarComprobanteOTR = <portlet:namespace />confirmarComprobanteOTR();
-	<portlet:namespace />confirmarDatosComprobanteCompras(params);
+    if (<portlet:namespace />confirmarDatosComprobanteCompras(params)) {
+        <portlet:namespace />guardarEdicionComprobanteCompras(url, params);
+        return;
+    }
+    params.aplicarComprobanteOTR = <portlet:namespace />confirmarComprobanteOTR();
 
 	jQuery('#<portlet:namespace />lista_prestaciones_reclamos').load(url,params, function(){
 									jQuery('#<portlet:namespace />buscando').hide();            															
 													  });			
+    <portlet:namespace />finalizarEdicionPrestacion();
+}
+
+function <portlet:namespace />guardarEdicionComprobanteCompras(url, params) {
+    <portlet:namespace />edicionComprobanteComprasBloqueada = true;
+    var controles = jQuery('#<portlet:namespace />datos_edicion_prestacion :input:enabled, #<portlet:namespace />botonsavereclamo :button:enabled');
+    controles.attr('disabled', 'disabled');
+    var marca = '<!--<portlet:namespace />comprobante-' + params.idRegistro + '-';
+
+    function informarResultadoIncierto() {
+        alert('No se pudo confirmar la edición de la prestación. Los datos siguen en pantalla. Consulte el estado del reclamo antes de reintentar.');
+    }
+
+    jQuery.ajax({
+        url: url,
+        type: 'POST',
+        data: params,
+        dataType: 'html',
+        success: function(respuesta) {
+            var posicion = typeof respuesta == 'string' ? respuesta.indexOf(marca) : -1;
+            var resultado = posicion >= 0 ? respuesta.substring(posicion).replace(/\s+$/, '') : '';
+            var confirmada = resultado == marca + 'confirmado-->';
+            if (!confirmada && resultado != marca + 'rechazado-->') {
+                informarResultadoIncierto();
+                return;
+            }
+            jQuery('#<portlet:namespace />lista_prestaciones_reclamos').html(respuesta);
+            <portlet:namespace />edicionComprobanteComprasBloqueada = false;
+            controles.removeAttr('disabled');
+            if (confirmada) {
+                <portlet:namespace />finalizarEdicionPrestacion();
+            }
+        },
+        error: informarResultadoIncierto,
+        complete: function() {
+            jQuery('#<portlet:namespace />buscando').hide();
+        }
+    });
+}
+
+function <portlet:namespace />finalizarEdicionPrestacion() {
 	jQuery('#<portlet:namespace />cantidadEdicion').val('1');
 	jQuery('#<portlet:namespace />importeEdicion').val('');
 	jQuery('#<portlet:namespace />totalEdicion').val('');
@@ -3412,7 +3489,10 @@ function <portlet:namespace />cancelaEdicionPrestacion() {
 	var datos = document.getElementById("<portlet:namespace />tipoaccionprestacion").value;	
 	var datasplit =datos.split('-');
 	var idPrestacion = datasplit[1];	
-	document.getElementById('comboestadosreclamo'+ idPrestacion ).selectedIndex = "0";	
+    var comboEstado = document.getElementById('comboestadosreclamo' + idPrestacion);
+    if (comboEstado) {
+        comboEstado.selectedIndex = 0;
+    }
 	document.getElementById("<portlet:namespace />tipoaccionprestacion").value="";
 	
 }
@@ -3903,7 +3983,16 @@ function ValidaDatosReclamoEditar(){
 
 	 var url = '<portlet:renderURL windowState="<%= LiferayWindowState.EXCLUSIVE.toString() %>"/>&struts_action=/autorizaciones/validar_reclamo';
 		
-	 url +='&cpbte_dia='+cpbte_dia;
+	 var edicionCompras = jQuery('#<portlet:namespace />nom_seleccionado_edit').length > 0;
+     if (edicionCompras) {
+         url = <portlet:namespace />urlContextoReclamo(url);
+         url += '&idRegistro=' + encodeURIComponent(jQuery('#<portlet:namespace />idRegistro').val());
+         url += '&nom_seleccionado_edit=' + encodeURIComponent(jQuery('#<portlet:namespace />nom_seleccionado_edit').val());
+         url += '&tipoNomenclador_edit=' + encodeURIComponent(jQuery('#<portlet:namespace />tipoNomenclador_edit').val());
+         url += '&id_prestacion_nomenclador_edit=' + encodeURIComponent(jQuery('#<portlet:namespace />id_prestacion_nomenclador_edit').val());
+         url += '&id_medicamento_edit=0';
+     }
+     url +='&cpbte_dia='+cpbte_dia;
 	 url +='&cpbte_mes='+cpbte_mes;
 	 url +='&cpbte_anio='+cpbte_anio;
 	 url +='&fecha_prestacion_dia='+fecha_prestacion_dia;
@@ -3912,7 +4001,7 @@ function ValidaDatosReclamoEditar(){
 	 url +='&cpbteCuit='+cpbteCuit;
 	 url +='&tipopedido='+tipopedido;	 
 	 url +='&troquel='+troquel;
-	 url +='&prestacion='+prestacion;
+	 url +='&prestacion='+encodeURIComponent(prestacion);
 	 url +='&tiponomenclador='+tipoNomenclador;
 	 url +='&tiponomencladorprestacion='+tipoNomencladorPrestacion; 
 	 url +='&baja='+baja;
@@ -3920,13 +4009,17 @@ function ValidaDatosReclamoEditar(){
 	 jQuery.ajax({   
 		   url: url,
 		   async: false,
-		   success: function(data) {
-			  var obj = jQuery.parseJSON(data);
-			  codError = obj.codError;
-	   		}
+           dataType: edicionCompras ? 'json' : 'text',
+           success: function(data) {
+               codError = edicionCompras ? (data && data.codError) : jQuery.parseJSON(data).codError;
+           }
 	   }); 
 		   
-	   if(codError == '1'){
+	   if (edicionCompras && !/^[0-7]$/.test(codError)) {
+           alert('No se pudo validar la prestaci\u00f3n contra el detalle de origen vigente. Vuelva al requerimiento y reintente.');
+           return false;
+       }
+       if(codError == '1'){
 	       alert('La fecha de la prestación no puede ser posterior');
 		   respuesta=false;	   
 		}

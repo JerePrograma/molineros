@@ -16,16 +16,16 @@ render = render.replace(/<%=([\s\S]*?)%>/g, function(all, expr) {
     return "' + (" + expr.replace(/^\s+|\s+$/g, '') + ") + '";
 });
 render = render.replace(/<%([\s\S]*?)%>/g, '$1');
-function run(adjudicados, editable) {
+function run(adjudicados, editable, eliminar, corregir) {
     var rows = [];
     var originales = [
-        {id:'11', codigoItem:'A', descripcionItem:'Prestacion A', cantidad:'10', precioUnitario:'100.00', precioTotal:'1000.00', observaciones:''},
+        {id:'11', tipoItem:'NOMENCLADOR', codigoItem:'A', descripcionItem:'Prestacion A', cantidad:'10', precioUnitario:'100.00', precioTotal:'1000.00', observaciones:''},
         {id:'12', codigoItem:'B', descripcionItem:'Prestacion B', cantidad:'5', precioUnitario:'200.00', precioTotal:'1000.00', observaciones:''}
     ];
     var before = JSON.stringify(originales);
     var context = {
         puedeVerCotizacionDetalle:true, puedeCotizarDetalle:editable, puedeABMDetalle:false,
-        puedeEliminarDetalle:false, puedeCorregirItemDetalle:false, mostrarTipoCotizacionDetalle:false,
+        puedeEliminarDetalle:!!eliminar, puedeCorregirItemDetalle:!!corregir, mostrarTipoCotizacionDetalle:false,
         requerimientoPersistidoDetalle:true,
         t_detallesCompra:originales, t_detalleAdjudicadoVista:adjudicados,
         t_actualizarVisibilidadColumnasDetalleCompra:function(){},
@@ -53,4 +53,64 @@ rows = run({}, true);
 assert(rows[0].indexOf('<td>10</td>') >= 0 && rows[0].indexOf('1000.00</span>') >= 0, 'Cotizacion editable conserva cantidades y subtotal originales');
 assert(jsp.indexOf('!puedeABMDetalle && !puedeCotizarDetalle && detalleAdjudicadoVista != null') >= 0, 'Mapa de consulta no se publica en edicion');
 assert(jsp.indexOf('cantidad: \'<%= jsDetalleCompra(detalle.getCantidadString()) %>\'') >= 0, 'Modelo serializable conserva fuente original de cantidad');
+var parciales = path.join(repo, 'ext-web/docroot/html/portlet/compras/requerimientos/partials');
+var modelo = fs.readFileSync(path.join(parciales, 'requerimiento_compra_detalle_modelo_componente.jsp'), 'latin1');
+var borrado = modelo.match(/boolean puedeEliminarDetalle\s*=([^;]+);/)[1];
+function permiteBorrar(permiso, libre, consulta, cotizado) {
+    return vm.runInNewContext(borrado, {
+        usuarioPuedeEliminarDetalle:permiso, detalleSinRpNiOrden:libre, soloLecturaDetalle:consulta,
+        reqDetalle:{isCotizado:function() { return cotizado; }}
+    });
+}
+assert(permiteBorrar(true, true, true, true), 'COTIZADO sin RP permite la baja desde Ver');
+assert(!permiteBorrar(false, true, true, true), 'Se exige permiso de baja');
+assert(!permiteBorrar(true, false, true, true), 'El vinculo RP u OC impide la baja');
+assert(!permiteBorrar(true, false, false, false), 'El vinculo tambien bloquea desde Editar');
+assert(!permiteBorrar(true, true, true, false), 'En otros estados se respeta la vista de consulta');
+assert(permiteBorrar(true, true, false, false), 'Se mantiene la baja desde Editar');
+rows = run(vista, false, permiteBorrar(true, true, true, true), true);
+assert(rows[0].indexOf('corregirDetalleEnPantalla(0)') >= 0, 'COTIZADO presenta el editor tecnico');
+assert(rows[0].indexOf('quitarDetalleEnPantalla(0)') >= 0, 'COTIZADO permite quitar la fila');
+assert(rows[0].indexOf('editarDetalleEnPantalla(0)') < 0, 'La edicion general sigue restringida');
+rows = run(vista, false, permiteBorrar(true, false, true, true), false);
+assert(rows[0].indexOf('quitarDetalleEnPantalla') < 0 && rows[0].indexOf('corregirDetalleEnPantalla') < 0,
+        'Con RP u OC se ocultan ambos controles');
+
+var editor = fs.readFileSync(path.join(parciales, 'requerimiento_compra_detalle_scripts_edicion_componente.jsp'), 'latin1');
+function funcionEditor(nombre) {
+    var inicio = editor.indexOf('    function <portlet:namespace />' + nombre + '(');
+    var fin = editor.indexOf('    function <portlet:namespace />', inicio + 1);
+    assert(inicio >= 0 && fin > inicio, nombre);
+    return editor.substring(inicio, fin).replace(/<portlet:namespace \/>/g, 't_')
+            .replace(/<%= Constants.CMD %>/g, 'cmd')
+            .replace(/<%= (puedeCotizarDetalle|soloLecturaDetalle) \? "true" : "false" %>/g, '$1');
+}
+var quitar = funcionEditor('quitarDetalleEnPantalla') + funcionEditor('postDetalleServidor');
+function enviarBaja(filas, consulta, confirmar) {
+    var envio = null;
+    var ctx = {
+        puedeCotizarDetalle:false, soloLecturaDetalle:consulta, t_detalleAccionEnCurso:false,
+        t_requerimientoPersistidoDetalle:true, t_idRequerimientoCompraDetalle:39,
+        t_detalleActionURL:'/compras/editar_detalle', t_detallesCompra:filas,
+        t_setDetalleAccionEnCurso:function() {}, t_liberarDetalleAccion:function() {},
+        alert:function() {}, confirm:function() { return confirmar; },
+        document:{createElement:function(tipo) {
+            if (tipo != 'form') { return {}; }
+            return {style:{}, campos:{}, appendChild:function(input) { this.campos[input.name] = input.value; }};
+        }, body:{appendChild:function() {}}},
+        t_enviarOperacionCompra:function(form) { envio = form; }
+    };
+    vm.runInNewContext(quitar + '\nt_quitarDetalleEnPantalla(0);', ctx);
+    return envio;
+}
+var dos = [{id:17}, {id:19}];
+var formulario = enviarBaja(dos, true, true);
+assert.strictEqual(formulario.method, 'post');
+assert.strictEqual(formulario.campos.t_cmd, 'deleteItem');
+assert.strictEqual(formulario.campos.t_id_requerimiento_compra, 39);
+assert.strictEqual(formulario.campos.t_id_detalle, 17);
+assert.strictEqual(formulario.campos.t_modo, 'ver', 'La baja desde consulta vuelve a Ver');
+assert.strictEqual(enviarBaja(dos, false, true).campos.t_modo, undefined, 'En edicion se conserva el destino anterior');
+assert.strictEqual(enviarBaja(dos, true, false), null, 'Cancelar no envia el formulario');
+assert.strictEqual(enviarBaja([{id:17}], true, true), null, 'Se conserva la ultima prestacion');
 console.log('DETALLE_ADJUDICADO_TABLA_OK; funcion real con ramas JSP simuladas, sin navegador ni JSP desplegado');

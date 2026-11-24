@@ -70,48 +70,50 @@ public class ComprasNotificacionJavaTest {
         public Object invoke(Object proxy,Method m,Object[] a) throws Throwable {
             String n=m.getName();
             if(n.startsWith("set")&&a!=null&&a.length>=2)p.put((Integer)a[0],n.equals("setNull")?null:a[1]);
-            if(n.equals("executeUpdate"))return Integer.valueOf(escribir());
             if(n.equals("executeQuery"))return resultado();
             return defecto(m.getReturnType());
         }
         int escribir() throws SQLException {
             BD b=con.bd;if(b.fallarEscritura)throw new SQLException("Fallo JDBC de prueba.");
-            if(sql.startsWith("UPDATE compras.requerimiento SET estado")) {
+            if(sql.startsWith("SELECT * FROM compras.actualizar_estado_vigente(")) {
                 if(b.carreraCAS)return 0;BusquedaRequerimientoCompraServiceUtil.requerimiento.setEstado(((Integer)p.get(1)).intValue());b.usuarioEstado=(String)p.get(2);b.cambiosEstado++;return 1;
             }
-            if(sql.startsWith("INSERT INTO compras.requerimiento_cotizacion_prestador")) {
+            if(sql.startsWith("SELECT compras.cotizacion_insertar_notificacion(")) {
                 if(b.existe)return 0;b.existe=true;b.estado=(String)p.get(3);b.intentos=0;b.email=(String)p.get(4);return 1;
             }
-            if(sql.indexOf("SET estado_envio = ?, intentos = ?")>=0) {
+            if(sql.indexOf("compras.cotizacion_actualizar_reserva(")>=0) {
                 if(b.carreraCAS)return 0;
                 if(!b.estado.equals(p.get(7))||b.intentos!=((Integer)p.get(8)).intValue())return 0;
                 b.estado=(String)p.get(1);b.intentos=((Integer)p.get(2)).intValue();b.email=(String)p.get(3);return 1;
             }
-            if(sql.indexOf("SET estado_envio = ?, fecha_envio = ?")>=0) {
+            if(sql.indexOf("compras.cotizacion_finalizar_notificacion(")>=0) {
                 if(!b.estado.equals(p.get(7)))return 0;b.estado=(String)p.get(1);b.ultimoError=(String)p.get(3);return 1;
             }
-            if(sql.startsWith("INSERT INTO compras.requerimiento_pedido_cotizacion")) {
+            if(sql.startsWith("SELECT compras.cotizacion_insertar_pedido(")) {
                 b.insercionesPedido++;b.pedido=fila("dl_group_id",p.get(4),"dl_folder_id",p.get(5),"dl_file_entry_id",p.get(6),"dl_file_uuid",p.get(7),"nombre_original",p.get(8),"nombre_persistido",p.get(9),"titulo",p.get(10));if(b.falloPedidoTrasInsertar)throw new SQLException("Resultado de INSERT incierto de prueba.");return 1;
             }
             throw new SQLException("SQL de prueba inesperado.");
         }
         ResultSet resultado() throws Exception {
             final BD b=con.bd;final List<Map<String,Object>> filas=new ArrayList<Map<String,Object>>();
-            if(sql.indexOf("FOR UPDATE")>=0)con.lock();
-            if(sql.indexOf("SELECT id_requerimiento FROM")>=0)filas.add(fila("1",Integer.valueOf(1388)));
-            else if(sql.startsWith("SELECT estado_envio FROM")){if(b.existe)filas.add(fila("1",b.estado));}
-            else if(sql.indexOf("FROM compras.requerimiento_cotizacion_prestador rcp")>=0){
+            if(sql.contains("compras.bloquear_fila_requerimiento(") || sql.contains("compras.cotizacion_bloquear_notificacion(")) con.lock();
+            if (sql.startsWith("SELECT compras.cotizacion_") || sql.startsWith("SELECT * FROM compras.actualizar_estado_vigente(")) {
+                filas.add(fila("1", Integer.valueOf(escribir())));
+            }
+            else if(sql.indexOf("compras.bloquear_fila_requerimiento(")>=0)filas.add(fila("1",Integer.valueOf(1388)));
+            else if(sql.startsWith("SELECT * FROM compras.cotizacion_estados_notificaciones(")){if(b.existe)filas.add(fila("1",b.estado));}
+            else if(sql.indexOf("compras.cotizacion_prestadores_notificados(")>=0){
                 if(!b.notificados.isEmpty())filas.addAll(b.notificados);
                 else if(b.existe)filas.add(fila("id_prestador",Integer.valueOf(8338),"descripcion","Proveedor de prueba","id_tipo_prestador",Integer.valueOf(1),"tipo_prestador","PRESTADOR","solicitar_cotizacion",Boolean.valueOf(b.habilitado),"baja_fecha",b.bajaPrestador,"estado_envio",b.estado,"email_destino",b.email));
             }
-            else if(sql.indexOf("FROM public.prestador p")>=0)filas.add(fila("id_prestador",Integer.valueOf(8338),"descripcion","Proveedor de prueba","id_tipo_prestador",Integer.valueOf(1),"tipo_prestador","PRESTADOR","solicitar_cotizacion",Boolean.valueOf(b.habilitado),"estado_envio",b.estado,"email_destino",b.email));
-            else if(sql.indexOf("FROM compras.requerimiento_detalle d")>=0)filas.add(fila("descripcion","INSUMOS DIABETES"));
-            else if(sql.indexOf("FROM public.prestador_rubro")>=0)filas.add(fila("id_prestador",Integer.valueOf(8338),"rubro",b.compatible?"INSUMOS_DIABETES":"OTRO"));
-            else if(sql.indexOf("FROM public.prestad_contacto_e")>=0)filas.addAll(b.contactos);
-            else if(sql.indexOf("SELECT CURRENT_USER")>=0)filas.add(fila("1","usuario_db_prueba"));
-            else if(sql.indexOf("SELECT LOCALTIMESTAMP")>=0||sql.indexOf("SELECT clock_timestamp()")>=0)filas.add(fila("1",b.ahora));
-            else if(sql.indexOf("FROM compras.requerimiento_cotizacion_prestador")>=0) {if(b.existe)filas.add(fila("estado_envio",b.estado,"intentos",Integer.valueOf(b.intentos),"email_destino",b.email));}
-            else if(sql.indexOf("FROM compras.requerimiento_pedido_cotizacion")>=0) {if(b.pedido!=null)filas.add(b.pedido);}
+            else if(sql.contains("compras.cotizacion_habilitacion_prestadores(") || sql.contains("compras.cotizacion_prestadores_por_ids("))filas.add(fila("id_prestador",Integer.valueOf(8338),"descripcion","Proveedor de prueba","id_tipo_prestador",Integer.valueOf(1),"tipo_prestador","PRESTADOR","solicitar_cotizacion",Boolean.valueOf(b.habilitado),"estado_envio",b.estado,"email_destino",b.email));
+            else if(sql.indexOf("compras.cotizacion_rubros_requerimiento(")>=0)filas.add(fila("descripcion","INSUMOS DIABETES"));
+            else if(sql.indexOf("compras.cotizacion_rubros_prestadores(")>=0)filas.add(fila("id_prestador",Integer.valueOf(8338),"rubro",b.compatible?"INSUMOS_DIABETES":"OTRO"));
+            else if(sql.indexOf("compras.cotizacion_contactos_prestador(")>=0)filas.addAll(b.contactos);
+            else if(sql.indexOf("SELECT * FROM compras.usuario_conexion_compras()")>=0)filas.add(fila("1","usuario_db_prueba"));
+            else if(sql.indexOf("SELECT pg_catalog.transaction_timestamp()::timestamp")>=0||sql.indexOf("SELECT pg_catalog.clock_timestamp()")>=0)filas.add(fila("1",b.ahora));
+            else if(sql.contains("compras.cotizacion_bloquear_notificacion(") || sql.contains("compras.cotizacion_obtener_notificacion(")) {if(b.existe)filas.add(fila("estado_envio",b.estado,"intentos",Integer.valueOf(b.intentos),"email_destino",b.email));}
+            else if(sql.indexOf("compras.cotizacion_obtener_pedido(")>=0) {if(b.pedido!=null)filas.add(b.pedido);}
             else throw new Exception("Consulta de prueba inesperada.");
             return (ResultSet)Proxy.newProxyInstance(getClass().getClassLoader(),new Class[]{ResultSet.class},new InvocationHandler(){
                 int i=-1;boolean nulo;
@@ -165,7 +167,7 @@ public class ComprasNotificacionJavaTest {
         int ganadores=0;for(ReservaCotizacionPrestador r:resultados)if(r.isReservado())ganadores++;
         ok(ganadores==1&&b.intentos==1,"Dos reservas concurrentes: un ganador y un intento.");
         ok("SAME@example.invalid".equals(b.email),"SoloE vigente, dedupcase, masreciente y microsegundo futuro excluido.");
-        ok(b.sql.get(0).indexOf("FOR UPDATE")>=0,"Cabecera bloqueada antes de decidir.");
+        ok(b.sql.get(0).contains("compras.bloquear_fila_requerimiento("),"Cabecera bloqueada antes de decidir.");
         int intentos=b.intentos;h.reservarCotizacionPrestadorJava(1388,8338,"usuario_prueba");ok(b.intentos==intentos,"Doble envio PROCESANDO no reintenta.");
         FinalizacionCotizacionPrestador f=h.finalizarCotizacionPrestadorJava(1388,8338,"ENVIADO",null,"usuario_prueba");ok(f.isActualizado()&&"ENVIADO".equals(b.estado),"Finaliza enviado bajo CAS.");
         ok(!h.finalizarCotizacionPrestadorJava(1388,8338,"ERROR",null,"usuario_prueba").isActualizado(),"Finalizacion repetida no cambiaENVIADO.");
@@ -232,7 +234,7 @@ public class ComprasNotificacionJavaTest {
         configuracion();BD limite=new BD();BusquedaRequerimientoCompraServiceUtil.requerimiento.setEstado(3);
         limite.notificados.add(fila("id_prestador",Integer.valueOf(8000),"descripcion","A","estado_envio","ERROR"));limite.notificados.add(fila("id_prestador",Integer.valueOf(8338),"descripcion","B","estado_envio","ENVIADO"));limite.notificados.add(fila("id_prestador",Integer.valueOf(9000),"descripcion","C","estado_envio","COTIZADO"));
         enviados=new Helper(limite).listarPrestadoresEnviados(limite.conexion(),1388,1);ok(enviados.size()==1&&enviados.get(0).getIdPrestador()==8338,"Limite se aplica despues de filtrar, conservando orden SQL descripcion/CUIT/ID.");
-        boolean ordenExacto=false;for(String q:limite.sql)if(q.indexOf("ORDER BY p.descripcion,p.cuit,p.id_prestador")>=0)ordenExacto=true;ok(ordenExacto,"Orden instalado se conserva como orden tecnico del lector.");
+        ok(limite.sql.contains("SELECT * FROM compras.cotizacion_prestadores_notificados(?)"), "El lector utiliza la funcion de notificados que ordena la lista.");
         configuracion();BD pendientes=new BD();ok(new Helper(pendientes).hayPrestadoresPendientesNotificacionJava(1388),"Hay pendientes usa mismos candidatos aunque contacto no determine elegibilidad.");
         pendientes.compatible=false;ok(!new Helper(pendientes).hayPrestadoresPendientesNotificacionJava(1388),"Sin rubro compatible no hay pendientes.");pendientes.compatible=true;BusquedaRequerimientoCompraServiceUtil.requerimiento.setEstado(3);ok(!new Helper(pendientes).hayPrestadoresPendientesNotificacionJava(1388),"Hay pendientes devuelve false en estado fuera del selector.");
         configuracion();BD confirmacion=new BD();Helper hc=new Helper(confirmacion);ok(hc.confirmarEnvioACotizarJava(1388,"usuario_prueba")==1&&confirmacion.cambiosEstado==0,"Sin ENVIADO persistido conserva PENDIENTE.");

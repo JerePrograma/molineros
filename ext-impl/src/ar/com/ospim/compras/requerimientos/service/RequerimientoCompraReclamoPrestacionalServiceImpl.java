@@ -23,25 +23,13 @@ import java.util.List;
 public class RequerimientoCompraReclamoPrestacionalServiceImpl {
 
     private static final String SQL_GET_RELACION =
-            "SELECT relacion.* FROM compras.requerimiento_reclamo_prestacional relacion "
-                    + "WHERE relacion.id_requerimiento=?";
+            "SELECT * FROM compras.rp_vinculo_requerimiento(?)";
 
     private static final String SQL_GET_RELACIONES_BATCH =
-            "WITH filtro AS (SELECT CAST(? AS VARCHAR) AS estado,CAST(? AS INTEGER[]) AS ids,CAST(? AS VARCHAR) AS vinculado,CAST(? AS VARCHAR) AS baja) "
-                    + "SELECT relacion.* FROM compras.requerimiento_reclamo_prestacional relacion CROSS JOIN filtro "
-                    + "WHERE relacion.id_reclamo_prestacional IS NOT NULL AND relacion.id_requerimiento=ANY(filtro.ids) "
-                    + "AND ((filtro.estado IS NOT NULL AND relacion.estado=filtro.estado) "
-                    + "OR (filtro.estado IS NULL AND (relacion.estado=filtro.vinculado "
-                    + "OR (relacion.estado=filtro.baja AND relacion.baja_fecha IS NOT NULL "
-                    + "AND EXISTS (SELECT 1 FROM autorizaciones.reclamos_prestacionales rp "
-                    + "WHERE rp.id=relacion.id_reclamo_prestacional AND rp.baja_fecha IS NOT NULL))))) "
-                    + "ORDER BY relacion.id_requerimiento";
+            "SELECT * FROM compras.rp_vinculos_requerimientos(?, ?::integer[], ?, ?)";
 
     private static final String SQL_GET_RELACION_POR_RECLAMO =
-            "SELECT relacion.* FROM compras.requerimiento_reclamo_prestacional relacion "
-                    + "JOIN compras.requerimiento requerimiento ON requerimiento.id_requerimiento=relacion.id_requerimiento "
-                    + "WHERE relacion.id_reclamo_prestacional=? AND relacion.estado=? "
-                    + "AND requerimiento.baja_fecha IS NULL ORDER BY relacion.id_requerimiento";
+            "SELECT * FROM compras.rp_vinculos_por_reclamo(?, ?)";
 
     private static final String SQL_BLOQUEAR_REQUERIMIENTO =
             "{call compras.bloquear_requerimiento_reclamo_prestacional(?)}";
@@ -50,10 +38,111 @@ public class RequerimientoCompraReclamoPrestacionalServiceImpl {
             "{call compras.get_estado_requerimiento_for_update(?)}";
 
     private static final String SQL_GUARDAR_OBSERVACION_ESTADO_RECLAMO =
-            "UPDATE autorizaciones.reclamos_prestacionales_estados "
-                    + "SET observacion = ? "
-                    + "WHERE id_reclamo_prestacional = ? "
-                    + "AND id_estado = ? AND baja_fecha IS NULL";
+            "SELECT compras.rp_guardar_observacion_estado(?, ?, ?)";
+
+    public long cicloRecreacion(int idRequerimiento) throws Exception {
+        Connection con = ConnectionHelper.getConnection();
+        try {
+            return cicloRecreacion(con, idRequerimiento);
+        } finally {
+            ConnectionHelper.cerrar(con);
+        }
+    }
+
+    public long cicloRecreacion(Connection con, int idRequerimiento) throws Exception {
+        PreparedStatement stmt = null;
+        ResultSet rs = null;
+        try {
+            stmt = con.prepareStatement("SELECT compras.ciclo_recreacion_rp(?)");
+            stmt.setInt(1, idRequerimiento);
+            rs = stmt.executeQuery();
+            if (!rs.next()) {
+                throw new SQLException("No se pudo consultar el historial del vinculo.");
+            }
+            long ciclo = rs.getLong(1);
+            if (rs.wasNull() || ciclo < 0) {
+                throw new SQLException("El historial del vinculo no pudo verificarse.");
+            }
+            return ciclo;
+        } catch (SQLException e) {
+            throw traducirErrorReapertura(e);
+        } finally {
+            closeQuietly(rs);
+            ConnectionHelper.cerrar(stmt);
+        }
+    }
+
+    public Integer buscarRequerimientoPorRP(Connection con, int idReclamo) throws Exception {
+        PreparedStatement stmt = null;
+        ResultSet rs = null;
+        try {
+            stmt = con.prepareStatement("SELECT * FROM compras.rp_requerimientos_por_reclamo(?)");
+            stmt.setInt(1, idReclamo);
+            rs = stmt.executeQuery();
+            if (!rs.next()) {
+                return null;
+            }
+            int id = rs.getInt(1);
+            if (rs.next()) {
+                throw new IllegalStateException("Hay varios requerimientos asociados al reclamo. Requiere reconciliacion.");
+            }
+            return Integer.valueOf(id);
+        } finally {
+            closeQuietly(rs);
+            ConnectionHelper.cerrar(stmt);
+        }
+    }
+
+    public void reabrirPorBajaRp(Connection con, int idRequerimiento, int idReclamo,
+            String usuario, int estadoRp, int estadoCotizacion) throws Exception {
+        PreparedStatement stmt = null;
+        ResultSet rs = null;
+        try {
+            stmt = con.prepareStatement("SELECT compras.reabrir_por_baja_rp(?,?,?,?,?)");
+            stmt.setInt(1, idRequerimiento);
+            stmt.setInt(2, idReclamo);
+            stmt.setString(3, usuario);
+            stmt.setInt(4, estadoRp);
+            stmt.setInt(5, estadoCotizacion);
+            rs = stmt.executeQuery();
+            if (!rs.next() || !rs.getBoolean(1)) {
+                throw new SQLException("No se confirmo el retorno del requerimiento a cotizacion.");
+            }
+        } catch (SQLException e) {
+            throw traducirErrorReapertura(e);
+        } finally {
+            closeQuietly(rs);
+            ConnectionHelper.cerrar(stmt);
+        }
+    }
+
+    private Exception traducirErrorReapertura(SQLException e) {
+        String estado = e.getSQLState();
+        if ("P4001".equals(estado)) {
+            return new IllegalStateException("El requerimiento tiene una Orden de Compra. "
+                    + "No se puede reabrir la cotizacion.", e);
+        }
+        if ("P4002".equals(estado)) {
+            return new IllegalStateException("El estado del requerimiento impide reabrir la cotizacion.", e);
+        }
+        if ("P4003".equals(estado)) {
+            return new IllegalStateException("Los datos del RP, del vinculo o de la adjudicacion "
+                    + "requieren reconciliacion.", e);
+        }
+        if ("P4004".equals(estado)) {
+            return new IllegalStateException("El RP tiene una referencia en Liquidaciones o Reintegros. "
+                    + "Revise la imputacion antes de reabrir la cotizacion.", e);
+        }
+        if ("P4005".equals(estado)) {
+            return new IllegalStateException("El RP tiene datos de comprobante. "
+                    + "Revise la facturacion antes de reabrir la cotizacion.", e);
+        }
+        if ("P4006".equals(estado)) {
+            return new IllegalStateException("El requerimiento tiene una notificacion de autorizacion "
+                    + "pendiente o confirmada. Revise su estado antes de reabrir la cotizacion.", e);
+        }
+        return new Exception("No se pudo confirmar el estado del vinculo con Compras.", e);
+    }
 
     public Timestamp bloquearReclamoPrestacional(
             Connection con, int idReclamoPrestacional) throws Exception {
@@ -61,8 +150,7 @@ public class RequerimientoCompraReclamoPrestacionalServiceImpl {
         ResultSet rs = null;
         try {
             stmt = con.prepareStatement(
-                    "SELECT baja_fecha FROM autorizaciones.reclamos_prestacionales "
-                            + "WHERE id = ? FOR UPDATE");
+                    "SELECT * FROM compras.rp_bloquear_reclamo(?)");
             stmt.setInt(1, idReclamoPrestacional);
             rs = stmt.executeQuery();
             if (!rs.next()) {
@@ -83,9 +171,7 @@ public class RequerimientoCompraReclamoPrestacionalServiceImpl {
                 new ArrayList<RequerimientoCompraReclamoPrestacional>();
         try {
             stmt = con.prepareStatement(
-                    "SELECT * FROM compras.requerimiento_reclamo_prestacional "
-                            + "WHERE id_reclamo_prestacional = ? "
-                            + "ORDER BY id_requerimiento FOR UPDATE");
+                    "SELECT * FROM compras.rp_bloquear_vinculos_por_reclamo(?)");
             stmt.setInt(1, idReclamoPrestacional);
             rs = stmt.executeQuery();
             while (rs.next()) {
@@ -104,11 +190,7 @@ public class RequerimientoCompraReclamoPrestacionalServiceImpl {
         PreparedStatement stmt = null;
         try {
             stmt = con.prepareStatement(
-                    "UPDATE compras.requerimiento_reclamo_prestacional "
-                            + "SET estado = ?, baja_fecha = ?, baja_usr = ?, token_reserva = ?, "
-                            + "modi_fecha = now(), modi_usr = ? "
-                            + "WHERE id_requerimiento = ? AND id_reclamo_prestacional = ? "
-                            + "AND estado = ?");
+                    "SELECT compras.rp_guardar_baja_vinculo(?, ?, ?, ?, ?, ?, ?, ?)");
             stmt.setString(1, relacion.getEstado());
             stmt.setTimestamp(2, fechaBaja);
             stmt.setString(3, usuario);
@@ -117,7 +199,7 @@ public class RequerimientoCompraReclamoPrestacionalServiceImpl {
             stmt.setInt(6, relacion.getIdRequerimientoCompra());
             stmt.setInt(7, relacion.getIdReclamoPrestacionalInt());
             stmt.setString(8, estadoEsperado);
-            return stmt.executeUpdate();
+            return FuncionesComprasJdbc.leerFilasAfectadas(stmt);
         } finally {
             ConnectionHelper.cerrar(stmt);
         }
@@ -256,7 +338,7 @@ public class RequerimientoCompraReclamoPrestacionalServiceImpl {
     public java.util.Map<String,Object> obtenerCabeceraReserva(Connection con,int id)throws Exception {
         PreparedStatement stmt=null;ResultSet rs=null;
         try{
-            stmt=con.prepareStatement("SELECT estado,baja_fecha,afiliado_cuil_titular,afiliado_int FROM compras.requerimiento WHERE id_requerimiento=? FOR UPDATE");
+            stmt = con.prepareStatement("SELECT * FROM compras.rp_bloquear_cabecera_reserva(?)");
             stmt.setInt(1,id);rs=stmt.executeQuery();if(!rs.next())return null;
             java.util.Map<String,Object> f=new java.util.HashMap<String,Object>();int estado=rs.getInt("estado");f.put("estado",rs.wasNull()?null:Integer.valueOf(estado));
             f.put("baja",rs.getTimestamp("baja_fecha"));f.put("cuil",rs.getString("afiliado_cuil_titular"));int integrante=rs.getInt("afiliado_int");
@@ -267,10 +349,8 @@ public class RequerimientoCompraReclamoPrestacionalServiceImpl {
     public int insertarReserva(Connection con,int id,String estado,String token,String usuario)throws Exception {
         usuario=new EditarRequerimientoCompraServiceImpl().resolverUsuarioAuditoria(con,usuario);PreparedStatement stmt=null;
         try{
-            stmt=con.prepareStatement("INSERT INTO compras.requerimiento_reclamo_prestacional "
-                    + "(id_requerimiento,estado,token_reserva,reserva_fecha,alta_fecha,alta_usr) VALUES (?,?,?,now(),now(),?) "
-                    + "ON CONFLICT (id_requerimiento) DO NOTHING");
-            stmt.setInt(1,id);stmt.setString(2,estado);stmt.setString(3,token);stmt.setString(4,usuario);return stmt.executeUpdate();
+            stmt = con.prepareStatement("SELECT compras.rp_insertar_reserva(?, ?, ?, ?)");
+            stmt.setInt(1,id);stmt.setString(2,estado);stmt.setString(3,token);stmt.setString(4,usuario);return FuncionesComprasJdbc.leerFilasAfectadas(stmt);
         }finally{ConnectionHelper.cerrar(stmt);}
     }
 
@@ -278,20 +358,20 @@ public class RequerimientoCompraReclamoPrestacionalServiceImpl {
             String nuevo,String error,boolean limpiarToken,String usuario)throws Exception {
         usuario=new EditarRequerimientoCompraServiceImpl().resolverUsuarioAuditoria(con,usuario);PreparedStatement stmt=null;
         try{
-            stmt=con.prepareStatement("UPDATE compras.requerimiento_reclamo_prestacional SET id_reclamo_prestacional=?,estado=?,ultimo_error=?,"
-                    + "modi_fecha=now(),modi_usr=?"+(limpiarToken?",token_reserva=NULL":"")
-                    + " WHERE id_requerimiento=? AND estado=? AND token_reserva IS NOT DISTINCT FROM ?");
+            stmt = con.prepareStatement(limpiarToken
+                    ? "SELECT compras.rp_confirmar_vinculo(?, ?, ?, ?, ?, ?, ?)"
+                    : "SELECT compras.rp_actualizar_vinculo(?, ?, ?, ?, ?, ?, ?)");
             stmt.setInt(1,reclamo);stmt.setString(2,nuevo);stmt.setString(3,error);stmt.setString(4,usuario);stmt.setInt(5,id);
-            stmt.setString(6,anterior);stmt.setString(7,token);return stmt.executeUpdate();
+            stmt.setString(6,anterior);stmt.setString(7,token);
+            return FuncionesComprasJdbc.leerFilasAfectadas(stmt);
         }finally{ConnectionHelper.cerrar(stmt);}
     }
 
     public int eliminarReserva(Connection con,int id,String estado,String token)throws Exception {
         PreparedStatement stmt=null;
         try{
-            stmt=con.prepareStatement("DELETE FROM compras.requerimiento_reclamo_prestacional WHERE id_requerimiento=? "
-                    + "AND estado=? AND id_reclamo_prestacional IS NULL AND token_reserva=?");
-            stmt.setInt(1,id);stmt.setString(2,estado);stmt.setString(3,token);return stmt.executeUpdate();
+            stmt = con.prepareStatement("SELECT compras.rp_eliminar_reserva(?, ?, ?)");
+            stmt.setInt(1,id);stmt.setString(2,estado);stmt.setString(3,token);return FuncionesComprasJdbc.leerFilasAfectadas(stmt);
         }finally{ConnectionHelper.cerrar(stmt);}
     }
 
@@ -302,10 +382,11 @@ public class RequerimientoCompraReclamoPrestacionalServiceImpl {
         CallableStatement advisory=null;PreparedStatement stmt=null;ResultSet rs=null;
         try{
             advisory=con.prepareCall(SQL_BLOQUEAR_REQUERIMIENTO);advisory.setInt(1,idRequerimientoCompra);advisory.execute();
-            String[] locks={"SELECT rp.id FROM autorizaciones.reclamos_prestacionales rp JOIN compras.requerimiento_reclamo_prestacional rr "
-                    + "ON rr.id_reclamo_prestacional=rp.id WHERE rr.id_requerimiento=? ORDER BY rp.id FOR UPDATE OF rp",
-                    "SELECT id_requerimiento FROM compras.requerimiento_reclamo_prestacional WHERE id_requerimiento=? FOR UPDATE",
-                    "SELECT id_requerimiento FROM compras.requerimiento WHERE id_requerimiento=? FOR UPDATE"};
+            String[] locks = {
+                    "SELECT * FROM compras.rp_bloquear_reclamo_por_requerimiento(?)",
+                    "SELECT * FROM compras.rp_bloquear_vinculo_por_requerimiento(?)",
+                    "SELECT * FROM compras.bloquear_fila_requerimiento(?)"
+            };
             for(int i=0;i<locks.length;i++){
                 stmt=con.prepareStatement(locks[i]);stmt.setInt(1,idRequerimientoCompra);rs=stmt.executeQuery();while(rs.next())rs.getInt(1);
                 closeQuietly(rs);rs=null;ConnectionHelper.cerrar(stmt);stmt=null;
@@ -361,7 +442,7 @@ public class RequerimientoCompraReclamoPrestacionalServiceImpl {
             stmt.setInt(2, idReclamoPrestacional);
             stmt.setInt(3, idEstado);
 
-            if (stmt.executeUpdate() != 1) {
+            if (FuncionesComprasJdbc.leerFilasAfectadas(stmt) != 1) {
                 throw new Exception(
                         "No se pudo registrar la observacion inicial "
                                 + "del Reclamo Prestacional."

@@ -275,6 +275,17 @@ public class NotificarAutorizacionCompraHelper {
     }
 
     private Exception falloPreparacion(String mensaje, Exception causa) {
+        Throwable origen = causa;
+        for (int i = 0; origen != null && i < 8; i++) {
+            if (origen instanceof LinkageError) {
+                mensaje = "No se pudo validar un PDF por un error de dependencias del servidor."
+                        + " Solicite a Sistemas revisar las bibliotecas PDF antes de reintentar.";
+                break;
+            }
+            Throwable siguiente = origen.getCause();
+            if (siguiente == origen) break;
+            origen = siguiente;
+        }
         advertenciaNotificacion = "No se envio el aviso. " + mensaje;
         return causa != null ? new Exception(mensaje, causa) : new Exception(mensaje);
     }
@@ -534,6 +545,23 @@ public class NotificarAutorizacionCompraHelper {
                 throw falloPreparacion("No se pudo reconstruir una comparativa ACTUAL valida para la compra "
                         + id + " y RP " + rp + ".", e);
             }
+        } else {
+            try {
+                DocumentoLibraryComprasHelper.validarPdfParaCorreoAutorizacion(
+                        contenidoComparativa, nombreComparativa + ".pdf");
+            } catch (Exception e) {
+                throw falloPreparacion("La comparativa archivada de la compra " + id + " y RP " + rp
+                        + " no contiene un PDF valido.", e);
+            }
+            byte[] historico = contenidoComparativa;
+            try {
+                contenidoComparativa = generarComparativaActual(id);
+            } catch (RequerimientoCompraComparativaHelper.SinComparativaGuardadaException sinDatos) {
+                contenidoComparativa = historico;
+            } catch (Exception e) {
+                throw falloPreparacion("No se pudo generar la comparativa vigente de la compra " + id
+                        + " y RP " + rp + ".", e);
+            }
         }
         try {
             adjuntos.add(adjunto(contenidoComparativa, nombreComparativa + ".pdf", "application/pdf"));
@@ -589,11 +617,13 @@ public class NotificarAutorizacionCompraHelper {
                 throw falloPreparacion("Hay una cotizacion persistida inconsistente; no se puede reconstruir la comparativa.", null);
             }
             Set<Integer> vistas = new HashSet<Integer>();
-            boolean tieneDetalle = false;
             for (int j = 0; j < c.getDetalles().size(); j++) {
                 RequerimientoCompraComparativaDetalle d = c.getDetalles().get(j);
-                if (d != null && d.isBajaReal()) continue;
-                if (d == null || d.getIdDetalle() <= 0 || !prestaciones.contains(Integer.valueOf(d.getIdPrestacion()))
+                if (d != null && d.getIdDetalle() > 0 && d.getIdPrestacion() > 0
+                        && !prestaciones.contains(Integer.valueOf(d.getIdPrestacion()))) {
+                    continue;
+                }
+                if (d == null || d.getIdDetalle() <= 0 || d.getIdPrestacion() <= 0
                         || !vistas.add(Integer.valueOf(d.getIdPrestacion()))
                         || (d.getCantidad() != null && d.getCantidad().intValue() < 0)
                         || (d.getImporteUnitario() != null && d.getImporteUnitario().signum() < 0)
@@ -601,7 +631,6 @@ public class NotificarAutorizacionCompraHelper {
                     throw falloPreparacion("La cotizacion del prestador " + c.getIdPrestador()
                             + " no conserva detalles actuales suficientes y coherentes.", null);
                 }
-                tieneDetalle = true;
                 // Como calcular de ComparativaHelper: el par vacio representa NO cotizado.
                 if (d.getCantidad() == null && d.getImporteUnitario() == null) continue;
                 if (d.getCantidad() == null || d.getImporteUnitario() == null) {
@@ -612,7 +641,7 @@ public class NotificarAutorizacionCompraHelper {
                     ganadorCotizado = true;
                 }
             }
-            if (!tieneDetalle) {
+            if (c.getDetalles().isEmpty()) {
                 throw falloPreparacion("La cotizacion del prestador " + c.getIdPrestador()
                         + " no conserva prestaciones cotizadas vigentes.", null);
             }
@@ -660,7 +689,8 @@ public class NotificarAutorizacionCompraHelper {
                 throw falloLecturaDocumento(referencia, e);
             }
             try {
-                adjuntos.add(adjunto(contenido.getContenido(), contenido.getNombreOriginal(), contenido.getContentType()));
+                adjuntos.add(adjunto(contenido.getContenido(), contenido.getNombreOriginal(),
+                        contenido.getContentType(), true));
             } catch (Exception e) {
                 throw falloPreparacion("La " + referencia + " tiene contenido invalido.", e);
             }
@@ -797,12 +827,17 @@ public class NotificarAutorizacionCompraHelper {
     }
 
     private AdjuntoOrdenMedica adjunto(byte[] contenido, String nombre, String tipo) throws Exception {
+        return adjunto(contenido, nombre, tipo, false);
+    }
+
+    private AdjuntoOrdenMedica adjunto(byte[] contenido, String nombre, String tipo,
+            boolean ordenMedicaOriginal) throws Exception {
         String validado = DocumentoLibraryComprasHelper.validarContenidoOrdenMedica(contenido, nombre);
         if (!tipo.equals(validado)) {
             throw new Exception("Un documento del RP no contiene el tipo de archivo esperado.");
         }
         if ("application/pdf".equals(tipo)) {
-            DocumentoLibraryComprasHelper.validarPdfParaCorreoAutorizacion(contenido, nombre);
+            DocumentoLibraryComprasHelper.validarPdfParaCorreoAutorizacion(contenido, nombre, ordenMedicaOriginal);
         } else {
             DocumentoLibraryComprasHelper.validarImagenParaCorreoAutorizacion(contenido, nombre, tipo);
         }

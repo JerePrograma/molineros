@@ -229,7 +229,7 @@ public class EditarRequerimientoCompraAction extends PortletAction {
                         getDetallesCotizacionFromRequest(actionRequest);
 
                 List idsDetallesEliminados =
-                        getIdsDetallesEliminadosFromRequest(actionRequest);
+                        getIdsDetallesEliminados(getParametroTrim(actionRequest, "detalle_deleted_ids"), user);
 
                 boolean surge = parseSurgeObligatorio(actionRequest);
 
@@ -452,9 +452,7 @@ public class EditarRequerimientoCompraAction extends PortletAction {
                     WebKeysCompras.FORWARD_COMPRAS_EDITAR_REQUERIMIENTO
             );
         } catch (Exception e) {
-            boolean reintentoSeguro =
-                    contextoGuardado.tokenConsumido
-                            && !contextoGuardado.persistenciaInvocada;
+            boolean reintentoSeguro = permiteReintentoGuardado(cmd, contextoGuardado, e);
 
             String mensaje =
                     obtenerMensajeUsuario(
@@ -622,9 +620,9 @@ public class EditarRequerimientoCompraAction extends PortletAction {
                     : BusquedaRequerimientoCompraServiceUtil.getRequerimientoCompra(
                             requerimiento.getIdRequerimientoCompra());
             if (contextoEmpresa == null || !contextoEmpresa.esSectorSinCotizacionPrestador()
-                    || (!esNuevo && (!contextoEmpresa.isActivo() || !contextoEmpresa.isPendiente()))) {
+                    || (!esNuevo && !contextoEmpresa.puedeAdministrarPresupuestos())) {
                 errorCampo("presupuesto_count",
-                        "Las cotizaciones y la adjudicacion de Empresa solo corresponden a RRHH o Sistemas PENDIENTE.");
+                        "Las cotizaciones y la adjudicacion de Empresa requieren un pedido de RRHH o Sistemas pendiente o reabierto para cotizar.");
             }
             if (!esNuevo) {
                 if (cantidadCotizaciones > 0) {
@@ -1641,7 +1639,7 @@ public class EditarRequerimientoCompraAction extends PortletAction {
                 ConfiguracionComprasHelper.getRolAbmCompras()
         ) && (
                 requerimiento.puedeEditarEstructura()
-                        || requerimiento.puedeEliminarDetalle()
+                        || (requerimiento.puedeEliminarDetalle() && !requerimiento.isCotizado())
         )) {
 
             return true;
@@ -2012,17 +2010,15 @@ public class EditarRequerimientoCompraAction extends PortletAction {
         return detalles;
     }
 
-    private List getIdsDetallesEliminadosFromRequest(
-            ActionRequest request) throws Exception {
+    private List getIdsDetallesEliminados(String value, User user) throws Exception {
 
         List idsEliminados = new ArrayList();
         Set idsUnicos = new HashSet();
-        String value = getParametroTrim(request, "detalle_deleted_ids");
-
         if (WebKeysCompras.isEmpty(value)) {
             return idsEliminados;
         }
 
+        validarPermisoABM(user);
         String[] values = value.split(",");
 
         for (int i = 0; i < values.length; i++) {
@@ -2153,6 +2149,21 @@ public class EditarRequerimientoCompraAction extends PortletAction {
         }
 
         return null;
+    }
+
+    private boolean permiteReintentoGuardado(String cmd, ContextoGuardadoCompra contexto, Exception error) {
+        if (!contexto.tokenConsumido) return false;
+        if (!"saveCotizacion".equals(cmd) && !"cerrarCotizacion".equals(cmd)) {
+            return !contexto.persistenciaInvocada;
+        }
+        if (error instanceof EditarRequerimientoCompraHelper.MensajeUsuarioException) {
+            return ((EditarRequerimientoCompraHelper.MensajeUsuarioException) error).permiteCorregirCotizacion();
+        }
+        if (contexto.persistenciaInvocada || !(error instanceof ValidacionCompraException)) {
+            return false;
+        }
+        String campo = ((ValidacionCompraException) error).getCampo();
+        return !"permisos".equals(campo) && !"usuario".equals(campo);
     }
 
     private String obtenerMensajeUsuario(

@@ -21,6 +21,7 @@ $sources = @(
     (Join-Path $fixturePath 'ar\com\ospim\compras\requerimientos\service\BusquedaRequerimientoCompraServiceUtil.java'),
     (Join-Path $repoPath 'ext-impl\src\ar\com\ospim\compras\requerimientos\beans\PrestadorCotizacion.java'),
     (Join-Path $repoPath 'ext-impl\src\ar\com\ospim\compras\requerimientos\beans\ReservaCotizacionPrestador.java'),
+    (Join-Path $repoPath 'ext-impl\src\ar\com\ospim\compras\requerimientos\service\FuncionesComprasJdbc.java'),
     (Join-Path $repoPath 'ext-impl\src\ar\com\ospim\compras\requerimientos\service\NotificarCotizacionPrestadorServiceImpl.java'),
     (Join-Path $repoPath 'ext-impl\src\ar\com\ospim\compras\requerimientos\service\NotificarCotizacionPrestadorServiceUtil.java'),
     (Join-Path $repoPath 'ext-impl\src\ar\com\ospim\compras\requerimientos\helper\ConfiguracionComprasHelper.java'),

@@ -40,6 +40,9 @@ public class EditarRequerimientoCompraDetalleAction extends PortletAction {
                         Constants.CMD
                 );
 
+        boolean volverConsulta = "corregirItem".equals(cmd)
+                || ("deleteItem".equals(cmd) && "ver".equals(detalleHelper.getParametroTrim(actionRequest, "modo")));
+
         int idRequerimientoCompra =
                 0;
 
@@ -142,10 +145,12 @@ public class EditarRequerimientoCompraDetalleAction extends PortletAction {
                 );
             }
 
-            setForward(
-                    actionRequest,
-                    WebKeysCompras.FORWARD_COMPRAS_EDITAR_REQUERIMIENTO
-            );
+            if (volverConsulta) {
+                actionResponse.setRenderParameter("struts_action", "/compras/ver_requerimiento");
+            }
+            setForward(actionRequest, volverConsulta
+                    ? WebKeysCompras.FORWARD_COMPRAS_VER_REQUERIMIENTO
+                    : WebKeysCompras.FORWARD_COMPRAS_EDITAR_REQUERIMIENTO);
 
         } catch (Exception e) {
             actionResponse.setRenderParameter("compras_guardado", "false");
@@ -187,7 +192,7 @@ public class EditarRequerimientoCompraDetalleAction extends PortletAction {
                     actionResponse,
                     idRequerimientoCompra
             );
-            if ("corregirItem".equals(cmd)) {
+            if (volverConsulta) {
                 actionResponse.setRenderParameter("struts_action", "/compras/ver_requerimiento");
             }
 
@@ -205,7 +210,7 @@ public class EditarRequerimientoCompraDetalleAction extends PortletAction {
 
             setForward(
                     actionRequest,
-                    "corregirItem".equals(cmd)
+                    volverConsulta
                             ? WebKeysCompras.FORWARD_COMPRAS_VER_REQUERIMIENTO
                             : WebKeysCompras.FORWARD_COMPRAS_EDITAR_REQUERIMIENTO
             );

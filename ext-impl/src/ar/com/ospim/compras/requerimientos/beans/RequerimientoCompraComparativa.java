@@ -19,6 +19,10 @@ public class RequerimientoCompraComparativa {
     private String envio;
     private BigDecimal iva;
     private BigDecimal iibb;
+    private boolean hayDetallesRetirados;
+    public boolean tieneDetallesRetirados() { return hayDetallesRetirados; }
+    public void setHayDetallesRetirados(boolean valor) { hayDetallesRetirados = valor; }
+
     private boolean incompleto;
     public boolean getIncompleto() { return incompleto; }
     public void setIncompleto(boolean incompleto) { this.incompleto = incompleto; }

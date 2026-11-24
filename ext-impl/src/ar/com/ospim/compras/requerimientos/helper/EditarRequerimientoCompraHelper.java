@@ -75,7 +75,16 @@ public class EditarRequerimientoCompraHelper {
     private final NotificarCotizacionPrestadorHelper notificacionHelper =
             new NotificarCotizacionPrestadorHelper();
 
-    private static final class MensajeUsuarioException extends Exception {
+    private enum CorreccionCotizacion {
+        CAMPO_EDITABLE, ROLLBACK_CONFIRMADO
+    }
+
+    public static final class MensajeUsuarioException extends Exception {
+        private CorreccionCotizacion correccionCotizacion;
+
+        public boolean permiteCorregirCotizacion() {
+            return correccionCotizacion == CorreccionCotizacion.ROLLBACK_CONFIRMADO;
+        }
 
         private MensajeUsuarioException(String mensaje) {
             super(mensaje);
@@ -650,9 +659,9 @@ public class EditarRequerimientoCompraHelper {
     public void validarEmpresaAdjudicada(int idRequerimiento, int idPresupuesto) throws Exception {
         RequerimientoCompra actual =
                 BusquedaRequerimientoCompraServiceUtil.getRequerimientoCompra(idRequerimiento);
-        if (actual == null || !actual.isActivo() || !actual.isPendiente()
-                || !actual.esSectorSinCotizacionPrestador()) {
-            throw errorUsuario("La adjudicacion solo puede cambiarse en RRHH o Sistemas PENDIENTE.");
+        if (actual == null || !actual.esSectorSinCotizacionPrestador()
+                || !actual.puedeAdministrarPresupuestos()) {
+            throw errorUsuario("La empresa puede adjudicarse en un requerimiento pendiente o reabierto para cotizar.");
         }
         if (idPresupuesto < 0) {
             throw errorUsuario("La cotizacion adjudicada no es valida.");
@@ -684,9 +693,9 @@ public class EditarRequerimientoCompraHelper {
 
         RequerimientoCompra actual =
                 BusquedaRequerimientoCompraServiceUtil.getRequerimientoCompra(idRequerimiento);
-        if (actual == null || !actual.isActivo() || !actual.isPendiente()
-                || !actual.esSectorSinCotizacionPrestador()) {
-            throw errorUsuario("La adjudicacion solo puede cambiarse en RRHH o Sistemas PENDIENTE.");
+        if (actual == null || !actual.esSectorSinCotizacionPrestador()
+                || !actual.puedeAdministrarPresupuestos()) {
+            throw errorUsuario("La empresa puede adjudicarse en un requerimiento pendiente o reabierto para cotizar.");
         }
         cuit = WebKeysCompras.trimToNull(cuit);
         sucursal = WebKeysCompras.trimToNull(sucursal);
@@ -1009,9 +1018,7 @@ public class EditarRequerimientoCompraHelper {
                     transaccion.getConfiguracionCompra("COMPRAS_ESTADOS_CORREGIR_ITEM"))) {
                 throw errorUsuario("El medicamento o prestación solo puede corregirse antes de generar el RP.");
             }
-            if (transaccion.tieneCreacionReclamoPrestacional(requerimiento.getIdRequerimientoCompra())) {
-                throw errorUsuario("El requerimiento ya tiene un RP o una creacion de RP en curso.");
-            }
+            validarDetalleSinRpUOrden(transaccion, requerimiento.getIdRequerimientoCompra());
             RequerimientoCompraDetalle persistido = obtenerDetallePersistido(
                     requerimiento, detalle.getIdInt());
             if ((!persistido.esNomenclador() && !persistido.esMedicamento())
@@ -1120,8 +1127,16 @@ public class EditarRequerimientoCompraHelper {
         List<String> rubros=transaccion.listarRubrosPrestadorCorreccion(idPrestador);
         for(int i=0;i<rubros.size();i++){Map<String,Object> f=new HashMap<String,Object>();f.put("rubro",rubros.get(i));rubrosPrestador.add(f);}
         if(!NotificarCotizacionPrestadorHelper.esCompatiblePrestadorCotizacion(requerimiento,prestador,rubrosReq,rubrosPrestador,
-                transaccion.getConfiguracionCompra(CONFIG_EXCEPCIONES_PRESTADOR_REQUERIMIENTO)))
-            throw errorUsuario("El prestador adjudicado no es compatible con las prestaciones activas. No se modificaron importes.");
+                transaccion.getConfiguracionCompra(CONFIG_EXCEPCIONES_PRESTADOR_REQUERIMIENTO))) {
+            if (prestador == null || prestador.get("baja") != null) {
+                throw errorUsuario("El prestador seleccionado ya no está activo. Seleccione un prestador vigente.");
+            }
+            if (!Boolean.TRUE.equals(prestador.get("solicitar"))) {
+                throw errorUsuario("El prestador no tiene habilitada la opción Solicitar cotización. Revise su ficha en Prestadores.");
+            }
+            throw errorUsuario("El prestador no tiene un rubro compatible con las prestaciones activas. "
+                    + "Revise los rubros de su ficha y los tipos de prestación del requerimiento.");
+        }
     }
 
     public int guardarDetalle(RequerimientoCompraDetalle detalle, String usuario) throws Exception {
@@ -1142,6 +1157,7 @@ public class EditarRequerimientoCompraHelper {
                     || requerimiento.getEstado() != estadoEnTransaccion(transaccion, "PENDIENTE")) {
                 throw errorUsuario("Los detalles solo pueden modificarse en estado PENDIENTE.");
             }
+            validarDetalleSinRpUOrden(transaccion, requerimiento.getIdRequerimientoCompra());
             RequerimientoCompraDetalle persistido = obtenerDetallePersistido(requerimiento, detalle.getIdInt());
             prepararDetalleParaGuardar(requerimiento, persistido, detalle, transaccion);
             validarTipoPrestacionParaGuardar(requerimiento, persistido, detalle, transaccion);
@@ -1295,6 +1311,27 @@ public class EditarRequerimientoCompraHelper {
         }
     }
 
+    public static boolean tieneRpUOrden(int id) throws Exception {
+        EditarRequerimientoCompraServiceUtil.Transaccion tx = EditarRequerimientoCompraServiceUtil.abrirTransaccion();
+        try {
+            return tieneRpUOrden(tx, id);
+        } finally {
+            try { tx.rollback(); } finally { tx.cerrar(); }
+        }
+    }
+
+    private static boolean tieneRpUOrden(EditarRequerimientoCompraServiceUtil.Transaccion tx, int id)
+            throws Exception {
+        return tx.tieneCreacionReclamoPrestacional(id) || tx.tieneOrdenCompra(id);
+    }
+
+    private void validarDetalleSinRpUOrden(EditarRequerimientoCompraServiceUtil.Transaccion tx, int id)
+            throws Exception {
+        if (tieneRpUOrden(tx, id)) {
+            throw errorUsuario("Las prestaciones solo pueden modificarse antes de iniciar un RP o una orden de compra.");
+        }
+    }
+
     /**
      * Contrato canónico utilizado por los Actions: valida estado y pertenencia
      * antes de ejecutar el borrado persistente.
@@ -1307,13 +1344,11 @@ public class EditarRequerimientoCompraHelper {
             RequerimientoCompra r=tx.bloquearYObtenerRequerimiento(id);
             if(r==null||!r.isActivo()||!ConfiguracionComprasHelper.resolverEstadoPermitido("ELIMINAR_DETALLE",r.getEstado(),
                     tx.getConfiguracionCompra("COMPRAS_ESTADOS_ELIMINAR_DETALLE")))
-                throw errorUsuario("Los detalles solo pueden quitarse en estado PENDIENTE o ENVIADO A COTIZAR.");
+                throw errorUsuario("Los detalles solo pueden quitarse en estado PENDIENTE, ENVIADO A COTIZAR o COTIZADO.");
+            validarDetalleSinRpUOrden(tx, id);
             obtenerDetallePersistido(r,detalle);
-            if(r.getEstado()==estadoEnTransaccion(tx,"A_COTIZAR")&&r.getDetalles().size()<=1)
-                throw errorUsuario("El requerimiento ENVIADO A COTIZAR debe conservar al menos una prestacion.");
-            List<Integer> eliminados = new ArrayList<Integer>();
-            eliminados.add(Integer.valueOf(detalle));
-            validarBajasSinDatosComparativa(tx, r, eliminados);
+            if(r.getDetalles().size()<=1 && r.getEstado()!=estadoEnTransaccion(tx,"PENDIENTE"))
+                throw errorUsuario("El requerimiento enviado a cotizar o cotizado debe conservar al menos una prestación.");
             if(tx.persistirBajaDetalle(id,detalle,normalizarUsuario(usuario))!=1)
                 throw errorUsuario("El detalle cambio mientras se quitaba. Actualice la pantalla.");
             tx.commit();
@@ -1321,38 +1356,6 @@ public class EditarRequerimientoCompraHelper {
             if(tx!=null)try{tx.rollback();}catch(Exception fallo){e.addSuppressed(fallo);}
             throw manejarErrorOperacion("quitar el detalle del requerimiento","No se pudo quitar el detalle. Actualice la pantalla e intente nuevamente.",e,"idRequerimiento="+id+", idDetalle="+detalle);
         }finally{if(tx!=null)tx.cerrar();}
-    }
-
-    private void validarBajasSinDatosComparativa(
-            EditarRequerimientoCompraServiceUtil.Transaccion tx,
-            RequerimientoCompra vigente, List<Integer> eliminados) throws Exception {
-        if (eliminados == null || eliminados.isEmpty()) {
-            return;
-        }
-        Set<Integer> retiradas = new HashSet<Integer>();
-        Set<Integer> remanentes = new HashSet<Integer>();
-        for (RequerimientoCompraDetalle detalle : vigente.getDetalles()) {
-            Integer prestacion = detalle.getIdPrestacion();
-            if (prestacion == null || prestacion.intValue() <= 0) {
-                continue;
-            }
-            if (eliminados.contains(Integer.valueOf(detalle.getIdInt()))) {
-                retiradas.add(prestacion);
-            } else {
-                remanentes.add(prestacion);
-            }
-        }
-        if (retiradas.isEmpty()) {
-            return;
-        }
-        List<Integer> cotizadas = tx.bloquearPrestacionesComparativaCorreccion(
-                vigente.getIdRequerimientoCompra());
-        for (Integer prestacion : cotizadas) {
-            if (retiradas.contains(prestacion) && !remanentes.contains(prestacion)) {
-                throw errorUsuario("La prestación que intenta quitar tiene datos guardados en la comparativa. "
-                        + "Deje vacías su cantidad y su importe en los presupuestos y vuelva a guardar.");
-            }
-        }
     }
 
     public void cambiarEstado(int id, int nuevo, String usuario) throws Exception {
@@ -1385,7 +1388,7 @@ public class EditarRequerimientoCompraHelper {
         }
         boolean transicionPermitida = ConfiguracionComprasHelper.resolverTransicionEstado(r.getEstado(), nuevo,
                 tx.getConfiguracionCompra("COMPRAS_TRANSICIONES_ESTADO"), estados);
-        boolean autorizacionEmpresaPendiente = false;
+        boolean enviarEmpresaAAutorizar = false;
         if (nuevo == ConfiguracionComprasHelper.resolverEstado("ORDEN_COMPRA", estados)
                 || nuevo == ConfiguracionComprasHelper.resolverEstado("RECLAMO_RP", estados)
                 || nuevo == ConfiguracionComprasHelper.resolverEstado("A_COTIZAR", estados)
@@ -1404,11 +1407,13 @@ public class EditarRequerimientoCompraHelper {
             int esperado = nuevo == ConfiguracionComprasHelper.resolverEstado("AUTORIZADO", estados)
                     ? ConfiguracionComprasHelper.resolverEstado("PARA_AUTORIZAR", estados)
                     : ConfiguracionComprasHelper.resolverEstado(empresa ? "PENDIENTE" : "RECLAMO_RP", estados);
-            if (r.getEstado() != esperado) throw errorUsuario("El requerimiento cambio de estado. Actualice la pantalla.");
+            enviarEmpresaAAutorizar = empresa && nuevo == ConfiguracionComprasHelper.resolverEstado("PARA_AUTORIZAR", estados)
+                    && (r.getEstado() == esperado || r.isEmpresaReabiertaPorOrden());
+            if (r.getEstado() != esperado && !enviarEmpresaAAutorizar) {
+                throw errorUsuario("El requerimiento cambio de estado. Actualice la pantalla.");
+            }
             if (empresa) {
                 validarEmpresaAdjudicadaParaConfirmacion(r, tx);
-                autorizacionEmpresaPendiente = nuevo == ConfiguracionComprasHelper.resolverEstado("PARA_AUTORIZAR", estados)
-                        && r.getEstado() == ConfiguracionComprasHelper.resolverEstado("PENDIENTE", estados);
             } else {
                 java.util.List<java.util.Map<String,Object>> relaciones = tx.obtenerRelacionesRp(id);
                 if (relaciones.size() != 1) throw errorUsuario("Debe existir un Reclamo Prestacional vinculado y activo.");
@@ -1420,7 +1425,7 @@ public class EditarRequerimientoCompraHelper {
                 }
             }
         }
-        if (!transicionPermitida && !autorizacionEmpresaPendiente) {
+        if (!transicionPermitida && !enviarEmpresaAAutorizar) {
             throw errorUsuario("El requerimiento no puede pasar al estado seleccionado desde su estado actual.");
         }
         if (tx.persistirEstado(id, r.getEstado(), nuevo, usuario, null, false) != 1) {
@@ -1672,28 +1677,9 @@ public class EditarRequerimientoCompraHelper {
         new RequerimientoCompraComparativaHelper().validarPrestaciones(requerimiento.getDetalles());
         List<RequerimientoCompraComparativa> comparativas = obtenerComparativaParaDetalleAdjudicado(
                 requerimiento.getIdRequerimientoCompra(), requerimiento.getIdPrestadorAdjudicadoInt());
-        if (comparativas == null) throw errorUsuario("No se pudo recuperar la comparativa adjudicada.");
-        if (comparativas.isEmpty()) return null;
-        if (comparativas.size() != 1) throw errorUsuario("La comparativa adjudicada no es unica.");
-        RequerimientoCompraComparativa comparativa = comparativas.get(0);
-        if (comparativa == null) throw errorUsuario("No se pudo recuperar la comparativa adjudicada.");
-        if (comparativa.getIdComparativa() <= 0) return null;
-        if (comparativa.getIdRequerimiento() != requerimiento.getIdRequerimientoCompra()
-                || comparativa.getIdPrestador() != requerimiento.getIdPrestadorAdjudicadoInt()
-                || comparativa.getDetalles() == null) {
-            throw errorUsuario("La comparativa no corresponde a la adjudicacion guardada.");
-        }
-        if (comparativa.getDetalles().isEmpty()) return null;
-        Map<Integer, RequerimientoCompraComparativaDetalle> cotizados =
-                new HashMap<Integer, RequerimientoCompraComparativaDetalle>();
-        for (RequerimientoCompraComparativaDetalle cotizado : comparativa.getDetalles()) {
-            if (cotizado == null || cotizado.getIdDetalle() <= 0 || cotizado.getIdPrestacion() <= 0
-                    || cotizado.getCantidad() == null || cotizado.getCantidad().intValue() < 0
-                    || cotizado.getImporteUnitario() == null || cotizado.getImporteUnitario().signum() < 0
-                    || cotizados.put(Integer.valueOf(cotizado.getIdPrestacion()), cotizado) != null) {
-                throw errorUsuario("La comparativa adjudicada contiene detalles incompletos o repetidos.");
-            }
-        }
+        Map<Integer, RequerimientoCompraComparativaDetalle> cotizados = indexarDetalleAdjudicado(
+                requerimiento, requerimiento.getIdPrestadorAdjudicadoInt(), comparativas);
+        if (cotizados == null) return null;
         Map<Integer, RequerimientoCompraDetalle> vista = new HashMap<Integer, RequerimientoCompraDetalle>();
         for (RequerimientoCompraDetalle original : requerimiento.getDetalles()) {
             if (original.getIdInt() <= 0
@@ -1712,6 +1698,58 @@ public class EditarRequerimientoCompraHelper {
             vista.put(original.getId(), visible);
         }
         return vista;
+    }
+
+    private Map<Integer, RequerimientoCompraComparativaDetalle> indexarDetalleAdjudicado(
+            RequerimientoCompra requerimiento, int idPrestador,
+            List<RequerimientoCompraComparativa> comparativas) throws MensajeUsuarioException {
+        if (comparativas == null) throw errorUsuario("No se pudo recuperar la comparativa adjudicada.");
+        if (comparativas.isEmpty()) return null;
+        if (comparativas.size() != 1) throw errorUsuario("La comparativa adjudicada no es unica.");
+        RequerimientoCompraComparativa comparativa = comparativas.get(0);
+        if (comparativa == null) throw errorUsuario("No se pudo recuperar la comparativa adjudicada.");
+        if (comparativa.getIdComparativa() <= 0) return null;
+        if (comparativa.getIdRequerimiento() != requerimiento.getIdRequerimientoCompra()
+                || comparativa.getIdPrestador() != idPrestador
+                || comparativa.getDetalles() == null) {
+            throw errorUsuario("La comparativa no corresponde a la adjudicacion guardada.");
+        }
+        if (comparativa.getDetalles().isEmpty()) return null;
+        Map<Integer, RequerimientoCompraComparativaDetalle> cotizados =
+                new HashMap<Integer, RequerimientoCompraComparativaDetalle>();
+        for (RequerimientoCompraComparativaDetalle fila : comparativa.getDetalles()) {
+            if (fila == null || fila.getIdDetalle() <= 0 || fila.getIdPrestacion() <= 0) {
+                throw errorUsuario("La comparativa " + comparativa.getIdComparativa()
+                        + " contiene un renglón sin identificación válida.");
+            }
+            String motivo = null;
+            if (fila.getCantidad() == null && fila.getImporteUnitario() == null) {
+                motivo = "Faltan la cantidad cotizada y el importe unitario";
+            } else if (fila.getCantidad() == null) {
+                motivo = "Falta la cantidad cotizada";
+            } else if (fila.getImporteUnitario() == null) {
+                motivo = "Falta el importe unitario";
+            } else if (fila.getCantidad().intValue() < 0) {
+                motivo = "Cantidad cotizada negativa";
+            } else if (fila.getImporteUnitario().signum() < 0) {
+                motivo = "Importe unitario negativo";
+            } else if (cotizados.put(Integer.valueOf(fila.getIdPrestacion()), fila) != null) {
+                motivo = "Prestación repetida";
+            }
+            if (motivo != null) {
+                String codigo = "";
+                for (RequerimientoCompraDetalle original : requerimiento.getDetalles()) {
+                    if (original != null && original.getIdPrestacionInt() == fila.getIdPrestacion()
+                            && !WebKeysCompras.isEmpty(original.getCodigoItemVisible())) {
+                        codigo = " (código " + original.getCodigoItemVisible() + ")";
+                        break;
+                    }
+                }
+                throw errorUsuario(motivo + " en la comparativa " + comparativa.getIdComparativa()
+                        + ", prestación " + fila.getIdPrestacion() + codigo + ".");
+            }
+        }
+        return cotizados;
     }
 
     protected List<RequerimientoCompraComparativa> obtenerComparativaParaDetalleAdjudicado(
@@ -3008,15 +3046,37 @@ private void prepararDetalleParaGuardar(
 
     private GuardadoCotizacionResultado guardarCotizacion(int id,
             List<RequerimientoCompraDetalle> detalles,List<Integer> eliminados,Boolean surge,String usuario)throws Exception {
-        EditarRequerimientoCompraServiceUtil.Transaccion tx=null;
-        try{
-            tx=EditarRequerimientoCompraServiceUtil.abrirTransaccion();
-            GuardadoCotizacionResultado r=guardarCotizacionEnTransaccion(tx,id,detalles,eliminados,surge,normalizarUsuario(usuario));
-            tx.commit();return r;
-        }catch(Exception e){
-            if(tx!=null)try{tx.rollback();}catch(Exception fallo){e.addSuppressed(fallo);}
-            throw manejarErrorOperacion("guardar la cotizacion","No se pudo guardar la cotizacion. Revise los datos e intente nuevamente.",e,"idRequerimiento="+id);
-        }finally{if(tx!=null)tx.cerrar();}
+        EditarRequerimientoCompraServiceUtil.Transaccion tx = null;
+        boolean commitIniciado = false;
+        String mensajeSinConfirmacion = "No se pudo confirmar el guardado de la cotización.";
+        try {
+            tx = EditarRequerimientoCompraServiceUtil.abrirTransaccion();
+            GuardadoCotizacionResultado resultado = guardarCotizacionEnTransaccion(
+                    tx, id, detalles, eliminados, surge, normalizarUsuario(usuario));
+            commitIniciado = true;
+            tx.commit();
+            return resultado;
+        } catch (Exception error) {
+            if (tx != null) {
+                try {
+                    tx.rollback();
+                } catch (Exception falloRollback) {
+                    falloRollback.addSuppressed(error);
+                    throw manejarErrorOperacion("revertir la cotizacion", mensajeSinConfirmacion,
+                            falloRollback, "idRequerimiento=" + id);
+                }
+                if (!commitIniciado && error instanceof MensajeUsuarioException) {
+                    MensajeUsuarioException rechazo = (MensajeUsuarioException) error;
+                    if (rechazo.correccionCotizacion == CorreccionCotizacion.CAMPO_EDITABLE) {
+                        rechazo.correccionCotizacion = CorreccionCotizacion.ROLLBACK_CONFIRMADO;
+                    }
+                }
+            }
+            String mensaje = commitIniciado ? mensajeSinConfirmacion : "No se pudo guardar la cotización.";
+            throw manejarErrorOperacion("guardar la cotizacion", mensaje, error, "idRequerimiento=" + id);
+        } finally {
+            if (tx != null) tx.cerrar();
+        }
     }
 
     private GuardadoCotizacionResultado guardarCotizacionEnTransaccion(EditarRequerimientoCompraServiceUtil.Transaccion tx,
@@ -3026,16 +3086,21 @@ private void prepararDetalleParaGuardar(
         String estados=tx.getConfiguracionCompra(ConfiguracionComprasHelper.CONFIG_ESTADOS_IDS);
         int aCotizar=ConfiguracionComprasHelper.resolverEstado("A_COTIZAR",estados),cotizado=ConfiguracionComprasHelper.resolverEstado("COTIZADO",estados);
         if(vigente==null||!vigente.isActivo())throw errorUsuario("El requerimiento ya no esta disponible.");
-        if(vigente.getEstado()==cotizado)return new GuardadoCotizacionResultado(true,cotizado);
+        if (vigente.getEstado() == cotizado) {
+            validarReintentoCotizacion(vigente, detalles, eliminados, surge);
+            return new GuardadoCotizacionResultado(true, cotizado);
+        }
         if(vigente.getEstado()!=aCotizar)throw errorUsuario("La cotizacion solo puede guardarse en estado A COTIZAR.");
-        validarDetallesCotizacionRecibidos(detalles);validarIdsDetallesEliminados(detalles,eliminados);
+        validarDetalleSinRpUOrden(tx, id);
+        validarEstructuraCotizacion(detalles);
+        validarIdsDetallesEliminados(detalles,eliminados);
         Set<Integer> incluidos=new HashSet<Integer>();
         for(int i=0;i<detalles.size();i++)incluidos.add(Integer.valueOf(detalles.get(i).getIdInt()));
         incluidos.addAll(eliminados);
         if(incluidos.size()!=vigente.getDetalles().size())throw errorUsuario("Los detalles cambiaron mientras se guardaba la cotizacion.");
         for(int i=0;i<vigente.getDetalles().size();i++)if(!incluidos.contains(Integer.valueOf(vigente.getDetalles().get(i).getIdInt())))
             throw errorUsuario("La cotizacion no coincide con los detalles activos del requerimiento.");
-        validarBajasSinDatosComparativa(tx, vigente, eliminados);
+        validarPreciosCotizacion(detalles, true);
         Integer prestador=obtenerPrestadorAdjudicadoUnico(detalles);String estadoPrestador=null,cotizadoPrestador=null;
         if(prestador!=null){
             if(prestador.intValue()<=0)throw errorUsuario("Debe seleccionar un prestador valido.");
@@ -3044,7 +3109,8 @@ private void prepararDetalleParaGuardar(
             cotizadoPrestador=ConfiguracionComprasHelper.resolverEstadoEnvio("COTIZADO",envios);
             estadoPrestador=tx.bloquearEstadoPrestadorCotizacion(id,prestador.intValue());
             if(!enviado.equals(estadoPrestador)&&!cotizadoPrestador.equals(estadoPrestador))
-                throw errorUsuario("El prestador adjudicado no fue notificado correctamente para este requerimiento.");
+                throw errorCampoCotizacion("Falta un envío de cotización confirmado para el prestador seleccionado. "
+                        + "Revise la sección de prestadores notificados de este requerimiento.");
         }
         for(int i=0;i<eliminados.size();i++)if(tx.persistirBajaDetalle(id,eliminados.get(i).intValue(),usuario)!=1)
             throw errorUsuario("Un detalle cambio mientras se guardaba la cotizacion.");
@@ -3062,18 +3128,72 @@ private void prepararDetalleParaGuardar(
         if(prestador!=null)validarPrestadorCorreccion(tx.bloquearYObtenerRequerimiento(id),prestador.intValue(),tx);
         if(completa){
             validarTienePresupuestoActivoDelPrestador(id,prestador.intValue(),tx);
-            if(!cotizadoPrestador.equals(estadoPrestador))throw errorUsuario("El prestador debe encontrarse COTIZADO antes de cerrar la cotizacion.");
+            if (!cotizadoPrestador.equals(estadoPrestador)) {
+                throw errorCampoCotizacion("El pedido de cotización del prestador sigue en ENVIADO. "
+                        + "Compruebe que su presupuesto esté registrado para este requerimiento y figure como COTIZADO.");
+            }
             if(!ConfiguracionComprasHelper.resolverTransicionEstado(aCotizar,cotizado,tx.getConfiguracionCompra("COMPRAS_TRANSICIONES_ESTADO"),estados))
                 throw errorUsuario("La transicion de cotizacion no esta habilitada.");
+            if (!ConfiguracionComprasHelper.resolverSectorSinCotizacionPrestador(
+                    vigente.getSectorDescripcion(), tx.getConfiguracionCompra("COMPRAS_SECTORES_SIN_COTIZACION_PRESTADOR"))) {
+                indexarDetalleAdjudicado(vigente, prestador.intValue(), tx.listarComparativas(id, prestador.intValue()));
+            }
             if(tx.persistirEstado(id,aCotizar,cotizado,usuario,null,false)!=1)throw errorUsuario("El requerimiento cambio mientras se cerraba la cotizacion.");
         }
         return new GuardadoCotizacionResultado(completa,completa?cotizado:aCotizar);
     }
 
+    private void validarReintentoCotizacion(RequerimientoCompra vigente, List<RequerimientoCompraDetalle> detalles,
+            List<Integer> eliminados, Boolean surge) throws Exception {
+        if (surge != null && surge.booleanValue() != vigente.isSurge()) {
+            throw errorUsuario("El requerimiento ya está COTIZADO con otro valor de SURGE. Consulte la cotización guardada.");
+        }
+        if (detalles == null) {
+            // El contrato JDBC anterior permite consultar el cierre sin enviar arreglos.
+            if (eliminados == null || eliminados.isEmpty()) return;
+            throw errorUsuario("Para verificar las prestaciones a quitar, consulte la cotización ya cerrada.");
+        }
+        validarDetallesCotizacionRecibidos(detalles);
+        validarIdsDetallesEliminados(detalles, eliminados);
+        Map<Integer,RequerimientoCompraDetalle> activos = new HashMap<Integer,RequerimientoCompraDetalle>();
+        for (RequerimientoCompraDetalle fila : vigente.getDetalles()) activos.put(fila.getId(), fila);
+        for (Integer eliminado : eliminados) {
+            if (activos.containsKey(eliminado)) {
+                throw errorUsuario("El requerimiento ya está COTIZADO y el detalle " + eliminado
+                        + " sigue activo. Para quitarlo, actualice el requerimiento y revise la cotización guardada.");
+            }
+        }
+        if (activos.size() != detalles.size()) {
+            throw errorUsuario("Las prestaciones enviadas difieren de la cotización ya cerrada. Vuelva a consultarla.");
+        }
+        Integer adjudicado = obtenerPrestadorAdjudicadoUnico(detalles);
+        for (RequerimientoCompraDetalle entrada : detalles) {
+            RequerimientoCompraDetalle guardado = activos.get(entrada.getId());
+            if (guardado == null) {
+                throw errorUsuario("El detalle " + entrada.getId() + " ya no integra la cotización. Vuelva a consultarla.");
+            }
+            if (!mismoInteger(adjudicado, guardado.getIdPrestador())) {
+                throw errorUsuario("El prestador seleccionado difiere del adjudicado en la cotización ya cerrada. "
+                        + "Consulte el requerimiento para ver el prestador guardado.");
+            }
+            BigDecimal precioGuardado = guardado.getPrecioUnitarioEstimado();
+            BigDecimal precioEnviado = entrada.getPrecioUnitarioEstimado();
+            if (precioGuardado == null ? precioEnviado != null
+                    : precioEnviado == null || precioGuardado.compareTo(precioEnviado) != 0) {
+                throw errorUsuario("El precio unitario del detalle " + entrada.getId()
+                        + " difiere de la cotización ya cerrada. Consulte los importes guardados.");
+            }
+        }
+    }
+
     public int guardarCotizacionEnTransaccion(EditarRequerimientoCompraServiceUtil.Transaccion tx,
             int id,Integer[] ids,BigDecimal[] precios,Integer[] eliminados,Integer prestador,Boolean surge,String usuario)throws Exception {
+        if ((ids == null) != (precios == null) || (ids != null && ids.length != precios.length)
+                || (ids == null && prestador != null)) {
+            throw errorUsuario("La lista de precios no coincide con las prestaciones enviadas. Actualice el requerimiento.");
+        }
         List<RequerimientoCompraDetalle> detalles=null;
-        if(ids!=null&&precios!=null&&ids.length==precios.length){
+        if(ids!=null){
             detalles=new ArrayList<RequerimientoCompraDetalle>();
             for(int i=0;i<ids.length;i++){
                 RequerimientoCompraDetalle d=new RequerimientoCompraDetalle();d.setId(ids[i]);d.setIdRequerimientoCompra(id);
@@ -3155,7 +3275,8 @@ private void prepararDetalleParaGuardar(
                     || !idsEliminados.add(id)) {
 
                 throw errorUsuario(
-                        "La lista de prestaciones eliminadas fue manipulada."
+                        "La lista de prestaciones que intenta quitar no coincide con el detalle. "
+                                + "Vuelva a abrir el requerimiento y seleccione nuevamente las prestaciones."
                 );
             }
         }
@@ -3163,6 +3284,11 @@ private void prepararDetalleParaGuardar(
 
     protected void validarDetallesCotizacionRecibidos(
             List<RequerimientoCompraDetalle> detalles) throws Exception {
+        validarEstructuraCotizacion(detalles);
+        validarPreciosCotizacion(detalles, false);
+    }
+
+    private void validarEstructuraCotizacion(List<RequerimientoCompraDetalle> detalles) throws Exception {
 
         if (detalles == null || detalles.isEmpty()) {
             throw errorUsuario(
@@ -3186,22 +3312,26 @@ private void prepararDetalleParaGuardar(
 
             if (!idsRecibidos.add(idDetalle)) {
                 throw errorUsuario(
-                        "La cotización contiene un detalle repetido. "
-                                + "Actualice la pantalla y vuelva a intentarlo."
+                        "El renglón " + (i + 1) + " repite el detalle " + idDetalle
+                                + ". Actualice el requerimiento y revise las prestaciones."
                 );
             }
 
-            if (detalle.getPrecioUnitarioEstimado() != null
-                    && detalle.getPrecioUnitarioEstimado()
-                    .compareTo(BigDecimal.ZERO) < 0) {
+        }
+        obtenerPrestadorAdjudicadoUnico(detalles);
+    }
 
-                throw errorUsuario(
-                        "El precio unitario no puede ser negativo."
-                );
+    private void validarPreciosCotizacion(List<RequerimientoCompraDetalle> detalles, boolean cotizacionAbierta)
+            throws MensajeUsuarioException {
+        for (int i = 0; i < detalles.size(); i++) {
+            RequerimientoCompraDetalle detalle = detalles.get(i);
+            BigDecimal precio = detalle.getPrecioUnitarioEstimado();
+            if (precio != null && precio.signum() < 0) {
+                String mensaje = "El precio unitario del renglón " + (i + 1) + " (detalle "
+                        + detalle.getIdInt() + ") no puede ser negativo.";
+                throw cotizacionAbierta ? errorCampoCotizacion(mensaje) : errorUsuario(mensaje);
             }
         }
-
-        obtenerPrestadorAdjudicadoUnico(detalles);
     }
 
     protected Integer obtenerPrestadorAdjudicadoUnico(
@@ -3228,8 +3358,8 @@ private void prepararDetalleParaGuardar(
                     != idPrestadorDetalle.intValue()) {
 
                 throw errorUsuario(
-                        "Debe seleccionar el mismo prestador adjudicado "
-                                + "para todos los detalles."
+                        "El prestador del renglón " + (i + 1)
+                                + " difiere del seleccionado para la cotización. Seleccione un mismo prestador para todos los detalles."
                 );
             }
         }
@@ -3257,31 +3387,21 @@ private void prepararDetalleParaGuardar(
                 transaccion != null ? transaccion.listarPresupuestos(idRequerimientoCompra)
                         : BusquedaRequerimientoCompraServiceUtil.listarPresupuestos(idRequerimientoCompra);
 
-        for (int i = 0;
-             presupuestos != null && i < presupuestos.size();
-             i++) {
-
+        boolean tienePresupuesto = false;
+        for (int i = 0; presupuestos != null && i < presupuestos.size(); i++) {
             RequerimientoCompraPresupuesto presupuesto = presupuestos.get(i);
-
-            if (presupuesto == null
-                    || presupuesto.getBajaFecha() != null
-                    || presupuesto.getIdPrestador() == null
-                    || presupuesto.getIdPrestador().intValue() <= 0
-                    || presupuesto.getDlFileEntryId() == null
-                    || presupuesto.getDlFileEntryId().longValue() <= 0L) {
-                continue;
-            }
-
-            Integer idPrestadorPresupuesto = presupuesto.getIdPrestador();
-
-            if (idPrestadorPresupuesto != null
-                    && idPrestadorPresupuesto.intValue()
-                    == idPrestadorAdjudicado) {
-                return;
+            if (presupuesto != null && presupuesto.getBajaFecha() == null && presupuesto.getIdPrestador() != null
+                    && presupuesto.getIdPrestador().intValue() == idPrestadorAdjudicado) {
+                tienePresupuesto = true;
+                if (presupuesto.getDlFileEntryId() != null && presupuesto.getDlFileEntryId().longValue() > 0L) return;
             }
         }
+        if (tienePresupuesto) {
+            throw errorCampoCotizacion("El presupuesto del prestador seleccionado carece de un documento vinculado. "
+                    + "Revise su adjunto en Presupuestos antes de cerrar la cotización.");
+        }
 
-        throw errorUsuario(
+        throw errorCampoCotizacion(
                 "Para cerrar la cotización, primero cargue un presupuesto "
                         + "activo del prestador adjudicado."
         );
@@ -3453,6 +3573,12 @@ private void prepararDetalleParaGuardar(
 
     private String normalizarUsuario(String usuario) {
         return normalizarUsuarioAuditoria(usuario);
+    }
+
+    private MensajeUsuarioException errorCampoCotizacion(String mensaje) {
+        MensajeUsuarioException error = errorUsuario(mensaje);
+        error.correccionCotizacion = CorreccionCotizacion.CAMPO_EDITABLE;
+        return error;
     }
 
     private MensajeUsuarioException errorUsuario(String mensaje) {

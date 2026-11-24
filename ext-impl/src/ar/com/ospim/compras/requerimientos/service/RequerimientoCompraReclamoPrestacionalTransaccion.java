@@ -177,6 +177,20 @@ public final class RequerimientoCompraReclamoPrestacionalTransaccion {
         return BusquedaRequerimientoCompraServiceUtil.listarAsociacionesNomenclador(getConnection(), idSector);
     }
 
+    public long cicloRecreacion(int idRequerimiento) throws Exception {
+        return comprasPersistence.cicloRecreacion(getConnection(), idRequerimiento);
+    }
+
+    public Integer buscarRequerimientoPorRP(int idReclamo) throws Exception {
+        return comprasPersistence.buscarRequerimientoPorRP(getConnection(), idReclamo);
+    }
+
+    public void reabrirPorBajaRp(int idRequerimiento, int idReclamo, String usuario,
+            int estadoRp, int estadoCotizacion) throws Exception {
+        comprasPersistence.reabrirPorBajaRp(getConnection(), idRequerimiento, idReclamo,
+                usuario, estadoRp, estadoCotizacion);
+    }
+
     public java.sql.Timestamp bloquearReclamoPrestacional(int idReclamo) throws Exception {
         return comprasPersistence.bloquearReclamoPrestacional(getConnection(), idReclamo);
     }

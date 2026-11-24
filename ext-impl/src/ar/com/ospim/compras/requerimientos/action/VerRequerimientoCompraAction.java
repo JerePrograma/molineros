@@ -173,7 +173,7 @@ public class VerRequerimientoCompraAction extends PortletAction {
                     && (WebKeysCompras.puedeEnviarAAutorizar(requerimiento.getEstado())
                             || WebKeysCompras.esParaAutorizar(requerimiento.getEstado())
                             || (requerimiento.esSectorSinCotizacionPrestador()
-                                    && WebKeysCompras.esPendiente(requerimiento.getEstado())));
+                                    && requerimiento.puedeAdministrarPresupuestos()));
             if ((requerimiento.puedeEditarObservacionInterna()
                     && PermissionUtil.userContainsRole(user, ConfiguracionComprasHelper.getRolAutorizarCompras()))
                     || puedePrepararNotificacionAutorizacion) {

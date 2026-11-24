@@ -41,9 +41,9 @@ public class ComprasReasignacionAfiliadoTest {
                 && e.eventos.indexOf("MAESTRO")<e.eventos.indexOf("UPDATE")
                 && e.maestroLeido==1 && ar.com.ospim.util.ConnectionHelper.aperturas==0,
                 "Estado bloqueado y maestro se validan antes de escribir sin segunda conexion");
-            comprobar(e.sqlUpdate.indexOf("afiliado_cuil_titular=?")>=0
-                && e.sqlUpdate.indexOf("estado=? AND baja_fecha IS NULL")>=0
-                && e.sqlUpdate.indexOf("RETURNING id_requerimiento")>=0,
+            comprobar(e.sqlUpdate.contains("afiliado_cuil_titular=p_cuil")
+                && e.sqlUpdate.contains("estado=p_estadoANDbaja_fechaISNULL")
+                && e.sqlUpdate.contains("RETURNINGid_requerimiento"),
                 "UPDATE parametrizado conserva CAS estado/baja y devuelve identidad original");
             comprobar("20222222223".equals(e.parametros.get(Integer.valueOf(9)))
                 && Integer.valueOf(1).equals(e.parametros.get(Integer.valueOf(10)))
@@ -175,15 +175,16 @@ public class ComprasReasignacionAfiliadoTest {
             String n=m.getName();
             if("prepareCall".equals(n)||"prepareStatement".equals(n)){
                 String sql=(String)args[0];
-                if(sql.startsWith("UPDATE compras.requerimiento SET")||sql.startsWith("INSERT INTO compras.requerimiento ")){
-                    for(int i=0;i<COPIAS_RETIRADAS.length;i++)if(sql.indexOf(COPIAS_RETIRADAS[i])>=0)
+                String cuerpo=FuncionesComprasFixture.cuerpo(sql);
+                if(cuerpo.startsWith("UPDATE compras.requerimiento SET")||cuerpo.startsWith("INSERT INTO compras.requerimiento ")){
+                    for(int i=0;i<COPIAS_RETIRADAS.length;i++)if(cuerpo.indexOf(COPIAS_RETIRADAS[i])>=0)
                         throw new SQLException("column "+COPIAS_RETIRADAS[i]+" does not exist","42703");
                 }
-                if((sql.startsWith("UPDATE ")||sql.startsWith("INSERT ")||sql.startsWith("DELETE "))
-                    && (sql.indexOf("requerimiento_presupuesto")>=0||sql.indexOf("DLFileEntry")>=0)){
+                if((cuerpo.startsWith("UPDATE ")||cuerpo.startsWith("INSERT ")||cuerpo.startsWith("DELETE "))
+                    && (cuerpo.indexOf("requerimiento_presupuesto")>=0||cuerpo.indexOf("DLFileEntry")>=0)){
                     escriturasDocumentos++;throw new SQLException("Escritura documental no autorizada");
                 }
-                if(sql.indexOf("FROM compras.requerimiento ")>=0&&sql.indexOf("FOR UPDATE")>=0)eventos.add("LOCK_CABECERA");
+                if(sql.contains("compras.bloquear_requerimiento_y_detalles("))eventos.add("LOCK_CABECERA");
                 return Proxy.newProxyInstance(getClass().getClassLoader(),new Class[]{"prepareCall".equals(n)?CallableStatement.class:PreparedStatement.class},new Sentencia(this,sql));
             }
             if("commit".equals(n)){commits++;auditsPersistidos+=auditPendientes;auditPendientes=0;if(cuilPendiente!=null){cuilPersistido=cuilPendiente;integrantePersistido=integrantePendiente;}cuilPendiente=null;integrantePendiente=null;return null;}
@@ -198,29 +199,34 @@ public class ComprasReasignacionAfiliadoTest {
         Sentencia(Estado estado,String consulta){e=estado;sql=consulta;}
         public Object invoke(Object proxy,Method m,Object[] args)throws Throwable{
             String n=m.getName();if(n.startsWith("set")&&args!=null&&args.length>=2){p.put((Integer)args[0],"setNull".equals(n)?null:args[1]);return null;}
-            if("executeUpdate".equals(n) && sql.startsWith("INSERT INTO compras.requerimiento_afiliado_historial")){
+            if("executeQuery".equals(n) && sql.contains("compras.insertar_historial_reasignacion(")){
                 e.auditInserts++;e.eventos.add("AUDIT");e.auditParametros=p;
                 if(e.falloAuditoria)throw new SQLException("Fallo auditoria controlado");
-                if(e.auditCero)return Integer.valueOf(0);e.auditPendientes++;return Integer.valueOf(1);
+                if(!e.auditCero)e.auditPendientes++;
+                Map<String,Object> fila=new HashMap<String,Object>();
+                fila.put("1",Integer.valueOf(e.auditCero?0:1));
+                return Proxy.newProxyInstance(getClass().getClassLoader(),new Class[]{ResultSet.class},new Filas(Collections.singletonList(fila)));
             }
             if("execute".equals(n))return Boolean.TRUE;
             if("executeQuery".equals(n)){
                 List<Map<String,Object>> filas=new ArrayList<Map<String,Object>>();
-                if(sql.startsWith("UPDATE compras.requerimiento SET")){
-                    e.sqlUpdate=sql;e.parametros=p;e.updates++;e.eventos.add("UPDATE");
+                if(sql.contains("compras.reasignar_cabecera_requerimiento(")||sql.contains("compras.actualizar_cabecera_requerimiento(")){
+                    e.sqlUpdate=FuncionesComprasFixture.cuerpo(sql).replace(" ", "");e.parametros=p;e.updates++;e.eventos.add("UPDATE");
                     if(e.falloUpdate)throw new SQLException("Fallo controlado");
-                    if(!e.casCero&&sql.indexOf("afiliado_cuil_titular=?")>=0){e.cuilPendiente=(String)p.get(Integer.valueOf(9));e.integrantePendiente=(Integer)p.get(Integer.valueOf(10));}
+                    if(!e.casCero&&sql.contains("compras.reasignar_cabecera_requerimiento(")){e.cuilPendiente=(String)p.get(Integer.valueOf(9));e.integrantePendiente=(Integer)p.get(Integer.valueOf(10));}
                     if(!e.casCero){Map<String,Object> f=new HashMap<String,Object>();f.put("1",Integer.valueOf(1388));filas.add(f);}
-                }else if(sql.indexOf("FROM compras.sector_requerimiento")>=0){
+                }else if(sql.contains("compras.bloquear_sector_para_edicion(")){
                     Map<String,Object> f=new HashMap<String,Object>();f.put("descripcion","DIABETES");f.put("requiere_afiliado",Boolean.TRUE);f.put("activo",Boolean.TRUE);filas.add(f);
-                }else if(sql.indexOf("SELECT EXISTS")>=0||sql.indexOf("SELECT 1 FROM compras.")>=0){
-                    if(sql.indexOf("SELECT EXISTS")>=0){
-                        if(e.falloAsociaciones)throw new SQLException("Fallo asociaciones controlado");
-                        Map<String,Object> f=new HashMap<String,Object>();
-                        f.put("1",Boolean.valueOf(e.asociacion!=null&&sql.indexOf("compras."+e.asociacion)>=0));filas.add(f);
-                    }else if(e.asociacion!=null&&sql.indexOf("compras."+e.asociacion)>=0){
-                        Map<String,Object> f=new HashMap<String,Object>();f.put("1",Boolean.TRUE);filas.add(f);
-                    }
+                }else if(sql.contains("compras.tiene_asociaciones_afiliado(")){
+                    if(e.falloAsociaciones)throw new SQLException("Fallo asociaciones controlado");
+                    Map<String,Object> f=new HashMap<String,Object>();
+                    String consulta = FuncionesComprasFixture.cuerpo(sql);
+                    boolean rp = "requerimiento_reclamo_prestacional".equals(e.asociacion)
+                            && consulta.contains("compras.buscar_vinculo_rp_para_edicion(");
+                    boolean orden = "requerimiento_orden_compra".equals(e.asociacion)
+                            && consulta.contains("compras.buscar_orden_para_edicion(");
+                    f.put("1", Boolean.valueOf(rp || orden));
+                    filas.add(f);
                 }
                 return Proxy.newProxyInstance(getClass().getClassLoader(),new Class[]{ResultSet.class},new Filas(filas));
             }

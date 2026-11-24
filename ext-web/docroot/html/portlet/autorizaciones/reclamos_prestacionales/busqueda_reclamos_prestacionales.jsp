@@ -2,6 +2,8 @@
 <%@ include file="/html/portlet/autorizaciones/reclamos_prestacionales/init.jsp"%>
 <%@ taglib uri="http://java.sun.com/portlet_2_0" prefix="portlet"%>
 <portlet:defineObjects />
+<liferay-ui:error key="error-baja-reclamo-compras"
+    message='<%=(String)request.getAttribute("msgErrorBajaReclamo") %>' />
 <%
 	response.setHeader("Cache-Control", "no-store"); //HTTP 1.1
 	response.setHeader("Pragma", "no-cache"); //HTTP 1.0

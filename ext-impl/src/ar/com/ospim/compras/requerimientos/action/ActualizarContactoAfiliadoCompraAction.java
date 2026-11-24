@@ -111,11 +111,11 @@ public class ActualizarContactoAfiliadoCompraAction
             throw new Exception("No posee permisos para actualizar datos de contacto.");
         }
         if (PermissionUtil.userContainsRole(user,
-                ConfiguracionComprasHelper.getRolAbmCompras())) {
+                ConfiguracionComprasHelper.getRolAbmCompras())
+                && !ActualizarContactoAfiliadoCompraToken.esDeSuministro(request)) {
             return;
         }
-        if (!PermissionUtil.userContainsRole(user,
-                ConfiguracionComprasHelper.getRolGestionCompras())
+        if (!RequerimientoCompraOrdenAction.puedeGestionarSuministro(user)
                 || "bind".equals(ParamUtil.getString(request, "cmd"))) {
             throw new Exception("No posee permisos para actualizar datos de contacto.");
         }

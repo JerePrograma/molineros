@@ -34,7 +34,6 @@ import org.apache.struts.action.ActionForward;
 import org.apache.struts.action.ActionMapping;
 
 import java.util.List;
-import java.util.UUID;
 
 import javax.portlet.ActionRequest;
 import javax.portlet.ActionResponse;
@@ -226,7 +225,10 @@ public class IniciarReclamoPrestacionalCompraAction
              * Reclamos Prestacionales en base de datos.
              */
             if (relacion != null) {
-
+                if (WebKeysCompras.VINCULO_RECLAMO_BAJA.equals(relacion.getEstado())) {
+                    throw new Exception("El RP figura dado de baja. Se debe verificar su vinculo y "
+                            + "reabrir el requerimiento antes de crear otro.");
+                }
                 throw new Exception(
                         relacion.isError()
                                 ? "El Reclamo Prestacional fue creado, "
@@ -242,13 +244,11 @@ public class IniciarReclamoPrestacionalCompraAction
             /*
              * A partir de aquí se trata inequívocamente de un ALTA NUEVA.
              */
-            validarRequerimientoParaCrearReclamo(
-                    requerimiento
-            );
-
-            validarPermisoCreacion(
-                    user
-            );
+            validarPermisoCreacion(user);
+            // Vincular la cabecera y la precarga al mismo ciclo de adjudicacion.
+            String nonceCreacion = reclamoHelper.nuevoTokenCreacion(idRequerimientoCompra);
+            requerimiento = obtenerRequerimientoActivo(idRequerimientoCompra);
+            validarRequerimientoParaCrearReclamo(requerimiento);
 
             /*
              * Antes de destruir cualquier estado anterior se resuelve todo
@@ -269,7 +269,7 @@ public class IniciarReclamoPrestacionalCompraAction
                                     .getAfiliadoInt(),
                             usuario,
                             System.currentTimeMillis(),
-                            UUID.randomUUID().toString(),
+                            nonceCreacion,
                             requerimiento
                                     .getCargoOspim(),
                             requerimiento
@@ -314,8 +314,6 @@ public class IniciarReclamoPrestacionalCompraAction
                             + "precarga autoritativa desde Compras. "
                             + "idRequerimiento="
                             + idRequerimientoCompra
-                            + ", nonce="
-                            + contextoHandoff.getNonce()
             );
 
             /*
@@ -331,6 +329,7 @@ public class IniciarReclamoPrestacionalCompraAction
                                     contextoHandoff.getNonce(),
                                     usuario
                             );
+            reclamoHelper.validarCicloBorrador(idRequerimientoCompra, nonceCreacion);
 
             completarNavegacionReclamo(
                     actionRequest,

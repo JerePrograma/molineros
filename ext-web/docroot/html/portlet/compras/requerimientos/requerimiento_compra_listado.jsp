@@ -71,20 +71,16 @@ if (estados == null) {
             new ArrayList<RequerimientoCompraEstado>();
 }
 
-String estadoPendiente =
-        String.valueOf(
-                ar.com.ospim.compras.requerimientos.helper.ConfiguracionComprasHelper.getEstadoPendiente()
-        );
-
+// ViewComprasAction prepara los pendientes iniciales; el filtro queda en Todos.
 String estadoFiltro =
         ParamUtil.getString(
                 renderRequest,
                 "estado",
-                estadoPendiente
+                "0"
         );
 
 if (WebKeysCompras.isEmpty(estadoFiltro)) {
-    estadoFiltro = estadoPendiente;
+    estadoFiltro = "0";
 }
 
 if (estadoForzadoActivo) {

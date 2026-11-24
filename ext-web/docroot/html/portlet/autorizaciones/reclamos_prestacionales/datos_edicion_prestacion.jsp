@@ -10,6 +10,7 @@ PrestacionesReclamo  prestacionEnEdicion  = (PrestacionesReclamo) request.getSes
 request.getSession().removeAttribute(WebKeysAutorizaciones.PRESTACION_EN_PROCESO_DE_EDICION);
 Integer tipoedicion=0;
 boolean restringirRecuperableCompras = Boolean.TRUE.equals(request.getAttribute("rp.view.restringirRecuperableCompras"));
+boolean editarReferenciaCompras = restringirRecuperableCompras && prestacionEnEdicion != null;
 String ocultarSeccional=null;
 
 Calendar fechaseccional  = Calendar.getInstance();
@@ -22,7 +23,7 @@ ReclamoPrestacional reclamoEnEdicion =
 );
 
 boolean esFarmacia =
-reclamoEnEdicion != null
+!restringirRecuperableCompras && reclamoEnEdicion != null
 && "FARMACIA".equalsIgnoreCase(reclamoEnEdicion.getSector())
 && "REINTEGRO".equalsIgnoreCase(reclamoEnEdicion.getTipoPedido());
 
@@ -79,12 +80,14 @@ if(prestacionEnEdicion != null  ){
 %>  
 <script type="text/javascript">
 jQuery("#<portlet:namespace />datos_edicion_prestacion").show();
+<% if (!editarReferenciaCompras) { %>
 jQuery("#<portlet:namespace />codigoprestacion").val('<%=prestacionEnEdicion.getCodigoPrestacion()%>');
+<% } %>
 jQuery("#<portlet:namespace />idRegistro").val('<%=prestacionEnEdicion.getIdRegistro()%>');
 
 jQuery("#<portlet:namespace />idRegistro").val('<%=prestacionEnEdicion.getIdRegistro()%>');
 
-<%if (!esFarmacia){ %>
+<%if (!esFarmacia && !restringirRecuperableCompras){ %>
 
     jQuery("#<portlet:namespace />nom_seleccionado").val("1");
 
@@ -102,7 +105,7 @@ jQuery("#<portlet:namespace />idRegistro").val('<%=prestacionEnEdicion.getIdRegi
         <portlet:namespace />buscarNomencladorAutocompletar_edit();
     <% } %>
 
-<%}else{%>
+<%}else if (esFarmacia){%>
 
     jQuery("#<portlet:namespace />nom_seleccionado").val("2");
 
@@ -119,6 +122,11 @@ jQuery("#<portlet:namespace />Autorizado").hide();
 <%}%>
 </script>
 <%}%>
+<% if (editarReferenciaCompras) { %>
+<input type="hidden" id="<portlet:namespace />nom_seleccionado_edit" value="0" />
+<input type="hidden" id="<portlet:namespace />tipoNomenclador_edit" value="0" />
+<input type="hidden" id="<portlet:namespace />id_prestacion_nomenclador_edit" value="0" />
+<% } %>
 	    <input   type="hidden" id="<portlet:namespace />idRegistro" name="<portlet:namespace />idRegistro" size="10" maxlength="10" type="text" value='<%=Validator.isNotNull(prestacionEnEdicion)  ? prestacionEnEdicion.getIdRegistro()      : ""  %>'/></td>
 
         <label <%=estiloLabel %>"><b><liferay-ui:message key="<%=captionlabelproceso%>"/></b></label>
@@ -144,16 +152,16 @@ jQuery("#<portlet:namespace />Autorizado").hide();
 	   	<td>	<label><liferay-ui:message key="codigo-presentado" />:</label></td>
 					<td><input id="<portlet:namespace />codigoSeguimiento_filtro_edit"
 						name="<portlet:namespace />codigoSeguimiento_filtro_edit" size="10"
-						maxlength="20" type="text" value='' /></td>
+						maxlength="20" type="text" value="<%=editarReferenciaCompras ? HtmlUtil.escape(GetterUtil.getString(prestacionEnEdicion.getCodigoPrestacion())) : ""%>" /></td>
 					<td><input
 						id="<portlet:namespace />descripcionSeguimiento_filtro_edit"
 						name="<portlet:namespace />descripcionSeguimiento_filtro_edit"
-						size="60" maxlength="200" type="text" value='' /></td>
+						size="60" maxlength="200" type="text" value="<%=editarReferenciaCompras ? HtmlUtil.escape(GetterUtil.getString(prestacionEnEdicion.getDescripcion())) : ""%>" /></td>
 					<td><div style="width:4%;" id="<portlet:namespace />divBtnBusca">
 							<a href="javascript: void(0);"
 								onclick="javascript:<portlet:namespace />buscarNomencladorAutocompletar_edit();"
 								tabindex="-1">Buscar</a> <a href="javascript: void(0);"
-								onclick="javascript:<portlet:namespace />limpiarNomencladorAutocompletar();"
+								onclick="javascript:<portlet:namespace />limpiarNomencladorAutocompletar(true);"
 								tabindex="-1">Limpiar</a>
 						</div>
 						<td>
@@ -436,8 +444,38 @@ jQuery("#<portlet:namespace />Autorizado").hide();
 
 <script type="text/javascript">
 
+<% if (editarReferenciaCompras) { %>
+jQuery('#<portlet:namespace />codigoprestacion').val(jQuery('#<portlet:namespace />codigoSeguimiento_filtro_edit').val());
+<% } %>
+
 filtrarLetraComprobanteEdicion();
 cambiorecuperableEdicion();
+
+function <portlet:namespace />actualizarSeleccionCompras(edicion, tipo, codigo, descripcion, idPrestacion) {
+    var sufijo = edicion ? '_edit' : '';
+    var campoCodigo = jQuery('#<portlet:namespace />codigoSeguimiento_filtro' + sufijo);
+    var campoDescripcion = jQuery('#<portlet:namespace />descripcionSeguimiento_filtro' + sufijo);
+    campoCodigo.val(codigo);
+    campoDescripcion.val(descripcion);
+    jQuery('#<portlet:namespace />nom_seleccionado' + sufijo).val(tipo ? '1' : '-1');
+    jQuery('#<portlet:namespace />tipoNomenclador' + sufijo).val(tipo || '0');
+    if (edicion) {
+        jQuery('#<portlet:namespace />id_prestacion_nomenclador_edit').val(idPrestacion || 0);
+    }
+    if (edicion && tipo) {
+        campoCodigo[0].defaultValue = codigo;
+        campoDescripcion[0].defaultValue = descripcion;
+    }
+}
+
+function <portlet:namespace />referenciaEdicionComprasConfirmada() {
+    var modo = jQuery('#<portlet:namespace />nom_seleccionado_edit').val();
+    var codigo = jQuery('#<portlet:namespace />codigoSeguimiento_filtro_edit');
+    var descripcion = jQuery('#<portlet:namespace />descripcionSeguimiento_filtro_edit');
+    var idPrestacion = jQuery('#<portlet:namespace />id_prestacion_nomenclador_edit').val();
+    return (modo == '0' || (modo == '1' && idPrestacion > 0)) && codigo.val() == codigo[0].defaultValue
+        && descripcion.val() == descripcion[0].defaultValue;
+}
 
 function <portlet:namespace />confirmarComprobanteOTR() {
     var cpbteTipo = jQuery('#<portlet:namespace />comprobante_tipo_edicion').val();
@@ -445,20 +483,16 @@ function <portlet:namespace />confirmarComprobanteOTR() {
         && confirm('¿Desea asignar el mismo Comprobante, Letra, Sucursal y Número al resto de las prestaciones con OTR de este reclamo?');
 }
 
-var numeroComprobanteComprasOriginal = jQuery('#<portlet:namespace />comprobante_nro_edicion').val();
-var fechaComprobanteComprasOriginal = [
-    jQuery('#<portlet:namespace />fechaComprobanteDiaEdicion').val(),
-    jQuery('#<portlet:namespace />fechaComprobanteMesEdicion').val(),
-    jQuery('#<portlet:namespace />fechaComprobanteAnioEdicion').val()
-].join('/');
-
 function <portlet:namespace />confirmarDatosComprobanteCompras(params) {
-    if (<%=hayOtrasPrestacionesCompras%>) {
-        params.aplicarNumeroCompras = params.cpbte_nro != numeroComprobanteComprasOriginal
-            && confirm('¿Desea asignar el mismo Número al resto de las prestaciones de este reclamo?');
-        params.aplicarFechaCompras = [params.cpbte_dia, params.cpbte_mes, params.cpbte_anio].join('/') != fechaComprobanteComprasOriginal
-            && confirm('¿Desea asignar la misma Fecha de Emisión al resto de las prestaciones de este reclamo?');
+    if (!<%=hayOtrasPrestacionesCompras%>) {
+        return false;
     }
+    params.aplicarComprobanteCompras = confirm(
+        '¿Aplicar el emisor con CUIT ' + params.cpbte_cuit + ' (sucursal ' + params.cpbte_cuit_sucursal +
+        ') y los datos del comprobante a todas las prestaciones activas de este reclamo?\n\n' +
+        'Aceptar copia el emisor, el tipo de comprobante, la letra, el punto de venta, el número y la fecha de emisión. ' +
+        'Cancelar guarda solo la prestación editada.');
+    return true;
 }
 
 function calculatotalEdicion(){

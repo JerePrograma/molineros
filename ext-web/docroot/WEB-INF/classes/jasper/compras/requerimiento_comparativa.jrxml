@@ -151,7 +151,7 @@
                 <reportElement x="0" y="2" width="802" height="28"/>
                 <box padding="0"><pen lineWidth="0.0"/></box>
                 <textElement><font size="8"/></textElement>
-                <text><![CDATA[Unidad: cantidad solicitada.
+                <text><![CDATA[Unidad: cantidad adjudicada cuando hay una oferta ganadora desglosada. En los demás casos, cantidad solicitada.
 IVA e IIBB: importes adicionales. Un total parcial incluye sólo prestaciones con cantidad e importe cargados.]]></text>
             </staticText>
         </band>

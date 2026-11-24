@@ -38,7 +38,8 @@ $sources=@(
  'test\compras\fixtures\datos\ComprasFuenteDatosFixture.java',
  'test\compras\fixtures\configuracion\ConfiguracionComprasDatosFixture.java',
  'test\compras\ComprasDocumentosPermisoAltaTest.java',
- 'test\compras\ComprasDocumentosTransaccionTest.java'
+ 'test\compras\FuncionesComprasFixture.java',
+    'test\compras\ComprasDocumentosTransaccionTest.java'
 ) | ForEach-Object {Join-Path $repoPath $_}
 $sourcepath=@('ext-impl\src','ext-service\src','ext-web\docroot\WEB-INF\src') | ForEach-Object {Join-Path $repoPath $_}
 [IO.File]::WriteAllLines((Join-Path $artifactPath 'contexto.txt'),@(

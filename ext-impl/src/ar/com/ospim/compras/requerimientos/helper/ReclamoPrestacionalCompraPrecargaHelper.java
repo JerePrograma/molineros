@@ -1870,7 +1870,31 @@ public final class ReclamoPrestacionalCompraPrecargaHelper {
         if (posicion != prestaciones.size()) {
             throw new Exception("La precarga no coincide con los detalles persistidos.");
         }
-        contexto.definirDetallesOrigen(origen);
+        contexto.definirDetallesOrigen(origen, requerimiento.getDetalles());
+    }
+
+    /** Formularios anteriores identifican la seleccion por tipo y codigo. */
+    private static int buscarIdNomencladorEdicion(int tipo, String codigo) throws Exception {
+        int idSeleccionado = 0;
+        String codigoExacto = WebKeysCompras.trimToNull(codigo);
+        if (tipo <= 0 || codigoExacto == null) {
+            throw new Exception("Falta el tipo o el codigo del nomenclador seleccionado.");
+        }
+        List<Nomenclador> candidatos = BusquedaRequerimientoCompraServiceUtil
+                .buscarNomencladoresCandidatos(Integer.valueOf(tipo), null, codigoExacto);
+        for (Nomenclador candidato : candidatos) {
+            if (candidato.getId_tipo_nomenclador() == tipo && candidato.getBaja_fecha() == null
+                    && codigoExacto.equals(WebKeysCompras.trimToNull(candidato.getCodigo()))) {
+                if (idSeleccionado > 0 && idSeleccionado != candidato.getId_prestacion()) {
+                    throw new Exception("El tipo y codigo identifican mas de una prestacion activa.");
+                }
+                idSeleccionado = candidato.getId_prestacion();
+            }
+        }
+        if (idSeleccionado <= 0) {
+            throw new Exception("La seleccion no coincide con el nomenclador vigente.");
+        }
+        return idSeleccionado;
     }
 
     /** La validacion de contexto HTTP/usuario ya se ejecuta en ReclamosBaseAction. */
@@ -1900,10 +1924,16 @@ public final class ReclamoPrestacionalCompraPrecargaHelper {
                 .getRequerimientoCompra(contexto.getIdRequerimientoCompra());
         validarRequerimiento(requerimiento, contexto);
         RequerimientoCompraDetalle origen = encontrarDetalleOrigen(requerimiento, idDetalle.intValue());
+        contexto.validarDetalleOrigen(origen);
         Nomenclador canonicoOrigen = origen.tieneNomenclador()
                 ? BusquedaRequerimientoCompraServiceUtil.obtenerNomencladorCanonico(
                     origen.getIdPrestacionInt()) : null;
         String codigoRecibido = codigo != null ? codigo.trim() : "";
+        if (nomSeleccionado == 1 && idResuelto <= 0) {
+            idResuelto = buscarIdNomencladorEdicion(tipo, codigoRecibido);
+        } else if (nomSeleccionado != 1 && idResuelto > 0 && idResuelto != prestacion.getId_prestacion()) {
+            throw new Exception("La referencia informada no pertenece a la fila en edicion.");
+        }
         if (origen.tieneNomenclador() && idMedicamentoRecibido > 0) {
             throw new Exception("Una referencia canonica de Compras no puede sustituirse por un medicamento.");
         }
@@ -1931,7 +1961,8 @@ public final class ReclamoPrestacionalCompraPrecargaHelper {
         if (idMedicamentoRecibido > 0) {
             throw new Exception("La seleccion de nomenclador no puede contener un medicamento.");
         }
-        if (canonicoOrigen != null && tipo == canonicoOrigen.getId_tipo_nomenclador()
+        if (canonicoOrigen != null && idResuelto == origen.getIdPrestacionInt()
+                && tipo == canonicoOrigen.getId_tipo_nomenclador()
                 && codigoRecibido.equals(canonicoOrigen.getCodigo() != null
                     ? canonicoOrigen.getCodigo().trim() : "")) {
             validarReferenciaPersistida(origen, canonicoOrigen);

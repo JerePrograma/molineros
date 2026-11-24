@@ -1,4 +1,5 @@
 import ar.com.ospim.autorizaciones.beans.Nomenclador;
+import ar.com.ospim.compras.requerimientos.beans.RequerimientoCompraDetalle;
 import ar.com.ospim.compras.requerimientos.beans.RequerimientoCompraSector;
 import ar.com.ospim.compras.requerimientos.beans.TipoPrestacionCompra;
 import ar.com.ospim.compras.requerimientos.beans.SectorNomencladorCompra;
@@ -99,6 +100,16 @@ public class ComprasAsociacionesConfiguracionTest {
         System.out.println("APROBADAS="+pruebas+"; alcance=Java aislado sin DB, UI ni persistencia historica");
     }
 
+    private static boolean rechazaDetalle(ar.com.ospim.compras.requerimientos.beans.ReclamoPrestacionalCompraContexto contexto,
+            RequerimientoCompraDetalle detalle) {
+        try {
+            contexto.validarDetalleOrigen(detalle);
+            return false;
+        } catch (Exception esperada) {
+            return true;
+        }
+    }
+
     private static void probarHistoricosYJdbc() throws Exception {
         ar.com.ospim.compras.requerimientos.beans.RequerimientoCompraDetalle origen =
                 new ar.com.ospim.compras.requerimientos.beans.RequerimientoCompraDetalle();
@@ -139,6 +150,60 @@ public class ComprasAsociacionesConfiguracionTest {
         contexto.definirDetallesOrigen(identidades);identidades.put(Integer.valueOf(1),Integer.valueOf(999));
         comprobar(contexto.getIdDetalleOrigen(1).intValue()==445,"Fila temporal1 conserva detalle445 con copia defensiva");
         comprobar(contexto.getIdDetalleOrigen(445)==null,"idRegistro no se trata como idDetalle");
+        boolean faltaReferencia = false;
+        try { contexto.validarDetalleOrigen(origen); } catch (Exception esperada) { faltaReferencia = true; }
+        comprobar(faltaReferencia, "Una sesion anterior exige reabrir para recuperar la referencia");
+
+        List<RequerimientoCompraDetalle> detalles = new ArrayList<RequerimientoCompraDetalle>();
+        detalles.add(origen);
+        identidades.clear();
+        identidades.put(Integer.valueOf(2), origen.getId());
+        origen.setCantidad(Integer.valueOf(10));
+        origen.setPrecioUnitarioEstimado(new java.math.BigDecimal("110.00"));
+        origen.setIdPrestador(Integer.valueOf(4));
+        origen.setPrestadorCuit("30-11111111-1");
+        contexto.definirDetallesOrigen(identidades, detalles);
+        origen.setPrecioUnitarioEstimado(new java.math.BigDecimal("110.0"));
+        origen.setPrestadorCuit("30111111111");
+        contexto.validarDetalleOrigen(origen);
+        contexto.validarDetallesOrigen(detalles);
+        comprobar(true, "Igual importe con otra escala e igual CUIT con otro formato conservan la adjudicacion");
+
+        origen.setCantidad(Integer.valueOf(11));
+        comprobar(rechazaDetalle(contexto, origen), "Cambiar la cantidad adjudicada invalida el borrador abierto");
+        origen.setCantidad(Integer.valueOf(10));
+        origen.setPrecioUnitarioEstimado(new java.math.BigDecimal("115"));
+        comprobar(rechazaDetalle(contexto, origen), "Cambiar el unitario adjudicado invalida el borrador abierto");
+        origen.setPrecioUnitarioEstimado(new java.math.BigDecimal("110"));
+        origen.setPrecioTotalEstimado(new java.math.BigDecimal("1099"));
+        comprobar(rechazaDetalle(contexto, origen), "Cambiar solamente el subtotal informado invalida el borrador abierto");
+        origen.setPrecioTotalEstimado(new java.math.BigDecimal("1100"));
+        origen.setIdPrestador(Integer.valueOf(5));
+        comprobar(rechazaDetalle(contexto, origen), "Cambiar el adjudicado invalida el borrador aun con iguales importes");
+        origen.setIdPrestador(Integer.valueOf(4));
+        origen.setPrestadorCuit("30111111112");
+        comprobar(rechazaDetalle(contexto, origen), "Cambiar el CUIT del adjudicado invalida el comprobante precargado");
+        origen.setPrestadorCuit("30111111111");
+        contexto.validarDetallesOrigen(detalles);
+
+        Integer idInicial = origen.getIdPrestacion();
+        origen.setIdPrestacion(Integer.valueOf(11452));
+        boolean edicionObsoleta = false;
+        boolean guardadoObsoleto = false;
+        try { contexto.validarDetalleOrigen(origen); } catch (Exception esperada) { edicionObsoleta = true; }
+        try { contexto.validarDetallesOrigen(detalles); } catch (Exception esperada) { guardadoObsoleto = true; }
+        comprobar(edicionObsoleta && guardadoObsoleto, "Mismo detalle y codigo con otro ID rechaza editar y confirmar borrador antiguo");
+
+        origen.setIdPrestacion(idInicial);
+        detalles.add(new RequerimientoCompraDetalle(Integer.valueOf(447)));
+        boolean incorporacion = false;
+        try { contexto.validarDetallesOrigen(detalles); } catch (Exception esperada) { incorporacion = true; }
+        comprobar(incorporacion, "Un detalle incorporado requiere recargar todas las prestaciones del RP");
+        detalles.clear();
+        boolean eliminacion = false;
+        try { contexto.validarDetallesOrigen(detalles); } catch (Exception esperada) { eliminacion = true; }
+        comprobar(eliminacion, "Un detalle quitado requiere recargar el borrador antes de confirmar");
+
         final List<String> valores=new ArrayList<String>();valores.add("uno");
         final boolean[] cierres=new boolean[3];final boolean[] fallo=new boolean[1];
         java.sql.Connection con=(java.sql.Connection)Proxy.newProxyInstance(
@@ -146,7 +211,7 @@ public class ComprasAsociacionesConfiguracionTest {
                 new InvocationHandler(){public Object invoke(Object proxy,Method method,Object[] args)throws Throwable{
             if("close".equals(method.getName())){cierres[0]=true;return null;}
             if("prepareStatement".equals(method.getName())){
-                if(!"SELECT valor FROM public.system_config WHERE id = ?".equals(args[0]))throw new Exception("SQLinesperado");
+                if(!"SELECT * FROM compras.consulta_configuracion(?)".equals(args[0]))throw new Exception("SQLinesperado");
                 return Proxy.newProxyInstance(ComprasAsociacionesConfiguracionTest.class.getClassLoader(),
                     new Class[]{java.sql.PreparedStatement.class},new InvocationHandler(){
                     public Object invoke(Object proxy,Method method,Object[] args)throws Throwable{

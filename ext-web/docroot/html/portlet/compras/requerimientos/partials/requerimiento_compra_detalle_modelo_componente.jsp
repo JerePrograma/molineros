@@ -126,9 +126,14 @@ boolean usuarioPuedeEliminarDetalle =
         )
         && reqDetalle.puedeEliminarDetalle();
 
+boolean detalleSinRpNiOrden = reqDetalle.getIdRequerimientoCompra() <= 0
+        || Boolean.TRUE.equals(request.getAttribute(
+                RequerimientoCompraRenderActionUtil.ATTR_DETALLE_SIN_RP_NI_ORDEN));
+
 boolean puedeEliminarDetalle =
         usuarioPuedeEliminarDetalle
-        && !soloLecturaDetalle;
+        && detalleSinRpNiOrden
+        && (!soloLecturaDetalle || reqDetalle.isCotizado());
 
 boolean usuarioPuedeCotizarDetalle =
         puedeEditarCotizacionAttr instanceof Boolean
@@ -142,6 +147,7 @@ boolean usuarioPuedeCotizarDetalle =
 
 boolean puedeABMDetalle =
         usuarioPuedeABMDetalle
+        && detalleSinRpNiOrden
         && !soloLecturaDetalle;
 
 boolean puedeCotizarDetalle =

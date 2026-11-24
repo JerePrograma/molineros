@@ -87,15 +87,8 @@ public final class ActualizarContactoAfiliadoCompraToken {
             );
         }
 
-        String token = ParamUtil.getString(request, PARAM_TOKEN);
-        PortletSession session = request.getPortletSession();
-        Contexto contexto;
-
-        synchronized (session) {
-            contexto = obtenerContextos(session).valores.get(token);
-        }
-
-        if (WebKeysCompras.isEmpty(token) || contexto == null) {
+        Contexto contexto = obtenerContexto(request);
+        if (contexto == null) {
             throw new Exception(
                     "La pantalla de Compras esta desactualizada."
             );
@@ -122,18 +115,26 @@ public final class ActualizarContactoAfiliadoCompraToken {
             String cuilTitular,
             int integrante) throws Exception {
         validar(request, cuilTitular, integrante);
-        PortletSession session = request.getPortletSession();
-        Contexto contexto;
-        synchronized (session) {
-            contexto = obtenerContextos(session).valores.get(
-                    ParamUtil.getString(request, PARAM_TOKEN));
-        }
+        Contexto contexto = obtenerContexto(request);
         if (contexto == null || !contexto.suministro
                 || contexto.idRequerimientoCompra <= 0) {
             throw new Exception(
                     "La pantalla no corresponde a la gestion de una Orden de Compra.");
         }
         return contexto.idRequerimientoCompra;
+    }
+
+    static boolean esDeSuministro(RenderRequest request) {
+        Contexto contexto = obtenerContexto(request);
+        return contexto != null && contexto.suministro;
+    }
+
+    private static Contexto obtenerContexto(RenderRequest request) {
+        PortletSession session = request.getPortletSession(false);
+        if (session == null) return null;
+        synchronized (session) {
+            return obtenerContextos(session).valores.get(ParamUtil.getString(request, PARAM_TOKEN));
+        }
     }
 
     public static void vincular(

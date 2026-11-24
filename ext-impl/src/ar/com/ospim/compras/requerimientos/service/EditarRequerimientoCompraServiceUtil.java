@@ -404,6 +404,11 @@ public class EditarRequerimientoCompraServiceUtil {
         }
 
         public java.util.List<ar.com.ospim.compras.requerimientos.beans.RequerimientoCompraComparativa>
+                listarComparativas(int id, int idPrestador) throws Exception {
+            return delegate.listarComparativas(id, idPrestador);
+        }
+
+        public java.util.List<ar.com.ospim.compras.requerimientos.beans.RequerimientoCompraComparativa>
                 listarComparativasParaRecuperacion(int id) throws Exception {
             return delegate.listarComparativasParaRecuperacion(id);
         }

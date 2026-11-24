@@ -3,6 +3,7 @@ import ar.com.ospim.compras.requerimientos.beans.RequerimientoCompra;
 import ar.com.ospim.compras.requerimientos.beans.RequerimientoCompraDetalle;
 import ar.com.ospim.compras.requerimientos.beans.RequerimientoCompraComparativa;
 import ar.com.ospim.compras.requerimientos.beans.RequerimientoCompraComparativaDetalle;
+import ar.com.ospim.compras.requerimientos.helper.RequerimientoCompraComparativaHelper;
 import ar.com.ospim.compras.requerimientos.beans.RequerimientoCompraReclamoPrestacional;
 import ar.com.ospim.compras.requerimientos.beans.RequerimientoCompraPresupuesto;
 import ar.com.ospim.compras.requerimientos.service.BusquedaRequerimientoCompraServiceUtil;
@@ -68,6 +69,7 @@ public class ComprasAutorizacionEmailTest {
         try {
             probarSeparadoresFinales();
             probarMime();
+            probarOrdenMedicaCifrada();
             probarClaveVaciaNoBloquea();
             probarEnvio();
             probarConfiguracion();
@@ -126,6 +128,30 @@ public class ComprasAutorizacionEmailTest {
         comprobarParte(mime.getBodyPart(7), f.documentos.get(Long.valueOf(701)).adjuntoEsperado());
         comprobarParte(mime.getBodyPart(8), f.documentos.get(Long.valueOf(702)).adjuntoEsperado());
         aprobado("MIME_REAL_OCHO_ADJUNTOS_SIN_OC_CONSERVA_PRESUPUESTOS_NOMBRES_FORMATOS_Y_BYTES");
+    }
+
+    private static void probarOrdenMedicaCifrada() throws Exception {
+        for (int caso = 0; caso < 3; caso++) {
+            Fixture f = new Fixture();
+            f.prepararAdjuntosProductivos();
+            f.requerimiento.setEstado(6); f.estadoPersistido = 6;
+            DocumentoSimulado orden = f.documentos.get(Long.valueOf(802));
+            byte[] original = pdf("Orden de prueba", caso == 1 ? "lectura" : "");
+            orden.contenido = caso == 2 ? Arrays.copyOf(original, original.length / 2)
+                    : (byte[]) original.clone();
+            f.reintentarNotificacion(ID, "usuario-prueba", contexto());
+            if (caso < 2) {
+                verificar(f.envios == 1 && f.reservas == 1 && f.cambios == 0,
+                        "Una orden AES completa permite reintentar el aviso con o sin clave de apertura.");
+                Multipart mime = new Correo().multipart(f.cuerpo, f.pedidoEnviado, f.adjuntosEnviados);
+                comprobarParte(mime.getBodyPart(4),
+                        new AdjuntoOrdenMedica(original, orden.nombreOriginal, "application/pdf"));
+            } else {
+                verificar(f.envios == 0 && f.reservas == 0 && f.cambios == 0,
+                        "Una orden truncada impide reservar y enviar el aviso.");
+            }
+        }
+        aprobado("ORDEN_AES_CON_O_SIN_CLAVE_CONSERVA_BYTES_MIME_Y_RECHAZA_TRUNCADO");
     }
 
     private static void comprobarParte(BodyPart parte, AdjuntoOrdenMedica esperado) throws Exception {
@@ -562,8 +588,11 @@ public class ComprasAutorizacionEmailTest {
             if (caso <= 2 || caso == 10) {
                 verificar(f.envios == 1 && f.cambios == 0 && f.fichasGeneradas == 1,
                         "Adjuntos validos preparan correo del mismo RP existente: " + caso + "; visible=" + f.getAdvertenciaNotificacion());
-                verificar(f.comparativasGeneradas == (caso == 0 ? 0 : 1),
-                        "Reutiliza comparativa valida; solo reconstruye ante ausencia tipificada.");
+                verificar(f.comparativasGeneradas == 1, "Genera la comparativa vigente para el envio.");
+                if (caso == 0) {
+                    verificar(Arrays.equals(f.comparativaGenerada, f.adjuntosEnviados.get(0).getContenido()),
+                            "El correo usa el PDF vigente aunque el adjunto anterior exista.");
+                }
                 String nombre = f.adjuntosEnviados.get(0).getNombre();
                 verificar((nombre.indexOf("copia_actual") >= 0) == (caso > 0),
                         "Comparativa reconstruida se identifica como actual, historica conserva nombre.");
@@ -578,7 +607,37 @@ public class ComprasAutorizacionEmailTest {
             verificar(f.relacion.getIdReclamoPrestacionalInt() == 68180 && f.requerimiento.getIdPrestadorAdjudicadoInt() == 92967,
                     "Preparar documentos conserva vinculo RP y adjudicado.");
         }
-        aprobado("COMPARATIVA_ACTUAL_SOLO_POR_AUSENCIA_ORIGINALES_NO_SE_RECONSTRUYEN");
+        Fixture f = new Fixture();
+        f.prepararAdjuntosProductivos();
+        f.requerimiento.setEstado(6); f.estadoPersistido = 6;
+        f.cotizaciones.clear();
+        f.reintentarNotificacion(ID, "usuario-prueba", contexto());
+        verificar(f.envios == 1 && Arrays.equals(f.documentos.get(Long.valueOf(801)).contenido,
+                f.adjuntosEnviados.get(0).getContenido()), "Sin datos estructurados adjunta el historico validado.");
+
+        f = new Fixture(); f.prepararAdjuntosProductivos();
+        f.requerimiento.setEstado(6); f.estadoPersistido = 6;
+        f.fallaComparativaGeneracion = true;
+        f.reintentarNotificacion(ID, "usuario-prueba", contexto());
+        verificar(f.envios == 0 && f.reservas == 0 && f.comparativasGeneradas == 1,
+                "Un fallo al generar no habilita el envio de la version archivada.");
+
+        f = new Fixture(); f.prepararAdjuntosProductivos();
+        f.requerimiento.setEstado(6); f.estadoPersistido = 6;
+        f.documentos.get(Long.valueOf(801)).contenido = new byte[] {1, 2, 3};
+        f.reintentarNotificacion(ID, "usuario-prueba", contexto());
+        verificar(f.envios == 0 && f.reservas == 0 && f.comparativasGeneradas == 0,
+                "El PDF archivado corrupto se informa antes de preparar el correo.");
+
+        f = new Fixture(); f.prepararAdjuntosProductivos();
+        f.requerimiento.setEstado(6); f.estadoPersistido = 6;
+        f.comparativaEntrada = null;
+        f.cotizaciones.get(0).getDetalles().get(0).setIdPrestacion(125);
+        f.reintentarNotificacion(ID, "usuario-prueba", contexto());
+        verificar(f.envios == 1 && f.comparativasGeneradas == 1
+                && f.adjuntosEnviados.get(0).getNombre().indexOf("copia_actual") >= 0,
+                "Reconstruye con prestaciones vigentes si un oferente solo cotizo una retirada.");
+        aprobado("COMPARATIVA_VIGENTE_HISTORICA_SIN_DESGLOSE_Y_RECUPERACION_POR_AUSENCIA");
     }
 
     private static void probarSnapshotConcurrente() throws Exception {
@@ -735,9 +794,17 @@ public class ComprasAutorizacionEmailTest {
     }
 
     private static byte[] pdf(String texto) throws Exception {
+        return pdf(texto, null);
+    }
+
+    private static byte[] pdf(String texto, String claveApertura) throws Exception {
         ByteArrayOutputStream salida = new ByteArrayOutputStream();
         Document documento = new Document();
-        PdfWriter.getInstance(documento, salida);
+        PdfWriter writer = PdfWriter.getInstance(documento, salida);
+        if (claveApertura != null) {
+            writer.setEncryption(claveApertura.getBytes("ISO-8859-1"), "propietario".getBytes("ISO-8859-1"),
+                    PdfWriter.ALLOW_PRINTING, PdfWriter.ENCRYPTION_AES_128);
+        }
         documento.open();
         documento.add(new Paragraph(texto));
         documento.close();
@@ -884,6 +951,7 @@ public class ComprasAutorizacionEmailTest {
         boolean ordenesProductivas;
         boolean fallaComparativaConsulta;
         boolean fallaComparativaGeneracion;
+        byte[] comparativaGenerada;
         boolean fallaFicha;
         boolean cambioDurantePreparacion;
         boolean permisoCarpetaPedido = true;
@@ -1007,7 +1075,9 @@ public class ComprasAutorizacionEmailTest {
         protected byte[] generarComparativaActual(int id) throws Exception {
             comparativasGeneradas++;
             if (fallaComparativaGeneracion) throw new IllegalArgumentException("Guarde la comparativa antes de imprimir.");
-            return pdf("Comparativa actual de prueba");
+            if (cotizaciones.isEmpty()) throw new RequerimientoCompraComparativaHelper.SinComparativaGuardadaException("Sin comparativa estructurada.");
+            comparativaGenerada = pdf("Comparativa actual de prueba");
+            return comparativaGenerada;
         }
         protected void validarCarpetaPedidoAusente(ar.com.ospim.compras.requerimientos.beans.RequerimientoCompraPedidoCotizacion pedido, ThemeDisplay contexto) throws Exception {
             if (!permisoCarpetaPedido) throw new com.liferay.portal.security.auth.PrincipalException("Sin VIEW sobre carpeta del pedido.");

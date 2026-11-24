@@ -29,305 +29,15 @@ import java.util.HashMap;
  *
  * Regla de esta clase:
  * - abrir/cerrar conexiones;
- * - consultar tablas y padrones mediante SELECT parametrizados;
+ * - invocar funciones PostgreSQL parametrizadas;
  * - parametrizar;
  * - mapear ResultSet a beans.
  *
  * No contiene validaciones funcionales ni reglas de negocio.
  */
 public class BusquedaRequerimientoCompraServiceImpl {
-
-    private static final String SQL_AFILIADO_VIGENTE =
-            "SELECT a.cuil_titular AS afiliado_cuil_titular,a.inte AS afiliado_int,a.id_ospim AS afiliado_id_ospim,a.nombre "
-                    + "AS afiliado_nombre, a.apellido AS afiliado_apellido, NULLIF(concat_ws(', "
-                    + "',NULLIF(btrim(a.apellido),''),NULLIF(btrim(a.nombre),'')),'')::VARCHAR AS afiliado_nombre_apellido, "
-                    + "a.documento_tipo AS afiliado_documento_tipo,a.docu_numero AS afiliado_documento_nro, NULLIF(concat_ws(' "
-                    + "',NULLIF(btrim(a.documento_tipo),''),NULLIF(btrim(a.docu_numero),'')),'')::VARCHAR AS afiliado_documento, "
-                    + "NULLIF(concat_ws(' ',NULLIF(btrim(dom.calle),''),dom.numero::VARCHAR, CASE WHEN NULLIF(btrim(dom.piso),'') IS "
-                    + "NOT NULL THEN 'Piso '||btrim(dom.piso) END, CASE WHEN NULLIF(btrim(dom.depto),'') IS NOT NULL THEN 'Dto "
-                    + "'||btrim(dom.depto) END),'')::VARCHAR AS afiliado_direccion, loc.detalle::VARCHAR AS "
-                    + "afiliado_localidad,prov.detalle::VARCHAR AS afiliado_provincia, NULLIF(concat_ws(' "
-                    + "',NULLIF(btrim(dom.cod_area_celular),''),NULLIF(btrim(dom.celular),'')),'')::VARCHAR AS afiliado_celular, "
-                    + "NULLIF(concat_ws(' ',NULLIF(btrim(dom.cod_area_telefono),''),NULLIF(btrim(dom.telefono),'')),'')::VARCHAR AS "
-                    + "afiliado_telefono, a.email AS afiliado_email,a.id_seccional AS afiliado_id_seccional,sec.descripcion AS "
-                    + "afiliado_seccional_descripcion FROM public.afiliado a LEFT JOIN public.seccional sec ON "
-                    + "sec.id_seccional=a.id_seccional LEFT JOIN LATERAL (SELECT ad.* FROM public.afi_domicilio ad WHERE "
-                    + "ad.cuil_titular=a.cuil_titular AND (ad.inte=a.inte OR ad.inte=0) AND ad.domi_tipo='P' AND "
-                    + "ad.alta_usr<>'datosveraz' AND ad.baja_fecha IS NULL ORDER BY CASE WHEN ad.inte=a.inte THEN 0 ELSE 1 "
-                    + "END,ad.id_domicilio DESC LIMIT 1) dom ON TRUE LEFT JOIN public.localidad loc ON loc.id_localidad=dom.localidad "
-                    + "LEFT JOIN public.provincia prov ON prov.id_provincia=dom.provincia WHERE a.cuil_titular=? AND a.inte=? AND "
-                    + "a.baja_fecha IS NULL FOR SHARE OF a";
-
-    private static final String SQL_CABECERA_COLUMNAS =
-            "r.id_requerimiento AS id,r.alta_fecha,r.alta_usr,r.modi_fecha,r.modi_usr,r.baja_fecha,r.baja_usr, "
-                    + "r.afiliado_cuil_titular,r.afiliado_int,a.id_ospim AS afiliado_id_ospim,a.nombre AS afiliado_nombre, a.apellido "
-                    + "AS afiliado_apellido, CASE WHEN a.cuil_titular IS NULL AND r.afiliado_cuil_titular IS NOT NULL THEN '[AFILIADO "
-                    + "NO RESUELTO]' ELSE NULLIF(concat_ws(', ',NULLIF(btrim(a.apellido),''),NULLIF(btrim(a.nombre),'')),'') "
-                    + "END::VARCHAR AS afiliado_nombre_apellido, a.documento_tipo AS afiliado_documento_tipo,a.docu_numero AS "
-                    + "afiliado_documento_nro, NULLIF(concat_ws(' "
-                    + "',NULLIF(btrim(a.documento_tipo),''),NULLIF(btrim(a.docu_numero),'')),'')::VARCHAR AS afiliado_documento, "
-                    + "NULLIF(concat_ws(' ',NULLIF(btrim(dom.calle),''),dom.numero::VARCHAR, CASE WHEN NULLIF(btrim(dom.piso),'') IS "
-                    + "NOT NULL THEN 'Piso '||btrim(dom.piso) END, CASE WHEN NULLIF(btrim(dom.depto),'') IS NOT NULL THEN 'Dto "
-                    + "'||btrim(dom.depto) END),'')::VARCHAR AS afiliado_direccion, loc.detalle::VARCHAR AS "
-                    + "afiliado_localidad,prov.detalle::VARCHAR AS afiliado_provincia, NULLIF(concat_ws(' "
-                    + "',NULLIF(btrim(dom.cod_area_celular),''),NULLIF(btrim(dom.celular),'')),'')::VARCHAR AS afiliado_celular, "
-                    + "NULLIF(concat_ws(' ',NULLIF(btrim(dom.cod_area_telefono),''),NULLIF(btrim(dom.telefono),'')),'')::VARCHAR AS "
-                    + "afiliado_telefono, a.email AS afiliado_email,a.id_seccional AS afiliado_id_seccional,sec.descripcion AS "
-                    + "afiliado_seccional_descripcion, r.id_sector,s.descripcion AS "
-                    + "sector_descripcion,s.requiere_afiliado,r.cargo_ospim,r.cargo_tercerizadora, "
-                    + "r.id_tercerizadora,r.recupero,r.surge,r.legales,r.observaciones,r.observacion_interna,r.motivo_baja, r.estado "
-                    + "AS id_estado,NULL::VARCHAR AS estado_descripcion";
-
-    private static final String SQL_CABECERA_JOINS =
-            "JOIN compras.sector_requerimiento s ON s.id_sector=r.id_sector LEFT JOIN public.afiliado a ON "
-                    + "a.cuil_titular=r.afiliado_cuil_titular AND a.inte=r.afiliado_int LEFT JOIN public.seccional sec ON "
-                    + "sec.id_seccional=a.id_seccional LEFT JOIN LATERAL (SELECT ad.* FROM public.afi_domicilio ad WHERE "
-                    + "ad.cuil_titular=a.cuil_titular AND (ad.inte=a.inte OR ad.inte=0) AND ad.domi_tipo='P' AND "
-                    + "ad.alta_usr<>'datosveraz' AND ad.baja_fecha IS NULL ORDER BY CASE WHEN ad.inte=a.inte THEN 0 ELSE 1 "
-                    + "END,ad.id_domicilio DESC LIMIT 1) dom ON TRUE LEFT JOIN public.localidad loc ON loc.id_localidad=dom.localidad "
-                    + "LEFT JOIN public.provincia prov ON prov.id_provincia=dom.provincia";
-
-    private static final String SQL_CABECERA_BASE =
-            "SELECT " + SQL_CABECERA_COLUMNAS + " FROM compras.requerimiento r " + SQL_CABECERA_JOINS;
-
-    private static final String SQL_DETALLE_COLUMNAS =
-            "d.id_detalle AS id,d.id_requerimiento,d.tipo_item,d.id_tipo_prestacion,tp.descripcion::VARCHAR AS "
-                    + "tipo_prestacion, CASE WHEN d.tipo_item='MEDICAMENTO' THEN "
-                    + "COALESCE(m.troquel::VARCHAR,m.id_medicamento::VARCHAR) ELSE n.codigo END::VARCHAR AS codigo_item, CASE WHEN "
-                    + "d.tipo_item='MEDICAMENTO' AND m.id_medicamento IS NULL THEN '[MEDICAMENTO NO RESUELTO]' WHEN "
-                    + "d.tipo_item='MEDICAMENTO' THEN NULLIF(btrim(concat_ws(' "
-                    + "',NULLIF(btrim(m.nombre),''),NULLIF(btrim(m.presentacion),''))),'') WHEN d.tipo_item='NOMENCLADOR' AND "
-                    + "n.id_prestacion IS NULL THEN '[PRESTACION NO RESUELTA]' WHEN d.tipo_item='NOMENCLADOR' THEN n.descripcion ELSE "
-                    + "d.descripcion_nomenclador END::VARCHAR AS descripcion_item, "
-                    + "d.id_prestacion,n.id_tipo_nomenclador,n.codigo::VARCHAR AS codigo_nomenclador,n.descripcion::VARCHAR AS "
-                    + "descripcion_nomenclador, d.id_medicamento,m.troquel::INTEGER AS troquel, NULLIF(btrim(concat_ws(' "
-                    + "',NULLIF(btrim(m.nombre),''),NULLIF(btrim(m.presentacion),''))),'')::VARCHAR AS nombre_medicamento, "
-                    + "d.cantidad,d.precio_unitario_estimado,d.precio_total_estimado,d.id_prestador,p.cuit::VARCHAR AS prestador_cuit, "
-                    + "CASE WHEN d.id_prestador IS NOT NULL AND p.id_prestador IS NULL THEN '[PRESTADOR NO RESUELTO]' ELSE "
-                    + "p.descripcion END::VARCHAR AS prestador_razon_social,d.observaciones";
-
-    private static final String SQL_DETALLE_FROM =
-            "FROM compras.requerimiento_detalle d LEFT JOIN compras.tipo_prestacion tp ON "
-                    + "tp.id_tipo_prestacion=d.id_tipo_prestacion LEFT JOIN autorizaciones.nomenclador n ON "
-                    + "n.id_prestacion=d.id_prestacion AND d.tipo_item='NOMENCLADOR' LEFT JOIN public.medicamentos m ON "
-                    + "m.id_medicamento=d.id_medicamento AND d.tipo_item='MEDICAMENTO' LEFT JOIN public.prestador p ON "
-                    + "p.id_prestador=d.id_prestador";
-
-    private static final String SQL_DETALLE_BASE =
-            "SELECT " + SQL_DETALLE_COLUMNAS + " " + SQL_DETALLE_FROM + " WHERE d.baja_fecha IS NULL";
-
-    private static final String SQL_BUSCAR_REQUERIMIENTOS_FILTRADOS =
-            "SELECT rb.* FROM (" + SQL_CABECERA_BASE + ") rb CROSS JOIN (SELECT q.*, NULLIF(upper(btrim(q.p_texto)), '') A"
-                    + "S v_texto, NULLIF(regexp_replace(COALESCE(q.p_afiliado_cuil_titular, ''), '[^0-9]', '', 'g'), '') AS v_cuil FR"
-                    + "OM (SELECT ?::INTEGER AS p_estado, ?::INTEGER AS p_sector, ?::VARCHAR AS p_afiliado_cuil_titular, ?::INTEGER A"
-                    + "S p_afiliado_int, ?::VARCHAR AS p_id_tercerizadora, ?::BOOLEAN AS p_recupero, ?::BOOLEAN AS p_surge, ?::VARCHA"
-                    + "R AS p_texto, ?::DATE AS p_fecha_alta_desde, ?::DATE AS p_fecha_alta_hasta, ?::INTEGER AS p_id_requerimiento_c"
-                    + "ompra, ?::INTEGER AS p_estado_anulado) q) p WHERE (rb.baja_fecha IS NULL OR rb.id_estado = p.p_estado_anulado)"
-                    + " AND ( p.p_estado IS NULL OR rb.id_estado = p.p_estado ) AND ( p.p_sector IS NULL OR rb.id_sector = p.p_sector"
-                    + " ) AND ( p.p_id_requerimiento_compra IS NULL OR rb.id = p.p_id_requerimiento_compra ) AND ( p.v_cuil IS NULL O"
-                    + "R regexp_replace( COALESCE( rb.afiliado_cuil_titular, '' ), '[^0-9]', '', 'g' ) LIKE '%' || p.v_cuil || '%' ) "
-                    + "AND ( p.p_afiliado_int IS NULL OR rb.afiliado_int = p.p_afiliado_int ) AND ( NULLIF( btrim(p.p_id_tercerizador"
-                    + "a), '' ) IS NULL OR upper( COALESCE( rb.id_tercerizadora, '' ) ) = upper( btrim(p.p_id_tercerizadora) ) ) AND "
-                    + "( p.p_recupero IS NULL OR rb.recupero = p.p_recupero ) AND ( p.p_surge IS NULL OR rb.surge = p.p_surge ) AND ("
-                    + " p.p_fecha_alta_desde IS NULL OR rb.alta_fecha >= p.p_fecha_alta_desde ) AND ( p.p_fecha_alta_hasta IS NULL OR"
-                    + " rb.alta_fecha < p.p_fecha_alta_hasta + INTERVAL '1 day' ) AND ( p.v_texto IS NULL OR rb.id::VARCHAR = btrim(p"
-                    + ".p_texto) OR upper( COALESCE( rb.observaciones, '' ) ) LIKE '%' || p.v_texto || '%' OR upper( COALESCE( rb.sec"
-                    + "tor_descripcion, '' ) ) LIKE '%' || p.v_texto || '%' OR upper( COALESCE( rb.afiliado_nombre_apellido, '' ) ) L"
-                    + "IKE '%' || p.v_texto || '%' OR upper( COALESCE( rb.afiliado_documento, '' ) ) LIKE '%' || p.v_texto || '%' OR "
-                    + "EXISTS ( SELECT 1 FROM (" + SQL_DETALLE_BASE + ") d WHERE d.id_requerimiento = rb.id AND ( upper( COALESCE( d.tipo_item, '' ) ) LIKE '%' || p.v_texto || '%' OR upper( COALESCE(d.codigo_nomencl"
-                    + "ador, '') ) LIKE '%' || p.v_texto || '%' OR upper( COALESCE(d.descripcion_nomenclador, '') ) LIKE '%' || p.v_t"
-                    + "exto || '%' OR upper( COALESCE(d.nombre_medicamento, '') ) LIKE '%' || p.v_texto || '%' OR COALESCE(d.troquel:"
-                    + ":VARCHAR, '') LIKE '%' || btrim(p.p_texto) || '%' OR upper( COALESCE( d.observaciones, '' ) ) LIKE '%' || p.v_"
-                    + "texto || '%' ) ) )";
-
-    private static final String SQL_BUSCAR_REQUERIMIENTOS =
-            SQL_BUSCAR_REQUERIMIENTOS_FILTRADOS + " ORDER BY rb.id DESC";
-
-    /* La entrada sin filtros pagina IDs antes de consultar los padrones. */
-    private static final String SQL_BUSCAR_REQUERIMIENTOS_INICIALES =
-            "WITH candidatos AS (SELECT r.id_requerimiento FROM compras.requerimiento r "
-                    + "JOIN compras.sector_requerimiento s ON s.id_sector=r.id_sector "
-                    + "WHERE (r.baja_fecha IS NULL OR r.estado=?)), pagina AS ("
-                    + "SELECT id_requerimiento FROM candidatos ORDER BY id_requerimiento DESC LIMIT ? OFFSET ?) "
-                    + "SELECT " + SQL_CABECERA_COLUMNAS + ",tot.total_registros FROM pagina pg "
-                    + "JOIN compras.requerimiento r ON r.id_requerimiento=pg.id_requerimiento " + SQL_CABECERA_JOINS
-                    + " CROSS JOIN (SELECT count(*) AS total_registros FROM candidatos) tot ORDER BY r.id_requerimiento DESC";
-
-    /* La cabecera resuelve el afiliado por referencia; los detalles conservan su evento. */
-    private static final String SQL_GET_REQUERIMIENTO_PERSISTIDO =
-            SQL_CABECERA_BASE + " WHERE r.id_requerimiento=?";
-
-    private static final String SQL_GET_DETALLES_PERSISTIDOS =
-            "SELECT d.*,d.id_detalle AS id,tp.descripcion::VARCHAR AS tipo_prestacion,"
-                    + "CASE WHEN d.tipo_item='MEDICAMENTO' THEN COALESCE(d.troquel::VARCHAR,d.id_medicamento::VARCHAR) "
-                    + "ELSE d.codigo_nomenclador END::VARCHAR AS codigo_item,"
-                    + "CASE WHEN d.tipo_item='MEDICAMENTO' THEN d.nombre_medicamento "
-                    + "ELSE d.descripcion_nomenclador END::VARCHAR AS descripcion_item,"
-                    + "NULL::VARCHAR AS prestador_cuit,NULL::VARCHAR AS prestador_razon_social "
-                    + "FROM compras.requerimiento_detalle d LEFT JOIN compras.tipo_prestacion tp "
-                    + "ON tp.id_tipo_prestacion=d.id_tipo_prestacion "
-                    + "WHERE d.id_requerimiento=? AND d.baja_fecha IS NULL ORDER BY d.id_detalle";
-
-    private static final String SQL_GET_REQUERIMIENTO = SQL_CABECERA_BASE + " WHERE r.id_requerimiento=?";
-    private static final String SQL_GET_REQUERIMIENTO_DETALLE =
-            SQL_DETALLE_BASE + " AND d.id_requerimiento=? ORDER BY d.id_detalle";
-
-    private static final String SQL_LISTAR_TIPOS_PRESTACION =
-            "SELECT t.id_tipo_prestacion,t.descripcion,t.id_sector,s.descripcion AS sector_descripcion FROM "
-                    + "compras.tipo_prestacion t JOIN compras.sector_requerimiento s ON s.id_sector=t.id_sector WHERE s.activo=TRUE "
-                    + "AND s.baja_fecha IS NULL ORDER BY t.id_tipo_prestacion";
-
-    private static final String SQL_GET_SECTOR =
-            "SELECT s.id_sector AS id,s.descripcion,s.requiere_afiliado FROM compras.sector_requerimiento s WHERE "
-                    + "s.id_sector=? AND s.activo=TRUE AND s.baja_fecha IS NULL";
-
-    private static final String SQL_BUSCAR_EMPRESAS_COTIZACION =
-            "WITH p AS (SELECT ?::VARCHAR AS cuit,?::VARCHAR AS descripcion,?::VARCHAR AS sucursal,?::INTEGER AS limite) "
-                    + "SELECT btrim(e.cuit)::VARCHAR AS cuit,btrim(e.sucursal)::VARCHAR AS sucursal,btrim(e.razon_soc)::VARCHAR AS "
-                    + "razon_soc FROM informacion_afip.empresa e CROSS JOIN p WHERE e.baja_fecha IS NULL AND NULLIF(btrim(e.cuit),'') "
-                    + "IS NOT NULL AND length(btrim(e.cuit))<=11 AND NULLIF(btrim(e.sucursal),'') IS NOT NULL AND "
-                    + "length(btrim(e.sucursal))<=6 AND NULLIF(btrim(e.razon_soc),'') IS NOT NULL AND (NULLIF(btrim(p.cuit),'') IS "
-                    + "NULL OR btrim(e.cuit)=btrim(p.cuit)) AND (NULLIF(btrim(p.descripcion),'') IS NULL OR upper(e.razon_soc) LIKE "
-                    + "'%'||upper(btrim(p.descripcion))||'%') AND (NULLIF(btrim(p.sucursal),'') IS NULL OR "
-                    + "btrim(e.sucursal)=btrim(p.sucursal)) ORDER BY e.razon_soc,e.cuit,e.sucursal LIMIT (SELECT CASE WHEN "
-                    + "COALESCE(limite,0)<=0 THEN 100 ELSE LEAST(limite,100) END FROM p)";
-
-    private static final String SQL_BUSCAR_EMPRESAS_COTIZACION_RAPIDA =
-            "WITH p AS (SELECT NULLIF(btrim(?::VARCHAR),'') AS cuit,NULLIF(btrim(?::VARCHAR),'') AS "
-                    + "descripcion,NULLIF(btrim(?::VARCHAR),'') AS sucursal,?::INTEGER AS limite),validos AS (SELECT * FROM p WHERE "
-                    + "(cuit IS NOT NULL AND cuit ~ '^[0-9]{11}$') OR (cuit IS NULL AND length(descripcion)>=3)) SELECT * FROM "
-                    + "((SELECT btrim(e.cuit)::VARCHAR AS cuit,btrim(e.sucursal)::VARCHAR AS sucursal,btrim(e.razon_soc)::VARCHAR AS "
-                    + "razon_soc FROM informacion_afip.empresa e CROSS JOIN validos p WHERE e.baja_fecha IS NULL AND "
-                    + "NULLIF(btrim(e.cuit),'') IS NOT NULL AND length(btrim(e.cuit))<=11 AND NULLIF(btrim(e.sucursal),'') IS NOT NULL "
-                    + "AND length(btrim(e.sucursal))<=6 AND NULLIF(btrim(e.razon_soc),'') IS NOT NULL AND p.cuit IS NOT NULL AND "
-                    + "e.cuit=p.cuit AND (p.sucursal IS NULL OR e.sucursal=p.sucursal) AND (p.descripcion IS NULL OR "
-                    + "upper(e.razon_soc) LIKE '%'||upper(p.descripcion)||'%') ORDER BY e.cuit,e.sucursal LIMIT (SELECT CASE WHEN "
-                    + "COALESCE(limite,0)<=0 THEN 101 ELSE LEAST(limite,101) END FROM p)) UNION ALL (SELECT btrim(e.cuit)::VARCHAR AS "
-                    + "cuit,btrim(e.sucursal)::VARCHAR AS sucursal,btrim(e.razon_soc)::VARCHAR AS razon_soc FROM "
-                    + "informacion_afip.empresa e CROSS JOIN validos p WHERE e.baja_fecha IS NULL AND NULLIF(btrim(e.cuit),'') IS NOT "
-                    + "NULL AND length(btrim(e.cuit))<=11 AND NULLIF(btrim(e.sucursal),'') IS NOT NULL AND "
-                    + "length(btrim(e.sucursal))<=6 AND NULLIF(btrim(e.razon_soc),'') IS NOT NULL AND p.cuit IS NULL AND "
-                    + "upper(e.razon_soc) LIKE '%'||upper(p.descripcion)||'%' AND (p.sucursal IS NULL OR btrim(e.sucursal)=p.sucursal) "
-                    + "LIMIT (SELECT CASE WHEN COALESCE(limite,0)<=0 THEN 101 ELSE LEAST(limite,101) END FROM p))) q ORDER BY "
-                    + "razon_soc,cuit,sucursal";
-
-    private static final String SQL_DOCUMENTO_COLUMNAS =
-            "rp.id_requerimiento_presupuesto,rp.id_requerimiento,rp.tipo_documento,rp.fecha_documento,rp.numero_receta,"
-                    + "rp.id_prestador, rp.empresa_cuit,rp.empresa_sucursal, CASE WHEN rp.empresa_cuit IS NULL OR rp.empresa_sucursal "
-                    + "IS NULL THEN rp.descripcion_empresa WHEN e.cuit IS NULL THEN '[EMPRESA NO RESUELTA]' ELSE e.razon_soc "
-                    + "END::VARCHAR AS descripcion_empresa, "
-                    + "rp.dl_group_id,rp.dl_folder_id,rp.dl_file_entry_id,rp.dl_file_uuid,rp.nombre_original,rp.nombre_persistido,"
-                    + "rp.titulo, CASE WHEN rp.id_prestador IS NULL THEN NULL WHEN p.id_prestador IS NULL THEN "
-                    + "'[PRESTADOR NO RESUELTO]' ELSE p.descripcion END::VARCHAR AS descripcion_prestador, "
-                    + "rp.alta_fecha,rp.alta_usr,rp.baja_fecha,rp.baja_usr,rp.empresa_adjudicada";
-
-    private static final String SQL_DOCUMENTO_BASE =
-            "SELECT " + SQL_DOCUMENTO_COLUMNAS + " FROM compras.requerimiento_presupuesto rp "
-                    + "LEFT JOIN public.prestador p ON p.id_prestador=rp.id_prestador "
-                    + "LEFT JOIN informacion_afip.empresa e ON e.cuit=rp.empresa_cuit AND e.sucursal=rp.empresa_sucursal ";
-
-    private static final String SQL_BLOQUEAR_DOCUMENTO =
-            "SELECT rp.id_requerimiento_presupuesto,rp.id_requerimiento,rp.tipo_documento,rp.fecha_documento,rp.numero_receta,"
-                    + "rp.id_prestador,rp.empresa_cuit,rp.empresa_sucursal,rp.descripcion_empresa,"
-                    + "rp.dl_group_id,rp.dl_folder_id,rp.dl_file_entry_id,rp.dl_file_uuid,rp.nombre_original,rp.nombre_persistido,"
-                    + "rp.titulo, CASE WHEN rp.id_prestador IS NULL THEN NULL WHEN p.id_prestador IS NULL THEN "
-                    + "'[PRESTADOR NO RESUELTO]' ELSE p.descripcion END::VARCHAR AS descripcion_prestador,"
-                    + "rp.alta_fecha,rp.alta_usr,rp.baja_fecha,rp.baja_usr,rp.empresa_adjudicada "
-                    + "FROM compras.requerimiento_presupuesto rp "
-                    + "LEFT JOIN public.prestador p ON p.id_prestador=rp.id_prestador "
-                    + "WHERE rp.id_requerimiento=? AND rp.id_requerimiento_presupuesto=? FOR UPDATE OF rp";
-
-    private static final String SQL_LISTAR_PRESUPUESTOS =
-            SQL_DOCUMENTO_BASE
-                    + "WHERE rp.id_requerimiento=? AND rp.tipo_documento=? AND rp.baja_fecha IS NULL ORDER BY rp.alta_fecha DESC,rp.id_requerimiento_presupuesto DESC";
-
-    private static final String SQL_GET_PRESUPUESTO =
-            SQL_DOCUMENTO_BASE
-                    + "WHERE rp.id_requerimiento_presupuesto=? AND rp.id_requerimiento=? AND rp.tipo_documento=? AND rp.baja_fecha IS NULL";
-
-    private static final String SQL_LISTAR_COTIZACIONES_EMPRESA = SQL_LISTAR_PRESUPUESTOS;
-
-    private static final String SQL_GET_COTIZACION_EMPRESA = SQL_GET_PRESUPUESTO;
-
-    private static final String SQL_GET_ORDEN_MEDICA =
-            SQL_DOCUMENTO_BASE
-                    + "WHERE rp.id_requerimiento=? AND rp.tipo_documento=2 AND rp.baja_fecha IS NULL";
-
-    private static final String SQL_BUSCAR_ITEMS_HISTORICOS_AFILIADO =
-            "SELECT h.id_prestacion,h.id_tipo_nomenclador,h.codigo,h.descripcion,h.id_tipo_prestacion FROM (SELECT DISTINCT "
-                    + "ON (d.id_prestacion,n.id_tipo_nomenclador) "
-                    + "d.id_prestacion,n.id_tipo_nomenclador,NULLIF(btrim(n.codigo),'')::VARCHAR AS "
-                    + "codigo,NULLIF(btrim(n.descripcion),'')::VARCHAR AS descripcion,d.id_tipo_prestacion,r.alta_fecha AS "
-                    + "fecha_requerimiento,r.id_requerimiento AS id_requerimiento_origen,d.id_detalle AS id_detalle_origen FROM "
-                    + "compras.requerimiento r JOIN compras.requerimiento_detalle d ON d.id_requerimiento=r.id_requerimiento JOIN "
-                    + "autorizaciones.nomenclador n ON n.id_prestacion=d.id_prestacion WHERE r.afiliado_cuil_titular=? AND "
-                    + "r.afiliado_int=? AND r.id_sector=? AND r.id_requerimiento<>? AND r.baja_fecha IS NULL AND d.baja_fecha IS NULL "
-                    + "AND d.tipo_item='NOMENCLADOR' AND d.id_prestacion>0 AND n.id_tipo_nomenclador>0 AND NULLIF(btrim(n.codigo),'') "
-                    + "IS NOT NULL AND btrim(n.codigo) NOT IN ('101002','9999009') AND NULLIF(btrim(n.descripcion),'') IS NOT NULL "
-                    + "ORDER BY d.id_prestacion,n.id_tipo_nomenclador,r.alta_fecha DESC NULLS LAST,r.id_requerimiento "
-                    + "DESC,d.id_detalle DESC) h ORDER BY h.fecha_requerimiento DESC NULLS LAST,h.id_requerimiento_origen "
-                    + "DESC,h.id_detalle_origen DESC LIMIT ?";
-
-    private static final String SQL_TIENE_SITUACION_MEDICA_VIGENTE =
-            "SELECT EXISTS (SELECT 1 FROM public.afi_situ_medica sm WHERE sm.cuil_titular=? AND sm.inte=? AND sm.baja_fecha "
-                    + "IS NULL AND (sm.vigen_hasta IS NULL OR sm.vigen_hasta>CURRENT_DATE))";
-
-    private static final String SQL_LISTAR_PRESTADORES_ADJUDICADOS =
-            "SELECT DISTINCT d.id_prestador::INTEGER AS id_prestador FROM compras.requerimiento_detalle d WHERE "
-                    + "d.id_requerimiento=? AND d.baja_fecha IS NULL";
-
-    private static final String SQL_LISTAR_PRESTADORES_ADJUDICADOS_BATCH =
-            "SELECT DISTINCT d.id_requerimiento::INTEGER,d.id_prestador::INTEGER,p.descripcion::VARCHAR FROM "
-                    + "compras.requerimiento_detalle d JOIN compras.requerimiento r ON r.id_requerimiento=d.id_requerimiento LEFT JOIN "
-                    + "public.prestador p ON p.id_prestador=d.id_prestador WHERE d.id_requerimiento=ANY(?::INTEGER[]) AND d.baja_fecha "
-                    + "IS NULL AND r.baja_fecha IS NULL AND r.estado<>? ORDER BY d.id_requerimiento::INTEGER,d.id_prestador::INTEGER";
-
-    private static final String SQL_LISTAR_PRESUPUESTOS_PRESTADOR =
-            SQL_DOCUMENTO_BASE
-                    + "WHERE rp.id_requerimiento=? AND rp.id_prestador=? AND rp.tipo_documento=1 AND rp.baja_fecha IS NULL ORDER BY rp.id_requerimiento_presupuesto";
-
-    private static final String SQL_GET_PEDIDO_COTIZACION_PRESTADOR =
-            "SELECT pc.* FROM compras.requerimiento_pedido_cotizacion pc JOIN compras.requerimiento_cotizacion_prestador rcp "
-                    + "ON rcp.id_requerimiento=pc.id_requerimiento AND rcp.id_prestador=pc.id_prestador WHERE pc.id_requerimiento=? "
-                    + "AND pc.id_prestador=? AND pc.intento=rcp.intentos AND rcp.estado_envio IN (?,?) ORDER BY pc.intento DESC LIMIT 1";
-
-    private static final String SQL_GET_CONTEXTO_PEDIDO_AUTORIZACION =
-            "SELECT rcp.id_requerimiento,rcp.id_prestador,rcp.estado_envio,rcp.intentos,EXISTS (SELECT 1 FROM "
-                    + "compras.requerimiento_pedido_cotizacion pc WHERE pc.id_requerimiento=rcp.id_requerimiento "
-                    + "AND pc.id_prestador=rcp.id_prestador) AS tiene_pedido FROM compras.requerimiento_cotizacion_prestador rcp "
-                    + "WHERE rcp.id_requerimiento=? AND rcp.id_prestador=?";
-
-    /** Snapshot de las filas que alimentan los documentos, sin datos enviados al log. */
-    private static final String SQL_HUELLA_PREPARACION_AUTORIZACION =
-            "SELECT md5(COALESCE(string_agg(s.tipo || ':' || s.datos, chr(10) ORDER BY s.tipo,s.datos),'')) AS huella FROM ("
-                    + "SELECT 'requerimiento' AS tipo,row_to_json(r)::TEXT AS datos FROM compras.requerimiento r WHERE r.id_requerimiento=? "
-                    + "UNION ALL SELECT 'detalle',row_to_json(d)::TEXT FROM compras.requerimiento_detalle d WHERE d.id_requerimiento=? "
-                    + "UNION ALL SELECT 'vinculo_rp',row_to_json(rr)::TEXT FROM compras.requerimiento_reclamo_prestacional rr WHERE rr.id_requerimiento=? "
-                    + "UNION ALL SELECT 'rp',row_to_json(rp)::TEXT FROM autorizaciones.reclamos_prestacionales rp JOIN compras.requerimiento_reclamo_prestacional rr ON rr.id_reclamo_prestacional=rp.id WHERE rr.id_requerimiento=? "
-                    + "UNION ALL SELECT 'prestacion_rp',row_to_json(rpp)::TEXT FROM autorizaciones.reclamos_prestacionales_prestaciones rpp JOIN compras.requerimiento_reclamo_prestacional rr ON rr.id_reclamo_prestacional=rpp.id_reclamo_prestacional WHERE rr.id_requerimiento=? "
-                    + "UNION ALL SELECT 'estado_rp',row_to_json(rpe)::TEXT FROM autorizaciones.reclamos_prestacionales_estados rpe JOIN compras.requerimiento_reclamo_prestacional rr ON rr.id_reclamo_prestacional=rpe.id_reclamo_prestacional WHERE rr.id_requerimiento=? "
-                    + "UNION ALL SELECT 'notificacion_prestador',row_to_json(rcp)::TEXT FROM compras.requerimiento_cotizacion_prestador rcp WHERE rcp.id_requerimiento=? "
-                    + "UNION ALL SELECT 'pedido',row_to_json(pc)::TEXT FROM compras.requerimiento_pedido_cotizacion pc WHERE pc.id_requerimiento=? "
-                    + "UNION ALL SELECT 'documento',row_to_json(p)::TEXT FROM compras.requerimiento_presupuesto p WHERE p.id_requerimiento=? "
-                    + "UNION ALL SELECT 'comparativa',row_to_json(c)::TEXT FROM compras.requerimiento_comparativa c WHERE c.id_requerimiento=? "
-                    + "UNION ALL SELECT 'comparativa_detalle',row_to_json(cd)::TEXT FROM compras.requerimiento_comparativa_detalle cd JOIN compras.requerimiento_comparativa c ON c.id_comparativa=cd.id_comparativa WHERE c.id_requerimiento=?"
-                    + " UNION ALL SELECT 'cabecera_resuelta',row_to_json(cr)::TEXT FROM (" + SQL_CABECERA_BASE + " WHERE r.id_requerimiento=?) cr"
-                    + " UNION ALL SELECT 'detalle_resuelto',row_to_json(dr)::TEXT FROM (" + SQL_DETALLE_BASE + " AND d.id_requerimiento=?) dr"
-                    + ") s";
-
-    private static final String SQL_GET_REQUERIMIENTO_PDF =
-            "SELECT rb.id AS id_requerimiento,rb.alta_fecha,rb.alta_usr,rb.id_estado,rb.estado_descripcion,"
-                    + "rb.id_sector,rb.sector_descripcion,rb.requiere_afiliado,rb.afiliado_id_ospim,rb.afiliado_int,"
-                    + "rb.afiliado_nombre_apellido,rb.afiliado_documento,rb.afiliado_direccion,rb.afiliado_localidad,"
-                    + "rb.afiliado_provincia,rb.afiliado_celular,rb.afiliado_telefono,rb.afiliado_email,"
-                    + "rb.afiliado_seccional_descripcion AS afiliado_seccional,rb.cargo_ospim,rb.cargo_tercerizadora,"
-                    + "rb.id_tercerizadora,rb.recupero,rb.surge,rb.observaciones,d.id AS detalle_id,"
-                    + "CASE WHEN d.id IS NULL THEN NULL ELSE row_number() OVER (PARTITION BY rb.id ORDER BY d.id)::INTEGER END AS detalle_orden,"
-                    + "d.tipo_item,d.codigo_item,d.descripcion_item,d.id_prestacion,d.id_tipo_nomenclador,"
-                    + "d.codigo_nomenclador,d.descripcion_nomenclador,d.id_medicamento,d.troquel,d.nombre_medicamento,"
-                    + "d.cantidad,d.precio_unitario_estimado,d.precio_total_estimado,d.prestador_razon_social,"
-                    + "d.prestador_cuit,d.observaciones AS detalle_observaciones FROM (" + SQL_CABECERA_BASE + ") rb "
-                    + "LEFT JOIN (" + SQL_DETALLE_BASE + ") d ON d.id_requerimiento=rb.id WHERE rb.id=? ORDER BY d.id NULLS LAST";
+    private static final String CONSULTA_CABECERA = "SELECT r.*, compras.empresa_reabierta_por_orden(r.id) AS empresa_reabierta_oc "
+            + "FROM compras.consulta_requerimiento(?) r";
 
     public List<RequerimientoCompra> buscarRequerimientos(
             RequerimientoCompraFiltro filtro) throws Exception {
@@ -341,11 +51,11 @@ public class BusquedaRequerimientoCompraServiceImpl {
 
         try {
             con = ConnectionHelper.getConnection();
-            stmt = con.prepareStatement(SQL_BUSCAR_REQUERIMIENTOS);
+            stmt = con.prepareStatement("SELECT * FROM compras.consulta_requerimientos(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)");
 
             String estadosIds = ConfiguracionComprasHelper.leerObligatoria(ConfiguracionComprasHelper.CONFIG_ESTADOS_IDS, con);
             int estadoAnulado = ConfiguracionComprasHelper.resolverEstado("ANULADO", estadosIds);
-            setParametrosBusqueda(stmt, filtro, filtro.getIdEstado(), 0);
+            setParametrosBusqueda(stmt, filtro, filtro.getIdEstado());
             stmt.setInt(12, estadoAnulado);
 
             Map<String, String> estadosDescripciones = leerDescripcionesEstados(con);
@@ -376,7 +86,7 @@ public class BusquedaRequerimientoCompraServiceImpl {
 
         try {
             con = ConnectionHelper.getConnection();
-            stmt = con.prepareStatement(SQL_BUSCAR_REQUERIMIENTOS_INICIALES);
+            stmt = con.prepareStatement("SELECT * FROM compras.consulta_requerimientos_iniciales(?, ?, ?)");
             String estadosIds = ConfiguracionComprasHelper.leerObligatoria(ConfiguracionComprasHelper.CONFIG_ESTADOS_IDS, con);
             int estadoAnulado = ConfiguracionComprasHelper.resolverEstado("ANULADO", estadosIds);
             int porPagina = ConfiguracionComprasHelper.resolverLimite("REQUERIMIENTOS_POR_PAGINA",
@@ -407,34 +117,20 @@ public class BusquedaRequerimientoCompraServiceImpl {
         PreparedStatement stmt = null;
         ResultSet rs = null;
         List<RequerimientoCompra> resultado = new ArrayList<RequerimientoCompra>();
-        String consulta = SQL_BUSCAR_REQUERIMIENTOS_FILTRADOS;
-        StringBuilder sql = new StringBuilder("WITH requerimientos AS (");
-        sql.append(consulta);
-        if (incluirReclamoRp) {
-            sql.append(" UNION ALL ").append(consulta);
-        }
-        sql.append(") SELECT rb.*, tot.total_registros FROM requerimientos rb ")
-                .append("CROSS JOIN (SELECT count(*) AS total_registros FROM requerimientos) tot ")
-                .append("ORDER BY rb.id DESC LIMIT ? OFFSET ?");
-
         try {
             con = ConnectionHelper.getConnection();
-            stmt = con.prepareStatement(sql.toString());
+            stmt = con.prepareStatement("SELECT * FROM compras.consulta_requerimientos_paginados(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)");
             String estadosIds = ConfiguracionComprasHelper.leerObligatoria(ConfiguracionComprasHelper.CONFIG_ESTADOS_IDS, con);
             int estadoAnulado = ConfiguracionComprasHelper.resolverEstado("ANULADO", estadosIds);
-            setParametrosBusqueda(stmt, filtro, filtro.getIdEstado(), 0);
+            setParametrosBusqueda(stmt, filtro, filtro.getIdEstado());
             stmt.setInt(12, estadoAnulado);
-            int parametros = 12;
-            if (incluirReclamoRp) {
-                setParametrosBusqueda(stmt, filtro,
-                        Integer.valueOf(ConfiguracionComprasHelper.resolverEstado("RECLAMO_RP", estadosIds)), parametros);
-                stmt.setInt(parametros + 12, estadoAnulado);
-                parametros += 12;
-            }
+            Integer estadoRp = incluirReclamoRp
+                    ? Integer.valueOf(ConfiguracionComprasHelper.resolverEstado("RECLAMO_RP", estadosIds)) : null;
+            setNullableInteger(stmt, 13, estadoRp);
             int porPagina = ConfiguracionComprasHelper.resolverLimite("REQUERIMIENTOS_POR_PAGINA",
                     ConfiguracionComprasHelper.leerObligatoria("COMPRAS_LIMITES", con));
-            stmt.setInt(parametros + 1, porPagina);
-            stmt.setLong(parametros + 2, ((long) pagina - 1L) * porPagina);
+            stmt.setInt(14, porPagina);
+            stmt.setLong(15, ((long) pagina - 1L) * porPagina);
             Map<String, String> estadosDescripciones = leerDescripcionesEstados(con);
             rs = stmt.executeQuery();
             while (rs.next()) {
@@ -450,18 +146,18 @@ public class BusquedaRequerimientoCompraServiceImpl {
     }
 
     private void setParametrosBusqueda(PreparedStatement stmt,
-            RequerimientoCompraFiltro filtro, Integer estado, int inicio) throws Exception {
-        setNullableInteger(stmt, inicio + 1, estado);
-        setNullableInteger(stmt, inicio + 2, filtro.getIdSector());
-        stmt.setString(inicio + 3, filtro.getAfiliadoCuilTitular());
-        setNullableInteger(stmt, inicio + 4, filtro.getAfiliadoInt());
-        stmt.setString(inicio + 5, filtro.getIdTercerizadora());
-        setNullableBoolean(stmt, inicio + 6, filtro.getRecupero());
-        setNullableBoolean(stmt, inicio + 7, filtro.getSurge());
-        stmt.setString(inicio + 8, filtro.getTexto());
-        setNullableDate(stmt, inicio + 9, filtro.getFechaAltaDesde());
-        setNullableDate(stmt, inicio + 10, filtro.getFechaAltaHasta());
-        setNullableInteger(stmt, inicio + 11, filtro.getIdRequerimientoCompra());
+            RequerimientoCompraFiltro filtro, Integer estado) throws Exception {
+        setNullableInteger(stmt, 1, estado);
+        setNullableInteger(stmt, 2, filtro.getIdSector());
+        stmt.setString(3, filtro.getAfiliadoCuilTitular());
+        setNullableInteger(stmt, 4, filtro.getAfiliadoInt());
+        stmt.setString(5, filtro.getIdTercerizadora());
+        setNullableBoolean(stmt, 6, filtro.getRecupero());
+        setNullableBoolean(stmt, 7, filtro.getSurge());
+        stmt.setString(8, filtro.getTexto());
+        setNullableDate(stmt, 9, filtro.getFechaAltaDesde());
+        setNullableDate(stmt, 10, filtro.getFechaAltaHasta());
+        setNullableInteger(stmt, 11, filtro.getIdRequerimientoCompra());
     }
 
     public RequerimientoCompra getRequerimientoCompra(
@@ -488,7 +184,7 @@ public class BusquedaRequerimientoCompraServiceImpl {
 
         try {
             con = ConnectionHelper.getConnection();
-            stmt = con.prepareStatement(SQL_GET_REQUERIMIENTO);
+            stmt = con.prepareStatement(CONSULTA_CABECERA);
             stmt.setInt(1, idRequerimientoCompra);
             Map<String, String> estadosDescripciones = leerDescripcionesEstados(con);
             rs = stmt.executeQuery();
@@ -500,6 +196,7 @@ public class BusquedaRequerimientoCompraServiceImpl {
             RequerimientoCompra requerimiento = mapRequerimiento(rs, estadosDescripciones);
             requerimiento.setObservacionInterna(rs.getString("observacion_interna"));
             requerimiento.setMotivoBaja(rs.getString("motivo_baja"));
+            requerimiento.setEmpresaReabiertaPorOrden(rs.getBoolean("empresa_reabierta_oc"));
             return requerimiento;
         } finally {
             closeQuietly(rs);
@@ -519,7 +216,7 @@ public class BusquedaRequerimientoCompraServiceImpl {
         try {
             con = ConnectionHelper.getConnection();
             stmt = con.prepareStatement(
-                    SQL_GET_REQUERIMIENTO_PDF
+                    "SELECT * FROM compras.consulta_requerimiento_pdf(?)"
             );
             stmt.setInt(1, idRequerimientoCompra);
             rs = stmt.executeQuery();
@@ -552,7 +249,7 @@ public class BusquedaRequerimientoCompraServiceImpl {
 
         try {
             con = ConnectionHelper.getConnection();
-            stmt = con.prepareStatement(SQL_GET_REQUERIMIENTO_DETALLE);
+            stmt = con.prepareStatement("SELECT * FROM compras.consulta_detalle_requerimiento(?)");
             stmt.setInt(1, idRequerimientoCompra);
             rs = stmt.executeQuery();
 
@@ -575,32 +272,13 @@ public class BusquedaRequerimientoCompraServiceImpl {
             return resultado;
         }
 
-        StringBuilder sql = new StringBuilder(
-                "SELECT m.troquel, m.droga FROM public.medicamentos m "
-                        + "WHERE m.troquel IN ("
-        );
-        for (int i = 0; i < troqueles.size(); i++) {
-            if (i > 0) {
-                sql.append(',');
-            }
-            sql.append('?');
-        }
-        sql.append(
-                ") AND m.fecha <= current_date AND m.baja_fecha IS NULL "
-                        + "AND m.fecha = (SELECT max(m2.fecha) "
-                        + "FROM public.medicamentos m2 "
-                        + "WHERE m2.nro_registro = m.nro_registro)"
-        );
-
         Connection con = null;
         PreparedStatement stmt = null;
         ResultSet rs = null;
         try {
             con = ConnectionHelper.getConnection();
-            stmt = con.prepareStatement(sql.toString());
-            for (int i = 0; i < troqueles.size(); i++) {
-                stmt.setInt(i + 1, troqueles.get(i).intValue());
-            }
+            stmt = con.prepareStatement("SELECT * FROM compras.consulta_drogas_troqueles(?::integer[])");
+            stmt.setString(1, arrayEnteros(troqueles));
             rs = stmt.executeQuery();
 
             while (rs.next()) {
@@ -638,7 +316,7 @@ public class BusquedaRequerimientoCompraServiceImpl {
 
         try {
             con = ConnectionHelper.getConnection();
-            stmt = con.prepareStatement(SQL_BUSCAR_ITEMS_HISTORICOS_AFILIADO);
+            stmt = con.prepareStatement("SELECT * FROM compras.consulta_items_historicos_afiliado(?, ?, ?, ?, ?)");
             stmt.setString(1, cuilTitular);
             stmt.setInt(2, inte);
             stmt.setInt(3, idSector);
@@ -697,7 +375,7 @@ public class BusquedaRequerimientoCompraServiceImpl {
 
         try {
             con = ConnectionHelper.getConnection();
-            stmt = con.prepareStatement(SQL_LISTAR_TIPOS_PRESTACION);
+            stmt = con.prepareStatement("SELECT * FROM compras.consulta_tipos_prestacion()");
             rs = stmt.executeQuery();
 
             while (rs.next()) {
@@ -726,7 +404,7 @@ public class BusquedaRequerimientoCompraServiceImpl {
         ResultSet rs = null;
         try {
             con = ConnectionHelper.getConnection();
-            stmt = con.prepareStatement("SELECT estado AS id FROM compras.requerimiento WHERE id_requerimiento = ?");
+            stmt = con.prepareStatement("SELECT * FROM compras.consulta_estado_requerimiento(?)");
             stmt.setInt(1, idRequerimientoCompra);
             rs = stmt.executeQuery();
             if (!rs.next()) {
@@ -750,7 +428,7 @@ public class BusquedaRequerimientoCompraServiceImpl {
 
         try {
             con = ConnectionHelper.getConnection();
-            stmt = con.prepareStatement(SQL_GET_SECTOR);
+            stmt = con.prepareStatement("SELECT * FROM compras.consulta_sector_vigente(?)");
             stmt.setInt(1, idSector);
             rs = stmt.executeQuery();
 
@@ -771,7 +449,7 @@ public class BusquedaRequerimientoCompraServiceImpl {
 
         try {
             con = ConnectionHelper.getConnection();
-            stmt = con.prepareStatement(SQL_TIENE_SITUACION_MEDICA_VIGENTE);
+            stmt = con.prepareStatement("SELECT * FROM compras.consulta_situacion_medica_vigente(?, ?)");
             stmt.setString(1, cuilTitular);
             stmt.setInt(2, inte);
             rs = stmt.executeQuery();
@@ -824,7 +502,7 @@ public class BusquedaRequerimientoCompraServiceImpl {
 
         try {
             con = ConnectionHelper.getConnection();
-            stmt = con.prepareStatement(SQL_BUSCAR_EMPRESAS_COTIZACION);
+            stmt = con.prepareStatement("SELECT * FROM compras.consulta_empresas_cotizacion(?, ?, ?, ?)");
             stmt.setString(1, cuit);
             stmt.setString(2, descripcion);
             stmt.setString(3, sucursal);
@@ -862,7 +540,7 @@ public class BusquedaRequerimientoCompraServiceImpl {
         try {
             con = ConnectionHelper.getConnection();
             stmt = con.prepareStatement(
-                    SQL_BUSCAR_EMPRESAS_COTIZACION_RAPIDA
+                    "SELECT * FROM compras.consulta_empresas_cotizacion_rapida(?, ?, ?, ?)"
             );
             stmt.setString(1, cuit);
             stmt.setString(2, descripcion);
@@ -903,7 +581,7 @@ public class BusquedaRequerimientoCompraServiceImpl {
 
         try {
             con = ConnectionHelper.getConnection();
-            stmt = con.prepareStatement(SQL_LISTAR_PRESUPUESTOS);
+            stmt = con.prepareStatement("SELECT * FROM compras.consulta_documentos(?, ?)");
             stmt.setInt(1, idRequerimientoCompra);
             stmt.setInt(2, 1);
             rs = stmt.executeQuery();
@@ -930,7 +608,7 @@ public class BusquedaRequerimientoCompraServiceImpl {
 
         try {
             con = ConnectionHelper.getConnection();
-            stmt = con.prepareStatement(SQL_LISTAR_COTIZACIONES_EMPRESA);
+            stmt = con.prepareStatement("SELECT * FROM compras.consulta_documentos(?, ?)");
             stmt.setInt(1, idRequerimientoCompra);
             stmt.setInt(2, 3);
             rs = stmt.executeQuery();
@@ -956,7 +634,7 @@ public class BusquedaRequerimientoCompraServiceImpl {
 
         try {
             con = ConnectionHelper.getConnection();
-            stmt = con.prepareStatement(SQL_GET_PRESUPUESTO);
+            stmt = con.prepareStatement("SELECT * FROM compras.consulta_documento(?, ?, ?)");
             stmt.setInt(1, idRequerimientoPresupuesto);
             stmt.setInt(2, idRequerimientoCompra);
             stmt.setInt(3, 1);
@@ -979,7 +657,7 @@ public class BusquedaRequerimientoCompraServiceImpl {
 
         try {
             con = ConnectionHelper.getConnection();
-            stmt = con.prepareStatement(SQL_GET_COTIZACION_EMPRESA);
+            stmt = con.prepareStatement("SELECT * FROM compras.consulta_documento(?, ?, ?)");
             stmt.setInt(1, idRequerimientoPresupuesto);
             stmt.setInt(2, idRequerimientoCompra);
             stmt.setInt(3, 3);
@@ -1003,7 +681,7 @@ public class BusquedaRequerimientoCompraServiceImpl {
 
         try {
             con = ConnectionHelper.getConnection();
-            stmt = con.prepareStatement(SQL_GET_ORDEN_MEDICA);
+            stmt = con.prepareStatement("SELECT * FROM compras.consulta_ordenes_medicas(?)");
             stmt.setInt(1, idRequerimientoCompra);
             rs = stmt.executeQuery();
 
@@ -1018,13 +696,7 @@ public class BusquedaRequerimientoCompraServiceImpl {
         }
     }
 
-    public Map<Integer, List<PrestadorCotizacion>> listarPrestadoresAdjudicadosBatch(
-            List<Integer> ids) throws Exception {
-        Map<Integer, List<PrestadorCotizacion>> resultado =
-                new HashMap<Integer, List<PrestadorCotizacion>>();
-        if (ids.isEmpty()) {
-            return resultado;
-        }
+    private String arrayEnteros(List<Integer> ids) {
         StringBuilder array = new StringBuilder("{");
         for (int i = 0; i < ids.size(); i++) {
             if (i > 0) {
@@ -1033,13 +705,23 @@ public class BusquedaRequerimientoCompraServiceImpl {
             array.append(ids.get(i).intValue());
         }
         array.append('}');
+        return array.toString();
+    }
+
+    public Map<Integer, List<PrestadorCotizacion>> listarPrestadoresAdjudicadosBatch(
+            List<Integer> ids) throws Exception {
+        Map<Integer, List<PrestadorCotizacion>> resultado =
+                new HashMap<Integer, List<PrestadorCotizacion>>();
+        if (ids.isEmpty()) {
+            return resultado;
+        }
         Connection con = null;
         PreparedStatement stmt = null;
         ResultSet rs = null;
         try {
             con = ConnectionHelper.getConnection();
-            stmt = con.prepareStatement(SQL_LISTAR_PRESTADORES_ADJUDICADOS_BATCH);
-            stmt.setString(1, array.toString());
+            stmt = con.prepareStatement("SELECT * FROM compras.consulta_prestadores_adjudicados_lote(?::integer[], ?)");
+            stmt.setString(1, arrayEnteros(ids));
             stmt.setInt(2, ConfiguracionComprasHelper.resolverEstado("ANULADO",
                     ConfiguracionComprasHelper.leerObligatoria(ConfiguracionComprasHelper.CONFIG_ESTADOS_IDS, con)));
             rs = stmt.executeQuery();
@@ -1072,7 +754,7 @@ public class BusquedaRequerimientoCompraServiceImpl {
 
         try {
             con = ConnectionHelper.getConnection();
-            stmt = con.prepareStatement(SQL_LISTAR_PRESTADORES_ADJUDICADOS);
+            stmt = con.prepareStatement("SELECT * FROM compras.consulta_prestadores_adjudicados(?)");
             stmt.setInt(1, idRequerimientoCompra);
             rs = stmt.executeQuery();
 
@@ -1102,7 +784,7 @@ public class BusquedaRequerimientoCompraServiceImpl {
 
         try {
             con = ConnectionHelper.getConnection();
-            stmt = con.prepareStatement(SQL_LISTAR_PRESUPUESTOS_PRESTADOR);
+            stmt = con.prepareStatement("SELECT * FROM compras.consulta_presupuestos_prestador(?, ?)");
             stmt.setInt(1, idRequerimientoCompra);
             stmt.setInt(2, idPrestador);
             rs = stmt.executeQuery();
@@ -1147,7 +829,7 @@ public class BusquedaRequerimientoCompraServiceImpl {
         PreparedStatement stmt = null;
         ResultSet rs = null;
         try {
-            stmt = con.prepareStatement(SQL_AFILIADO_VIGENTE);
+            stmt = con.prepareStatement("SELECT * FROM compras.consulta_afiliado_vigente(?, ?)");
             stmt.setString(1, cuilTitular);
             stmt.setInt(2, integrante);
             rs = stmt.executeQuery();
@@ -1460,8 +1142,8 @@ public class BusquedaRequerimientoCompraServiceImpl {
         PreparedStatement stmt = null;
         ResultSet rs = null;
         try {
-            stmt = con.prepareStatement(SQL_HUELLA_PREPARACION_AUTORIZACION);
-            for (int i = 1; i <= 13; i++) stmt.setInt(i, id);
+            stmt = con.prepareStatement("SELECT * FROM compras.consulta_huella_autorizacion(?)");
+            stmt.setInt(1, id);
             rs = stmt.executeQuery();
             if (!rs.next()) throw new Exception("No se pudo comprobar la preparacion documental del correo.");
             String huella = rs.getString("huella");
@@ -1482,7 +1164,7 @@ public class BusquedaRequerimientoCompraServiceImpl {
         ResultSet rs = null;
         try {
             con = ConnectionHelper.getConnection();
-            stmt = con.prepareStatement(SQL_GET_CONTEXTO_PEDIDO_AUTORIZACION);
+            stmt = con.prepareStatement("SELECT * FROM compras.consulta_pedido_autorizacion(?, ?)");
             stmt.setInt(1, idRequerimientoCompra);
             stmt.setInt(2, idPrestador);
             rs = stmt.executeQuery();
@@ -1516,7 +1198,7 @@ public class BusquedaRequerimientoCompraServiceImpl {
 
             stmt =
                     con.prepareStatement(
-                            SQL_GET_PEDIDO_COTIZACION_PRESTADOR
+                            "SELECT * FROM compras.consulta_pedido_cotizacion(?, ?, ?, ?)"
                     );
 
             stmt.setInt(
@@ -1674,11 +1356,7 @@ public class BusquedaRequerimientoCompraServiceImpl {
         try {
             con = ConnectionHelper.getConnection();
             stmt = con.prepareStatement(
-                    "SELECT DISTINCT sn.id_sector FROM compras.sector_nomenclador sn "
-                            + "JOIN compras.sector_requerimiento s "
-                            + "ON s.id_sector = sn.id_sector "
-                            + "WHERE s.activo = TRUE AND s.baja_fecha IS NULL "
-                            + "ORDER BY sn.id_sector");
+                    "SELECT * FROM compras.consulta_sectores_nomenclador()");
             rs = stmt.executeQuery();
             while (rs.next()) {
                 resultado.add(Integer.valueOf(rs.getInt("id_sector")));
@@ -1724,7 +1402,7 @@ public class BusquedaRequerimientoCompraServiceImpl {
         PreparedStatement stmt = null;
         ResultSet rs = null;
         try {
-            stmt = con.prepareStatement("SELECT valor FROM public.system_config WHERE id = ?");
+            stmt = con.prepareStatement("SELECT * FROM compras.consulta_configuracion(?)");
             stmt.setString(1, clave);
             rs = stmt.executeQuery();
             if (!rs.next()) {
@@ -1749,7 +1427,7 @@ public class BusquedaRequerimientoCompraServiceImpl {
         ResultSet rs = null;
         RequerimientoCompra requerimiento = null;
         try {
-            stmt = con.prepareStatement(SQL_GET_REQUERIMIENTO_PERSISTIDO);
+            stmt = con.prepareStatement(CONSULTA_CABECERA);
             stmt.setInt(1, idRequerimientoCompra);
             Map<String, String> estadosDescripciones = leerDescripcionesEstados(con);
             rs = stmt.executeQuery();
@@ -1757,6 +1435,7 @@ public class BusquedaRequerimientoCompraServiceImpl {
                 requerimiento = mapRequerimiento(rs, estadosDescripciones);
                 requerimiento.setObservacionInterna(rs.getString("observacion_interna"));
                 requerimiento.setMotivoBaja(rs.getString("motivo_baja"));
+                requerimiento.setEmpresaReabiertaPorOrden(rs.getBoolean("empresa_reabierta_oc"));
             }
         } finally {
             closeQuietly(rs);
@@ -1774,7 +1453,7 @@ public class BusquedaRequerimientoCompraServiceImpl {
         ResultSet rs = null;
         List<RequerimientoCompraDetalle> resultado = new ArrayList<RequerimientoCompraDetalle>();
         try {
-            stmt = con.prepareStatement(SQL_GET_DETALLES_PERSISTIDOS);
+            stmt = con.prepareStatement("SELECT * FROM compras.consulta_detalle_persistido(?)");
             stmt.setInt(1, idRequerimientoCompra);
             rs = stmt.executeQuery();
             while (rs.next()) {
@@ -1801,7 +1480,7 @@ public class BusquedaRequerimientoCompraServiceImpl {
         PreparedStatement stmt = null;
         ResultSet rs = null;
         try {
-            stmt = con.prepareStatement(SQL_GET_REQUERIMIENTO);
+            stmt = con.prepareStatement(CONSULTA_CABECERA);
             stmt.setInt(1, idRequerimientoCompra);
             Map<String, String> estadosDescripciones = leerDescripcionesEstados(con);
             rs = stmt.executeQuery();
@@ -1811,6 +1490,7 @@ public class BusquedaRequerimientoCompraServiceImpl {
             RequerimientoCompra requerimiento = mapRequerimiento(rs, estadosDescripciones);
             requerimiento.setObservacionInterna(rs.getString("observacion_interna"));
             requerimiento.setMotivoBaja(rs.getString("motivo_baja"));
+            requerimiento.setEmpresaReabiertaPorOrden(rs.getBoolean("empresa_reabierta_oc"));
             return requerimiento;
         } finally {
             closeQuietly(rs);
@@ -1824,7 +1504,7 @@ public class BusquedaRequerimientoCompraServiceImpl {
         ResultSet rs = null;
         List<RequerimientoCompraDetalle> resultado = new ArrayList<RequerimientoCompraDetalle>();
         try {
-            stmt = con.prepareStatement(SQL_GET_REQUERIMIENTO_DETALLE);
+            stmt = con.prepareStatement("SELECT * FROM compras.consulta_detalle_requerimiento(?)");
             stmt.setInt(1, idRequerimientoCompra);
             rs = stmt.executeQuery();
             while (rs.next()) {
@@ -1846,8 +1526,7 @@ public class BusquedaRequerimientoCompraServiceImpl {
         PreparedStatement stmt=null;ResultSet rs=null;
         List<Map<String,Object>> catalogo=new ArrayList<Map<String,Object>>();
         try{
-            stmt=con.prepareStatement("SELECT id_sector,descripcion,requiere_afiliado,activo,baja_fecha "
-                    + "FROM compras.sector_requerimiento ORDER BY descripcion");
+            stmt=con.prepareStatement("SELECT * FROM compras.consulta_catalogo_sectores()");
             rs=stmt.executeQuery();
             while(rs.next()){
                 Map<String,Object> fila=new HashMap<String,Object>();fila.put("id",getInteger(rs,"id_sector"));
@@ -1863,10 +1542,7 @@ public class BusquedaRequerimientoCompraServiceImpl {
         ResultSet rs = null;
         List<TipoPrestacionCompra> resultado = new ArrayList<TipoPrestacionCompra>();
         try {
-            stmt = con.prepareStatement("SELECT t.id_tipo_prestacion,t.descripcion,t.id_sector, "
-                    + "s.descripcion AS sector_descripcion FROM compras.tipo_prestacion t "
-                    + "JOIN compras.sector_requerimiento s ON s.id_sector = t.id_sector "
-                    + "ORDER BY t.id_tipo_prestacion");
+            stmt = con.prepareStatement("SELECT * FROM compras.consulta_catalogo_tipos_prestacion()");
             rs = stmt.executeQuery();
             while (rs.next()) {
                 TipoPrestacionCompra tipo = new TipoPrestacionCompra();
@@ -1900,12 +1576,7 @@ public class BusquedaRequerimientoCompraServiceImpl {
         ResultSet rs = null;
         List<SectorNomencladorCompra> resultado = new ArrayList<SectorNomencladorCompra>();
         try {
-            stmt = con.prepareStatement("SELECT sn.id_sector,sn.id_tipo_prestacion,sn.id_tipo_nomenclador, "
-                    + "sn.marca_rein_liq,sn.codigo_nomenclador, "
-                    + "tn.id_tipo_nomenclador AS tipo_nomenclador_catalogo "
-                    + "FROM compras.sector_nomenclador sn LEFT JOIN public.tipo_nomenclador tn "
-                    + "ON tn.id_tipo_nomenclador = sn.id_tipo_nomenclador "
-                    + "WHERE sn.id_sector = ? ORDER BY sn.id_tipo_nomenclador,sn.marca_rein_liq,sn.codigo_nomenclador");
+            stmt = con.prepareStatement("SELECT * FROM compras.consulta_asociaciones_nomenclador(?)");
             stmt.setInt(1, idSector);
             rs = stmt.executeQuery();
             while (rs.next()) {
@@ -1979,13 +1650,7 @@ public class BusquedaRequerimientoCompraServiceImpl {
         PreparedStatement stmt=null;ResultSet rs=null;
         List<Map<String,Object>> filas=new ArrayList<Map<String,Object>>();
         try{
-            stmt=con.prepareStatement("SELECT r.id_requerimiento,r.estado,r.baja_fecha AS requerimiento_baja,"
-                    + "r.afiliado_cuil_titular,r.afiliado_int,d.tipo_item,d.id_prestacion,d.baja_fecha AS detalle_baja,"
-                    + "rp.tipo_documento,rp.fecha_documento,rp.baja_fecha AS documento_baja FROM compras.requerimiento r "
-                    + "JOIN compras.requerimiento_detalle d ON d.id_requerimiento=r.id_requerimiento "
-                    + "JOIN compras.requerimiento_presupuesto rp ON rp.id_requerimiento=r.id_requerimiento "
-                    + "WHERE r.afiliado_cuil_titular=? AND r.afiliado_int=? AND d.id_prestacion=? "
-                    + "ORDER BY r.id_requerimiento,d.id_detalle,rp.id_requerimiento_presupuesto");
+            stmt=con.prepareStatement("SELECT * FROM compras.consulta_datos_duplicado(?, ?, ?)");
             stmt.setString(1,cuil);stmt.setInt(2,integrante);stmt.setInt(3,prestacion);rs=stmt.executeQuery();
             while(rs.next()){
                 Map<String,Object> f=new HashMap<String,Object>();int valor_id_requerimiento=rs.getInt("id_requerimiento");f.put("id_requerimiento",rs.wasNull()?null:Integer.valueOf(valor_id_requerimiento));
@@ -2007,7 +1672,7 @@ public class BusquedaRequerimientoCompraServiceImpl {
                 new ArrayList<RequerimientoCompraPresupuesto>();
 
         try {
-            stmt = con.prepareStatement(SQL_GET_ORDEN_MEDICA);
+            stmt = con.prepareStatement("SELECT * FROM compras.consulta_ordenes_medicas(?)");
             stmt.setInt(1, idRequerimientoCompra);
             rs = stmt.executeQuery();
 
@@ -2031,7 +1696,7 @@ public class BusquedaRequerimientoCompraServiceImpl {
                 new ArrayList<RequerimientoCompraPresupuesto>();
 
         try {
-            stmt = con.prepareStatement(SQL_LISTAR_PRESUPUESTOS);
+            stmt = con.prepareStatement("SELECT * FROM compras.consulta_documentos(?, ?)");
             stmt.setInt(1, idRequerimientoCompra);
             stmt.setInt(2, 1);
             rs = stmt.executeQuery();
@@ -2052,7 +1717,7 @@ public class BusquedaRequerimientoCompraServiceImpl {
         PreparedStatement stmt = null;
         ResultSet rs = null;
         try {
-            stmt = con.prepareStatement(SQL_BLOQUEAR_DOCUMENTO);
+            stmt = con.prepareStatement("SELECT * FROM compras.bloquear_documento_consulta(?, ?)");
             stmt.setInt(1, idRequerimiento);
             stmt.setInt(2, idDocumento);
             rs = stmt.executeQuery();
@@ -2073,7 +1738,7 @@ public class BusquedaRequerimientoCompraServiceImpl {
         ResultSet rs = null;
         List<RequerimientoCompraPresupuesto> documentos = new ArrayList<RequerimientoCompraPresupuesto>();
         try {
-            stmt = con.prepareStatement(SQL_LISTAR_PRESUPUESTOS);
+            stmt = con.prepareStatement("SELECT * FROM compras.consulta_documentos(?, ?)");
             stmt.setInt(1, idRequerimiento);
             stmt.setInt(2, tipoDocumento);
             rs = stmt.executeQuery();
@@ -2094,7 +1759,7 @@ public class BusquedaRequerimientoCompraServiceImpl {
         ResultSet rs = null;
         List<Empresa> empresas = new ArrayList<Empresa>();
         try {
-            stmt = con.prepareStatement(SQL_BUSCAR_EMPRESAS_COTIZACION);
+            stmt = con.prepareStatement("SELECT * FROM compras.consulta_empresas_cotizacion(?, ?, ?, ?)");
             stmt.setString(1, cuit);
             stmt.setString(2, descripcion);
             stmt.setString(3, sucursal);

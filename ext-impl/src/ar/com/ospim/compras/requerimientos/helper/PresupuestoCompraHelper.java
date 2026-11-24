@@ -55,8 +55,7 @@ public final class PresupuestoCompraHelper {
         }
         RequerimientoCompra actual = BusquedaRequerimientoCompraServiceUtil.getRequerimientoCompra(id);
         return actual != null && actual.isActivo()
-                && actual.getEstado() == ConfiguracionComprasHelper.getEstadoPendiente()
-                && actual.esSectorSinCotizacionPrestador();
+                && actual.esSectorSinCotizacionPrestador() && actual.puedeAdministrarPresupuestos();
     }
 
     public int guardarPresupuestos(int idRequerimientoCompra,
@@ -973,7 +972,7 @@ public final class PresupuestoCompraHelper {
                 throw new Exception(
                         "Las cotizaciones de empresas solo pueden "
                                 + "administrarse mientras el requerimiento "
-                                + "está PENDIENTE y activo. Estado actual: "
+                                + "está pendiente o reabierto para cotizar. Estado actual: "
                                 + requerimiento.getEstadoDescripcionVisible()
                                 + "."
                 );
@@ -1074,7 +1073,8 @@ public final class PresupuestoCompraHelper {
         RequerimientoCompra actual = tx.bloquearYObtenerRequerimiento(idRequerimiento);
         String estados = tx.getConfiguracionCompra("COMPRAS_ESTADOS_IDS");
         if (actual == null || !actual.isActivo()
-                || (actual.getEstado() != ConfiguracionComprasHelper.resolverEstado("PENDIENTE", estados)
+                || (!actual.isEmpresaReabiertaPorOrden()
+                    && actual.getEstado() != ConfiguracionComprasHelper.resolverEstado("PENDIENTE", estados)
                     && actual.getEstado() != ConfiguracionComprasHelper.resolverEstado("ORDEN_COMPRA", estados))
                 || !ConfiguracionComprasHelper.resolverSectorSinCotizacionPrestador(actual.getSectorDescripcion(),
                     tx.getConfiguracionCompra("COMPRAS_SECTORES_SIN_COTIZACION_PRESTADOR"))) {
@@ -2059,7 +2059,8 @@ public final class PresupuestoCompraHelper {
     private void validarEstadoPresupuesto(EditarRequerimientoCompraServiceUtil.Transaccion tx,
             RequerimientoCompra actual, boolean empresa, String estados) throws Exception {
         boolean permitido = actual != null && actual.isActivo()
-                && (empresa ? actual.getEstado() == ConfiguracionComprasHelper.resolverEstado("PENDIENTE", estados)
+                && (empresa ? (actual.isEmpresaReabiertaPorOrden()
+                        || actual.getEstado() == ConfiguracionComprasHelper.resolverEstado("PENDIENTE", estados))
                     : ConfiguracionComprasHelper.contieneEntero("COMPRAS_ESTADOS_ADMINISTRAR_PRESUPUESTOS",
                         tx.getConfiguracionCompra("COMPRAS_ESTADOS_ADMINISTRAR_PRESUPUESTOS"), actual.getEstado()));
         if (!permitido) {

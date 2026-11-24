@@ -24,6 +24,13 @@ import java.util.TreeMap;
 
 public class RequerimientoCompraComparativaHelper {
 
+    public static class SinComparativaGuardadaException extends IllegalArgumentException {
+        private static final long serialVersionUID = 1L;
+        public SinComparativaGuardadaException(String mensaje) {
+            super(mensaje);
+        }
+    }
+
     public RequerimientoCompra obtenerRequerimiento(int id) throws Exception {
         if (id <= 0) {
             throw new IllegalArgumentException("Debe informar un requerimiento.");
@@ -34,7 +41,6 @@ public class RequerimientoCompraComparativaHelper {
             throw new IllegalArgumentException("No se encontró el requerimiento.");
         }
         r.setDetalles(BusquedaRequerimientoCompraServiceUtil.getDetalles(id));
-        validarPrestaciones(r.getDetalles());
         return r;
     }
 
@@ -62,10 +68,19 @@ public class RequerimientoCompraComparativaHelper {
                         r.getIdRequerimientoCompra());
 
         if (lista.isEmpty()) {
-            throw new IllegalArgumentException(
+            throw new SinComparativaGuardadaException(
                     "El requerimiento no tiene presupuestos de prestadores cargados.");
         }
 
+        boolean guardada = false;
+        for (RequerimientoCompraComparativa c : lista) {
+            if (c.getIdComparativa() > 0) {
+                guardada = true;
+                break;
+            }
+        }
+        if (!guardada) return lista;
+        validarPrestaciones(r.getDetalles());
         for (RequerimientoCompraComparativa c : lista) {
             completarDetalles(r, c);
         }
@@ -133,6 +148,7 @@ public class RequerimientoCompraComparativaHelper {
 
     public RequerimientoCompraComparativa cargarPrestador(RequerimientoCompra r,
             int idPrestador) throws Exception {
+        validarPrestaciones(r.getDetalles());
         String estadosEnvio = ConfiguracionComprasHelper.leerObligatoria(ConfiguracionComprasHelper.CONFIG_ESTADOS_ENVIO);
         String estadoEnviado = ConfiguracionComprasHelper.resolverEstadoEnvio("ENVIADO", estadosEnvio);
         String estadoCotizado = ConfiguracionComprasHelper.resolverEstadoEnvio("COTIZADO", estadosEnvio);
@@ -187,10 +203,8 @@ public class RequerimientoCompraComparativaHelper {
             d.setPrestacion(item.getDescripcionItemVisible());
             detalles.add(d);
         }
-        if (!guardados.isEmpty()) {
-            throw new IllegalArgumentException(
-                    "Hay prestaciones guardadas que ya no pertenecen al requerimiento.");
-        }
+
+        c.setHayDetallesRetirados(!guardados.isEmpty());
         c.setDetalles(detalles);
         c.setPrestacionesEsperadas(prestacionesEsperadas.toString());
         calcular(c);
@@ -757,54 +771,68 @@ public class RequerimientoCompraComparativaHelper {
     public List<Map<String, ?>> filasPdf(RequerimientoCompra r,
             List<RequerimientoCompraComparativa> lista) {
         List<Map<String, ?>> filas = new ArrayList<Map<String, ?>>();
+        int adjudicado = r.getIdPrestadorAdjudicadoInt();
+        Map<Integer, Integer> cantidadesAdjudicadas = new HashMap<Integer, Integer>();
+        boolean adjudicacionConDetalle = false;
+        boolean hayComparativa = false;
         for (RequerimientoCompraComparativa c : lista) {
-            if (c.getIdComparativa() == 0) {
-                continue;
-            }
-            boolean tieneDetalle = false;
-            for (RequerimientoCompraComparativaDetalle d : c.getDetalles()) {
-                if (d.getIdDetalle() > 0) {
-                    filas.add(filaPdf(r, c, d));
-                    tieneDetalle = true;
+            if (c.getIdComparativa() <= 0) continue;
+            hayComparativa = true;
+            if (c.getIdPrestador() == adjudicado) {
+                adjudicacionConDetalle = c.tieneDetallesRetirados();
+                for (RequerimientoCompraComparativaDetalle d : c.getDetalles()) {
+                    if (d.getIdDetalle() > 0) {
+                        adjudicacionConDetalle = true;
+                        cantidadesAdjudicadas.put(Integer.valueOf(d.getIdPrestacion()), d.getCantidad());
+                    }
                 }
             }
-            if (!tieneDetalle) {
-                filas.add(filaPdf(r, c, null));
+        }
+        if (!hayComparativa) {
+            throw new SinComparativaGuardadaException("Guarde la comparativa antes de imprimir.");
+        }
+        validarPrestaciones(r.getDetalles());
+        for (RequerimientoCompraComparativa c : lista) {
+            if (c.getIdComparativa() == 0) continue;
+            Map<Integer, RequerimientoCompraComparativaDetalle> cotizados =
+                    new HashMap<Integer, RequerimientoCompraComparativaDetalle>();
+            for (RequerimientoCompraComparativaDetalle d : c.getDetalles()) {
+                cotizados.put(Integer.valueOf(d.getIdPrestacion()), d);
+            }
+            for (int i = 0; i < r.getDetalles().size(); i++) {
+                RequerimientoCompraDetalle item = r.getDetalles().get(i);
+                Integer cantidad = item.getCantidad();
+                if (adjudicacionConDetalle) {
+                    cantidad = cantidadesAdjudicadas.containsKey(item.getIdPrestacion())
+                            ? cantidadesAdjudicadas.get(item.getIdPrestacion()) : Integer.valueOf(0);
+                }
+                filas.add(filaPdf(c, cotizados.get(item.getIdPrestacion()), item, i, cantidad, adjudicado));
             }
         }
-        if (filas.isEmpty()) {
-            throw new IllegalArgumentException("Guarde la comparativa antes de imprimir.");
-        }
+
         return filas;
     }
 
-    private Map<String, String> filaPdf(RequerimientoCompra r,
-            RequerimientoCompraComparativa c, RequerimientoCompraComparativaDetalle d) {
+    private Map<String, String> filaPdf(RequerimientoCompraComparativa c, RequerimientoCompraComparativaDetalle d,
+            RequerimientoCompraDetalle item, int orden, Integer cantidad, int adjudicado) {
         Map<String, String> fila = new HashMap<String, String>();
         fila.put("idPrestador", String.valueOf(c.getIdPrestador()));
         fila.put("prestador", texto(c.getPrestador())
-                + (c.getIdPrestador() == r.getIdPrestadorAdjudicadoInt() ? " (Adjudicado)" : ""));
+                + (c.getIdPrestador() == adjudicado ? " (Adjudicado)" : ""));
         fila.put("condiciones", "Fecha: " + texto(c.getFechaPresupuesto())
                 + "   Pago: " + texto(c.getFormaPago()) + " días"
                 + "   Entrega: " + texto(c.getPlazoEntrega())
                 + "   Validez (hs): " + texto(c.getValidezPresupuesto())
                 + "   Envío: " + texto(c.getEnvio()));
-        fila.put("codigo", d == null ? "" : texto(d.getCodigo()));
-        fila.put("prestacion", d == null ? "" : texto(d.getPrestacion()));
+        fila.put("codigo", texto(item.getCodigoItemVisible()));
+        fila.put("prestacion", texto(item.getDescripcionItemVisible()));
         fila.put("cantidad", d == null ? "" : texto(d.getCantidad()));
         fila.put("importe", d == null ? "" : texto(d.getImporteUnitario()));
         fila.put("subtotal", d == null ? "" : texto(d.getSubtotal()));
-        // Datos ya cargados, separados solamente para distribuir el documento.
-        fila.put("idPrestacion", d == null ? "" : String.valueOf(d.getIdPrestacion()));
-        for (int i = 0; d != null && i < r.getDetalles().size(); i++) {
-            RequerimientoCompraDetalle item = r.getDetalles().get(i);
-            if (item.getIdPrestacionInt() == d.getIdPrestacion()) {
-                fila.put("ordenItem", String.valueOf(i));
-                fila.put("unidad", texto(item.getCantidad()));
-                break;
-            }
-        }
-        fila.put("adjudicado", String.valueOf(c.getIdPrestador() == r.getIdPrestadorAdjudicadoInt()));
+        fila.put("idPrestacion", String.valueOf(item.getIdPrestacionInt()));
+        fila.put("ordenItem", String.valueOf(orden));
+        fila.put("unidad", texto(cantidad));
+        fila.put("adjudicado", String.valueOf(c.getIdPrestador() == adjudicado));
         fila.put("neto", texto(c.getNeto()));
         fila.put("iva", texto(c.getIva()));
         fila.put("iibb", texto(c.getIibb()));

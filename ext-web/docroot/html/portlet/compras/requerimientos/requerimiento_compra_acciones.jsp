@@ -84,7 +84,7 @@ boolean showEditarButton =
                 && (
                         req.puedeEditarEstructura()
                         || req.puedeEditarSurge()
-                        || req.puedeEliminarDetalle()
+                        || (req.puedeEliminarDetalle() && !req.isCotizado())
                 ))
         || (showCotizarButtons
                 && (req.puedeEditarCotizacion()

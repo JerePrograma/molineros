@@ -41,6 +41,7 @@ $sources = @(
 
 
 
+    'test\compras\FuncionesComprasFixture.java',
     'test\compras\ComprasPresupuestoPrestadorLecturaTest.java',
     'test\compras\ComprasPresupuestoPrestadorInsercionTest.java'
 ) | ForEach-Object { Join-Path $repoPath $_ }

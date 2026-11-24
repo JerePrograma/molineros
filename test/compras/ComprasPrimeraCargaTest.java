@@ -117,17 +117,7 @@ public class ComprasPrimeraCargaTest {
         eq("one initial query", Integer.valueOf(1), Integer.valueOf(jdbc.queries.size()));
         Query query = jdbc.queries.get(0); String sql = normalized(query.sql);
         eq("initial prepared", "prepareStatement", query.preparation);
-        check(sql.indexOf("compras.buscar_requerimientos(") < 0, "first load must not materialize full buscar_requerimientos before LIMIT");
-        check(sql.indexOf("from compras.requerimiento ") >= 0, "initial selects base requirements");
-        check(sql.indexOf("baja_fecha is null") >= 0, "initial excludes deleted requirements");
-        check(sql.indexOf("join compras.sector_requerimiento") >= 0, "initial retains sector membership");
-        int limit = sql.indexOf("limit ? offset ?");
-        int format = sql.indexOf("concat_ws(");
-        int state = sql.indexOf("null::varchar as estado_descripcion");
-        check(limit >= 0 && format > limit && state > limit, "initial limits IDs before name/document/state enrichment");
-        check(sql.substring(0, limit).indexOf("order by id_requerimiento desc") >= 0, "initial limits descending IDs");
-        check(sql.indexOf("count(*) as total_registros from candidatos") >= 0, "initial counts candidate IDs without full enrichment");
-        check(sql.indexOf("order by r.id_requerimiento desc") > limit, "initial retains final descending order");
+        check(sql.startsWith("select * from compras.consulta_requerimientos_iniciales("), "initial uses the ID-first page function");
         eq("initial SQL placeholders", Integer.valueOf(3), Integer.valueOf(occurrences(sql, "?")));
         eq("initial state, limit and offset", Integer.valueOf(3), Integer.valueOf(query.binds.size()));
         verifyBound(query, 1, "setInt", Integer.valueOf(99));
@@ -194,7 +184,6 @@ public class ComprasPrimeraCargaTest {
             eq("RP state mapped " + i, mixed.get(i).get("id_estado"), actual.get(i).getIdEstado());
         }
         verifyFilter(jdbc.queries.get(0), filtro, 0, Integer.valueOf(3));
-        verifyFilter(jdbc.queries.get(0), filtro, 12, Integer.valueOf(ConfiguracionComprasHelper.getEstadoReclamoRP()));
         verifyQuery(true, 2); verifyClosed(1, 1, 1);
 
         reset(rows(500, 1, 1));
@@ -304,22 +293,18 @@ public class ComprasPrimeraCargaTest {
         eq("one paginated query", Integer.valueOf(1), Integer.valueOf(jdbc.queries.size()));
         Query query = jdbc.queries.get(0); String sql = normalized(query.sql);
         eq("uses prepareStatement", "prepareStatement", query.preparation);
-        check(sql.indexOf("with ") == 0, "uses CTE");
-        check(sql.indexOf("count(") >= 0 && sql.indexOf("total_registros") >= 0, "SQL counts matching total");
-        check(sql.matches("(?s).*order by (?:[a-z_]+\\.)?id desc limit \\? offset \\?.*"), "global descending bounded ordering");
-        eq("union only for RP", Boolean.valueOf(rp), Boolean.valueOf(sql.indexOf("union all") >= 0));
-        eq("raw data selections", Integer.valueOf(rp ? 2 : 1), Integer.valueOf(occurrences(sql, "from compras.requerimiento r ")));
-        int filterParams = rp ? 24 : 12;
-        eq("SQL placeholder count", Integer.valueOf(filterParams + 2), Integer.valueOf(occurrences(sql, "?")));
-        eq("bound parameter count", Integer.valueOf(filterParams + 2), Integer.valueOf(query.binds.size()));
-        verifyBound(query, filterParams + 1, "setInt", Integer.valueOf(50));
-        verifyBound(query, filterParams + 2, "setLong", Long.valueOf(((long) page - 1L) * 50L));
+        check(sql.startsWith("select * from compras.consulta_requerimientos_paginados("), "uses paginated function");
+        eq("SQL placeholder count", Integer.valueOf(15), Integer.valueOf(occurrences(sql, "?")));
+        eq("bound parameter count", Integer.valueOf(15), Integer.valueOf(query.binds.size()));
+        verifyInteger(query, 13, rp ? Integer.valueOf(ConfiguracionComprasHelper.getEstadoReclamoRP()) : null);
+        verifyBound(query, 14, "setInt", Integer.valueOf(50));
+        verifyBound(query, 15, "setLong", Long.valueOf(((long) page - 1L) * 50L));
         check(sql.indexOf("prueba") < 0 && sql.indexOf("20000000001") < 0, "filters are not interpolated into SQL");
     }
     private static void verifyUnlimited(Query query) {
         String sql = normalized(query.sql);
         eq("export retains prepared query", "prepareStatement", query.preparation);
-        check(sql.endsWith("order by rb.id desc") && sql.indexOf("offset") < 0, "export SQL remains unlimited; domicile lookup limits only its own row");
+        check(sql.startsWith("select * from compras.consulta_requerimientos("), "export uses unbounded function");
         eq("export function args", Integer.valueOf(12), Integer.valueOf(occurrences(sql, "?")));
         eq("export binds", Integer.valueOf(12), Integer.valueOf(query.binds.size()));
     }

@@ -41,7 +41,7 @@ public final class ConfiguracionComprasHelper {
         if ("COMPRAS_ESTADOS_EDITAR_ESTRUCTURA".equals(clave)) return "1";
         if ("COMPRAS_ESTADOS_EDITAR_OBSERVACION_INTERNA".equals(clave)) return "1;2;3;4;5;6;7;99";
         if ("COMPRAS_ESTADOS_EDITAR_SURGE".equals(clave)) return "1;2";
-        if ("COMPRAS_ESTADOS_ELIMINAR_DETALLE".equals(clave)) return "1;2";
+        if ("COMPRAS_ESTADOS_ELIMINAR_DETALLE".equals(clave)) return "1;2;3";
         if ("COMPRAS_ESTADOS_ENVIAR_AUTORIZAR".equals(clave)) return "4";
         if ("COMPRAS_ESTADOS_ENVIAR_COTIZAR".equals(clave)) return "1";
         if ("COMPRAS_ESTADOS_ENVIO".equals(clave)) return "PENDIENTE=PENDIENTE;PROCESANDO=PROCESANDO;ENVIADO=ENVIADO;COTIZADO=COTIZADO;ERROR=ERROR;EMAIL_INVALIDO=EMAIL_INVALIDO";
@@ -57,12 +57,12 @@ public final class ConfiguracionComprasHelper {
         if ("COMPRAS_LIMITES".equals(clave)) return "PRESUPUESTOS_POR_CARGA=10;PRESTADORES_ENVIADOS=500;DL_EXTENSION=20;DL_TITULO=240;ITEMS_HISTORICOS_AFILIADO=20;ORDENES_MEDICAS_POR_CARGA=20;REQUERIMIENTOS_POR_PAGINA=50;RECETA_ORDEN_MEDICA=100";
         if ("COMPRAS_MAX_ERROR_NOTIFICACION".equals(clave)) return "4000";
         if ("COMPRAS_OC_MAX_IMPORTE".equals(clave)) return "99999999999999.99";
-        if ("COMPRAS_ROLES".equals(clave)) return "VIEW=VIEW_COMPRAS;ABM=ABM_COMPRAS;ANULAR=ANULAR_COMPRAS;COTIZAR=COTIZAR_COMPRAS;AUTORIZAR=AUTORIZAR_COMPRAS";
+        if ("COMPRAS_ROLES".equals(clave)) return "VIEW=VIEW_COMPRAS;ABM=ABM_COMPRAS;ANULAR=ANULAR_COMPRAS;COTIZAR=COTIZAR_COMPRAS;AUTORIZAR=AUTORIZAR_COMPRAS;INDICOM=INDICOM_COMPRAS";
         if ("COMPRAS_RP_COMPROBANTE_INICIAL".equals(clave)) return "OTR";
         if ("COMPRAS_RP_DESCRIPCION_NO_RECUPERABLE".equals(clave)) return "NO ES RECUPERABLE";
         if ("COMPRAS_RP_ERROR_DEFECTO".equals(clave)) return "Error de vinculacion no especificado.";
         if ("COMPRAS_RP_ESTADO_PRESTACION_INICIAL".equals(clave)) return "0";
-        if ("COMPRAS_RP_FRECUENCIA_INICIAL".equals(clave)) return "UNICA";
+        if ("COMPRAS_RP_FRECUENCIA_INICIAL".equals(clave)) return "MENSUAL";
         if ("COMPRAS_RP_MAX_ERROR".equals(clave)) return "2000";
         if ("COMPRAS_RP_MAX_OBSERVACION".equals(clave)) return "200";
         if ("COMPRAS_RP_NO_RECUPERABLE".equals(clave)) return "2";
@@ -503,6 +503,10 @@ public final class ConfiguracionComprasHelper {
     public static String getRolGestionCompras() {
         String rol = parsearPares("COMPRAS_ROLES", leerObligatoria("COMPRAS_ROLES")).get("GESTION");
         return rol != null ? rol : "GESTION_COMPRAS";
+    }
+
+    public static String getRolIndicomCompras() {
+        return valorMapa("COMPRAS_ROLES", "INDICOM");
     }
 
     public static String getRolAbmCompras() {

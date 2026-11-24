@@ -16,6 +16,7 @@ IDs o funciones JavaScript expuestos:
 Efectos secundarios:
     Sólo modifica el DOM o el modelo JavaScript; no ejecuta persistencia.
 --%>
+<%@ page import="ar.com.ospim.compras.requerimientos.action.RequerimientoCompraRenderActionUtil" %>
 <%
 boolean msgEstadoRequerimientoActualizado =
         com.liferay.portal.kernel.servlet.SessionMessages.contains(
@@ -346,13 +347,34 @@ if ("id_requerimiento_compra".equals(errorCampoCompra)) {
 <%
 boolean errorRespuestaOperacionCompra = ParamUtil.getBoolean(renderRequest, "compras_error", false)
         || !WebKeysCompras.isEmpty(errorParaAlert) || hayErrorOperacionCompra;
+boolean guardadoConfirmado = !errorRespuestaOperacionCompra
+        && ParamUtil.getBoolean(renderRequest, "compras_guardado", false);
+String mensajeGuardadoCompra = null;
+if (!errorRespuestaOperacionCompra
+        && (mostrarMensajeRequerimientoGuardado || msgCotizacionGuardada || msgCotizacionCompleta)) {
+    if ("presupuestoAgregar".equals(comprasOperacion)) {
+        int cantidad = ParamUtil.getInteger(renderRequest, "presupuestos_guardados", 0);
+        mensajeGuardadoCompra = cantidad > 1 ? "Se guardaron " + cantidad + " presupuestos."
+                : "Presupuesto guardado correctamente.";
+    } else if ("presupuestoBorrar".equals(comprasOperacion)) {
+        mensajeGuardadoCompra = "Presupuesto eliminado correctamente.";
+    } else if ("saveCotizacion".equals(comprasOperacion) || "cerrarCotizacion".equals(comprasOperacion)
+            || (WebKeysCompras.isEmpty(comprasOperacion) && (msgCotizacionGuardada || msgCotizacionCompleta))) {
+        RequerimientoCompra requerimientoGuardado =
+                (RequerimientoCompra) request.getAttribute("compras.requerimiento.req");
+        mensajeGuardadoCompra = RequerimientoCompraRenderActionUtil.mensajeCotizacionGuardada(
+                requerimientoGuardado, msgCotizacionGuardada, msgCotizacionCompleta);
+    } else if (mostrarMensajeRequerimientoGuardado) {
+        mensajeGuardadoCompra = "Requerimiento de compra guardado correctamente.";
+    }
+}
 PortletURL destinoRespuestaOperacionCompra =
         renderResponse.createRenderURL();
 destinoRespuestaOperacionCompra.setWindowState(LiferayWindowState.MAXIMIZED);
 destinoRespuestaOperacionCompra.setParameter("struts_action",
         ParamUtil.getString(renderRequest, "struts_action", "/compras/ver_requerimiento"));
 destinoRespuestaOperacionCompra.setParameter("id_requerimiento_compra", idRequerimientoMensaje);
-destinoRespuestaOperacionCompra.setParameter("compras_guardado", "true");
+destinoRespuestaOperacionCompra.setParameter("compras_guardado", String.valueOf(guardadoConfirmado));
 destinoRespuestaOperacionCompra.setParameter("compras_operacion", comprasOperacion);
 destinoRespuestaOperacionCompra.setParameter("presupuestos_guardados",
         ParamUtil.getString(renderRequest, "presupuestos_guardados", "0"));
@@ -364,7 +386,7 @@ if (WebKeysCompras.isEmpty(urlRespuestaOperacionCompra)) {
 <span id="<portlet:namespace />respuestaOperacionCompra" style="display:none;"
       data-compras-id="<%= HtmlUtil.escape(idRequerimientoMensaje) %>"
       data-compras-error="<%= errorRespuestaOperacionCompra %>"
-      data-compras-guardado="<%= ParamUtil.getBoolean(renderRequest, "compras_guardado", false) %>"
+      data-compras-guardado="<%= guardadoConfirmado %>"
       data-compras-reintento-seguro="<%= ParamUtil.getBoolean(renderRequest, "compras_reintento_seguro", false) %>"
       data-compras-error-mensaje="<%= HtmlUtil.escape(errorParaAlert) %>"
       data-compras-destino="<%= HtmlUtil.escape(urlRespuestaOperacionCompra) %>"></span>
@@ -576,11 +598,9 @@ if (WebKeysCompras.isEmpty(urlRespuestaOperacionCompra)) {
     }
 </style>
 
-<c:if test="<%= mostrarMensajeRequerimientoGuardado %>">
-    <div class="portlet-msg-success">
-        <strong>
-            Requerimiento de compra guardado correctamente.
-        </strong>
+<c:if test="<%= mensajeGuardadoCompra != null %>">
+    <div class="portlet-msg-success <portlet:namespace />resultadoGuardadoCompra">
+        <strong><%= HtmlUtil.escape(mensajeGuardadoCompra) %></strong>
 
         <c:if test="<%= !WebKeysCompras.isEmpty(idRequerimientoMensaje) %>">
             <br />
@@ -592,7 +612,7 @@ if (WebKeysCompras.isEmpty(urlRespuestaOperacionCompra)) {
 </c:if>
 
 <c:if test="<%=
-        msgEstadoRequerimientoActualizado
+        msgEstadoRequerimientoActualizado && !errorRespuestaOperacionCompra
                 && !hayResultadoNotificacion
 %>">
     <div class="portlet-msg-success">
@@ -600,21 +620,9 @@ if (WebKeysCompras.isEmpty(urlRespuestaOperacionCompra)) {
     </div>
 </c:if>
 
-<c:if test="<%= msgCorreoAutorizacionConfirmado %>">
+<c:if test="<%= msgCorreoAutorizacionConfirmado && !errorRespuestaOperacionCompra %>">
     <div class="portlet-msg-success">
         La notificaci&#243;n de autorizaci&#243;n fue aceptada por el servidor de correo.
-    </div>
-</c:if>
-
-<c:if test="<%= msgCotizacionGuardada %>">
-    <div class="portlet-msg-success">
-        Avance de cotización guardado correctamente.
-    </div>
-</c:if>
-
-<c:if test="<%= msgCotizacionCompleta %>">
-    <div class="portlet-msg-success">
-        Cotización guardada y requerimiento pasado a COTIZADO.
     </div>
 </c:if>
 

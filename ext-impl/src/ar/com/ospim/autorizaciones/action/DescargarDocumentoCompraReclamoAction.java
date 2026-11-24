@@ -8,6 +8,7 @@ import ar.com.ospim.compras.requerimientos.beans.RequerimientoCompraPedidoCotiza
 import ar.com.ospim.compras.requerimientos.beans.RequerimientoCompraPresupuesto;
 import ar.com.ospim.compras.requerimientos.beans.RequerimientoCompraReclamoPrestacional;
 import ar.com.ospim.compras.requerimientos.documentos.DocumentoLibraryComprasHelper;
+import ar.com.ospim.compras.requerimientos.helper.RequerimientoCompraReclamoPrestacionalHelper;
 import ar.com.ospim.compras.requerimientos.service.BusquedaRequerimientoCompraServiceUtil;
 import ar.com.ospim.compras.requerimientos.service.RequerimientoCompraReclamoPrestacionalServiceUtil;
 import ar.com.ospim.util.PermissionUtil;
@@ -157,7 +158,8 @@ public class DescargarDocumentoCompraReclamoAction
                 descargarPedidoCotizacion(
                         actionRequest,
                         actionResponse,
-                        idRequerimientoCompra
+                        idRequerimientoCompra,
+                        idReclamoPrestacional
                 );
 
                 return;
@@ -268,6 +270,8 @@ public class DescargarDocumentoCompraReclamoAction
                 );
             }
 
+            new RequerimientoCompraReclamoPrestacionalHelper().validarVinculoDocumentoVigente(
+                    idRequerimientoCompra, idReclamoPrestacional);
             ServletResponseUtil.sendFile(
                     response,
                     nombreDescarga,
@@ -619,57 +623,38 @@ public class DescargarDocumentoCompraReclamoAction
             int idRequerimientoCompra,
             int idReclamoPrestacional) throws Exception {
 
-        InputStream input = null;
-        try {
-            ThemeDisplay themeDisplay = (ThemeDisplay)
-                    actionRequest.getAttribute(WebKeys.THEME_DISPLAY);
-            if (themeDisplay == null) {
-                throw new Exception(
-                        "No se pudo determinar el contexto del portal.");
-            }
-
-            DLFileEntry entry = DocumentoLibraryComprasHelper
-                    .obtenerComparativaReclamoPrestacional(
-                            idRequerimientoCompra, idReclamoPrestacional,
-                            themeDisplay.getScopeGroupId());
-            if (entry == null
-                    || entry.getCompanyId() != themeDisplay.getCompanyId()) {
-                throw new Exception(
-                        "La comparativa de Compras no está disponible "
-                                + "en el sitio actual.");
-            }
-
-            DLFileEntryPermission.check(
-                    themeDisplay.getPermissionChecker(),
-                    entry.getFolderId(), entry.getName(), ActionKeys.VIEW);
-
-            String nombreDescarga = validarNombreDescarga(
-                    entry.getTitle() + ".pdf");
-            byte[] contenido = DocumentoLibraryComprasHelper
-                    .leerContenidoDocumentLibrary(entry);
-            validarContenidoPdf(contenido, nombreDescarga);
-            input = new ByteArrayInputStream(contenido);
-
-            HttpServletResponse response =
-                    PortalUtil.getHttpServletResponse(actionResponse);
-            if (response == null) {
-                throw new Exception(
-                        "No se pudo preparar la respuesta de descarga.");
-            }
-
-            ServletResponseUtil.sendFile(
-                    response, nombreDescarga, input, contenido.length,
-                    "application/pdf");
-            setForward(actionRequest, ActionConstants.COMMON_NULL);
-        } finally {
-            ServletResponseUtil.cleanUp(input);
+        ThemeDisplay themeDisplay = (ThemeDisplay) actionRequest.getAttribute(WebKeys.THEME_DISPLAY);
+        if (themeDisplay == null) {
+            throw new Exception("No se pudo determinar el contexto del portal.");
         }
+
+        byte[] contenido = new RequerimientoCompraReclamoPrestacionalHelper()
+                .consultarComparativaVinculada(idRequerimientoCompra, idReclamoPrestacional,
+                        themeDisplay.getScopeGroupId(), themeDisplay.getCompanyId(),
+                        themeDisplay.getPermissionChecker());
+        String nombreDescarga = validarNombreDescarga(idReclamoPrestacional
+                + "-ComparativaCompra_" + idRequerimientoCompra + ".pdf");
+        validarContenidoPdf(contenido, nombreDescarga);
+
+        HttpServletResponse response = PortalUtil.getHttpServletResponse(actionResponse);
+        if (response == null) {
+            throw new Exception("No se pudo preparar la respuesta de descarga.");
+        }
+
+        response.setContentType("application/pdf");
+        response.setHeader("Content-Disposition", "attachment; filename=\"" + nombreDescarga + "\"");
+        response.setHeader("Cache-Control", "private, no-store, no-cache, must-revalidate");
+        response.setHeader("Pragma", "no-cache");
+        response.setDateHeader("Expires", 0L);
+        ServletResponseUtil.write(response, contenido);
+        setForward(actionRequest, ActionConstants.COMMON_NULL);
     }
 
     private void descargarPedidoCotizacion(
             ActionRequest actionRequest,
             ActionResponse actionResponse,
-            int idRequerimientoCompra)
+            int idRequerimientoCompra,
+            int idReclamoPrestacional)
             throws Exception {
 
         InputStream input =
@@ -777,6 +762,8 @@ public class DescargarDocumentoCompraReclamoAction
                 );
             }
 
+            new RequerimientoCompraReclamoPrestacionalHelper().validarVinculoDocumentoVigente(
+                    idRequerimientoCompra, idReclamoPrestacional);
             ServletResponseUtil.sendFile(
                     response,
                     nombreDescarga,
