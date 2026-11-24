@@ -7327,6 +7327,14 @@
 			<forward name="portlet.liquidaciones.error" path="portlet.liquidaciones.error" />
 		</action>
 
+		<action path="/farmaciaospim/farmacias_admifarm" type="ar.com.ospim.farmaciaOspim.action.ImportarFarmaciasAdmifarmAction">
+    		<forward name="portlet.farmaciaospim.view" path="portlet.farmaciaospim.view"/>
+		</action>
+
+		<action path="/farmaciaospim/buscar_farmacias_admifarm" type="ar.com.ospim.farmaciaOspim.action.BuscarFarmaciasAdmifarmAction">
+		    <forward name="portlet.farmaciaospim.view" path="portlet.farmaciaospim.view"/>
+		</action>
+
  </action-mappings>
   
 </struts-config>

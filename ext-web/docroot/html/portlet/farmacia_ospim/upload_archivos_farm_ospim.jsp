@@ -22,6 +22,12 @@
 <liferay-ui:error key="erroradmifarmgeneralperiodoyaprocesado" message="error-admifarm-general-periodoyaprocesado"/>
 <liferay-ui:error key="erroradmifarmgeneraldatosdentrodearchivo" message="error-admifarm-general-datosdentrodearchivo"/>
 
+<liferay-ui:error key="error-farmacias-admifarm-archivo" message="Debe seleccionar un archivo."/>
+<liferay-ui:error key="error-farmacias-admifarm-formato" message="El archivo informado no tiene el formato requerido."/>
+<liferay-ui:error key="error-farmacias-admifarm-nombre" message="El archivo debe llamarse 526_Ospim_General.xlsx."/>
+<liferay-ui:error key="error-farmacias-admifarm-procesamiento" message="Ocurrió un error al importar las Farmacias Admifarm."/>
+<liferay-ui:error key="error-farmacias-admifarm-consulta" message="No se pudo consultar el historial de importaciones."/>
+    
 <c:choose>
 	<c:when
 		test='<%= SessionMessages.contains(renderRequest, "request_processed") %>'>
@@ -46,6 +52,11 @@
 		<liferay-ui:success key="request_processed_admifarm_general" message="Ok-admifarm-general-grabacion"/>
 	</c:when>
 </c:choose>
+<c:choose>
+	<c:when test='<%= SessionMessages.contains(renderRequest, "farmacias-admifarm-importadas") %>'>
+        <liferay-ui:success key="farmacias-admifarm-importadas" message="Las Farmacias Admifarm fueron importadas correctamente."/>
+    </c:when>
+</c:choose>
 <%
 
 Calendar fechaDesde = CalendarFactoryUtil.getCalendar();
@@ -55,13 +66,15 @@ String portlet_name=null;
 portlet_name="farmaciaospim";	
 List<String> errores = (List<String>)request.getAttribute("errores");
 //String opcionSeleccionada = "0";
-String opcionSeleccionada = "1";
+String opcionSeleccionada = ParamUtil.getString(renderRequest, "tipoImportacion", "1");
 if (SessionMessages.contains(renderRequest, "sel_proceso_archivo")) {
     opcionSeleccionada = "1"; // desglose compañía farmacia
 } else if (SessionMessages.contains(renderRequest, "sel_proceso_admifarm")) {
     opcionSeleccionada = "2"; // admifarm monotributo
 } else if (SessionMessages.contains(renderRequest, "sel_proceso_general")) {
 	opcionSeleccionada = "3"; // admifarm general
+} else if (SessionMessages.contains(renderRequest, "sel_proceso_farmacias")) {
+    opcionSeleccionada = "4";
 }
 
 List<Prestador> list = TraeListasServiceUtil.getPrestodresInexistentesMedicacionEspecial();
@@ -84,6 +97,10 @@ List<Prestador> list = TraeListasServiceUtil.getPrestodresInexistentesMedicacion
 
 <td>
 <input type="radio" name="<portlet:namespace />importacion_tipo" id="generalradio" onclick="abrirDiv(3);" value="false"> Archivo Admifarm General Ospim
+</td>
+
+<td>
+<input type="radio" name="<portlet:namespace />importacion_tipo" id="farmaciashabilitadasradio" onclick="abrirDiv(4);" value="false"> Archivo Farmacias Operativas
 </td>
 
 <td colspan="4">&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;</td>
@@ -401,6 +418,46 @@ List<Prestador> list = TraeListasServiceUtil.getPrestodresInexistentesMedicacion
 	</form>
 </div>
 
+<div id="<portlet:namespace />divfarmaciashabilitadas" style="min-width: 900px;">
+    <jsp:include page="/html/portlet/farmacia_ospim/farmacias_admifarm.jsp"/>
+</div>
+
+<div
+    id="helpFarmaciasAdmifarm"
+    class="containerPlus draggable {buttons:'c', skin:'default', width:'700',title:'Ayuda',closed:'true'}"
+    style="top: 20px; left: 150px">
+
+    El archivo excel de Farmacias Operativas debe contener las siguientes columnas:
+
+    <br/><br/>
+
+    1. Código<br/>
+    2. Denominación Comercial<br/>
+    3. Dirección<br/>
+    4. C.P.<br/>
+    5. Localidad<br/>
+    6. Provincia<br/>
+    7. Región<br/>
+    8. CUIT<br/>
+    9. Teléfonos
+
+    <hr/>
+
+    El archivo debe llamarse:
+    <b>526_Ospim_General.xlsx</b>
+
+    <hr/>
+
+    El sistema valida que:
+
+    <ul>
+        <li>El nombre del archivo sea el requerido.</li>
+        <li>El archivo tenga formato .xlsx.</li>
+        <li>El archivo incluya la primera fila con los nombres de las columnas (encabezado).</li>
+    </ul>
+
+</div>
+
 <div id="helpArchivoPrevencion" class="containerPlus draggable {buttons:'c', skin:'default', width:'700',title:'Ayuda',closed:'true'}" style="top: 20px; left: 150px">
 El diseño del archivo prevencion farmacia es:<br> 
 periodo,cod_col,colegio,cod_farmacia,farmacia,cuit,direccion,localidad,region,codReg,codReceta,orden,env,pvp,entidad,porcentaje,troquel<br>
@@ -510,6 +567,7 @@ jQuery("#<portlet:namespace />divadmifarm").hide();
 jQuery("#<portlet:namespace />procesando").hide();
 jQuery("#<portlet:namespace />fechaAdmifarmGeneralDia").hide();
 jQuery("#<portlet:namespace />divadmifarmgeneral").hide();
+jQuery("#<portlet:namespace />divfarmaciashabilitadas").hide();
 
 var radio = document.getElementsByClassName('<portlet:namespace />importacion_tipo');
 
@@ -527,6 +585,11 @@ abrirDiv("2");
 jQuery("#generalradio").attr('checked', 'checked');
 abrirDiv("3");
 <%}%>
+
+<% if (opcionSeleccionada.equals("4")) { %>
+jQuery("#farmaciashabilitadasradio").attr('checked', 'checked');
+abrirDiv("4");
+<% } %>
 
 	function <portlet:namespace />buscaArchivos(){
 		var fechaUltimoArchivoDia=jQuery('#<portlet:namespace />fechaUltimoArchivoDia').val();			
@@ -615,7 +678,8 @@ abrirDiv("3");
 			jQuery("#<portlet:namespace />divarchivodesglose").hide();
 			jQuery("#<portlet:namespace />divadmifarm").hide();
 			jQuery("#<portlet:namespace />divadmifarmgeneral").hide();
-
+			jQuery("#<portlet:namespace />divfarmaciashabilitadas").hide();
+		
 			if (tipo == 0) {
 				jQuery("#<portlet:namespace />divmedespecial").show();
 			}
@@ -627,6 +691,9 @@ abrirDiv("3");
 			}
 			else if (tipo == 3) {
 				jQuery("#<portlet:namespace />divadmifarmgeneral").show();
+			}
+			else if (tipo == 4) {
+			    jQuery("#<portlet:namespace />divfarmaciashabilitadas").show();
 			}
 		}	
 	

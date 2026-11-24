@@ -15,7 +15,8 @@ if (tabs1 == null){
 boolean mostrarVademecum = VademecumAdmifarmHelper.tienePermiso(user);
 StringBuffer tabs1ValuesBuffer = new StringBuffer("");
 //tabs1ValuesBuffer.append("subir-archivo,medicacion-ospim,farmacia-ospim,subir-archivo-vademecum,vademecum,R331");
-tabs1ValuesBuffer.append("subir-archivo,medicacion-ospim,farmacia-ospim,R331");
+//tabs1ValuesBuffer.append("subir-archivo,medicacion-ospim,farmacia-ospim,R331,farmacias-admifarm"); -- se oculta pestaña de farmacia 11/11/26
+tabs1ValuesBuffer.append("subir-archivo,medicacion-ospim,R331,farmacias-admifarm");
 if (mostrarVademecum) {
 	tabs1ValuesBuffer.append(",vademecum");
 }
@@ -63,10 +64,13 @@ currentURL = PortalUtil.getCurrentURL(request);
 		<liferay-util:include page="/html/portlet/farmacia_ospim/medicamentos/busqueda_medicamentos.jsp">			
 		</liferay-util:include>
 	</c:when>
+	
+	<%-- 
 	<c:when test='<%= tabs1.equals("farmacia-ospim") %>'>
 		<liferay-util:include page="/html/portlet/farmacia_ospim/busqueda_farmacia.jsp">			
 		</liferay-util:include>
 	</c:when>
+	--%>
 	
 	<%-- 
 	<c:when test='<%= tabs1.equals("subir-archivo-vademecum") %>'>	
@@ -83,6 +87,9 @@ currentURL = PortalUtil.getCurrentURL(request);
 		</liferay-util:include>
 	</c:when>
 	
+	<c:when test='<%= tabs1.equals("farmacias-admifarm") %>'>
+	    <liferay-util:include page="/html/portlet/farmacia_ospim/busqueda_farmacia_admifarm.jsp"/>
+	</c:when>
 	
 </c:choose>
 <% if (!"vademecum".equals(tabs1)) { %>

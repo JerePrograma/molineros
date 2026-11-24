@@ -4659,5 +4659,10 @@
     <definition name="portlet.afiliados.reporte.reporte_padrones_ppp" extends="portlet.afiliados">
     	<put name="portlet_content" value="/portlet/afiliados/reportes/reporte_padrones_ppp.jsp" />
     </definition>
+    
+    
+    <definition name="portlet.farmacia_ospim.farmacias_admifarm" extends="portlet">
+	    <put name="portlet_content" value="/html/portlet/farmacia_ospim/farmacias_admifarm.jsp"/>
+	</definition>
 
 </tiles-definitions>
