@@ -1,7 +1,7 @@
 <%--
 Incluye el mismo componente compuesto de afiliado y contacto usado por Requerimientos.
 Carga el padron con seleccionaCamposAfiliado del componente original, sin duplicar su presentacion.
-Requiere ordenRequerimiento, ordenCompra, ordenSuministro y comprasActualizaDomicilioURL del caller.
+Requiere ordenRequerimiento y ordenCompra del caller. Suministro administra su contacto por separado.
 Mantiene la identidad en consulta y reutiliza el flujo real de contacto de Compras.
 No persiste los campos provisorios del boceto de suministro.
 --%>
@@ -15,19 +15,16 @@ No persiste los campos provisorios del boceto de suministro.
     boolean esNuevo = false;
     boolean puedeABM = false;
     boolean mostrarPanelAfiliadoEnVista = true;
-    renderRequest.setAttribute("compras.requerimiento.consultaAfiliadoOrden", Boolean.TRUE);
 %>
 <%@ include file="/html/portlet/compras/requerimientos/partials/requerimiento_compra_estilos_componente.jsp" %>
-<div class="compras-formulario-requerimiento">
+<fieldset id="<portlet:namespace />identidadAfiliadoOrden" disabled="disabled" style="margin:0; padding:0; border:0;">
+<div class="compras-formulario-requerimiento compras-orden-afiliado">
 <%@ include file="/html/portlet/compras/requerimientos/partials/requerimiento_compra_afiliado_editable_componente.jsp" %>
-</div>
-<% renderRequest.removeAttribute("compras.requerimiento.consultaAfiliadoOrden"); %>
-<% if (ordenSuministro) { %>
-<input type="hidden" id="<portlet:namespace />contacto_afiliado_identidad_fija" value="1" />
-<% } %>
-
+</div></fieldset>
+<style type="text/css">
+.compras-orden-afiliado #<portlet:namespace />btnBuscarSeccional { display: none !important; }
+</style>
 <script type="text/javascript">
-<%@ include file="/html/portlet/compras/requerimientos/partials/requerimiento_compra_scripts_contacto_afiliado_componente.jsp" %>
 (function() {
     function cargarAfiliadoOrdenCompra() {
         var panel = jQuery('#<portlet:namespace />afiliado_requerimiento_panel');
@@ -55,7 +52,7 @@ No persiste los campos provisorios del boceto de suministro.
                 false, '', '', '',
                 '<%= ordenAfiliado.getTieneAntecedentesJudiciales() %>',
                 '<%= jsCompra(ordenAfiliado.getColorAntecedenteJudicial()) %>',
-                '<%= jsCompra(ordenAfiliado.getCodigoAntecedenteJudicial()) %>');
+                '<%= jsCompra(ordenAfiliado.getCodigoAntecedenteJudicial()) %>', true);
         <% } else { %>
         panel.find('#<portlet:namespace />numero_afi').val('<%= jsCompra(ordenRequerimiento.getAfiliadoIdOspimString()) %>');
         panel.find('#<portlet:namespace />cuil').val('<%= jsCompra(ordenRequerimiento.getAfiliadoCuilTitularVisible()) %>');
@@ -70,24 +67,11 @@ No persiste los campos provisorios del boceto de suministro.
         panel.find('#<portlet:namespace />nombre_plan').val('<%= jsCompra(ordenCompra.getPlan()) %>');
         <% } %>
     }
-    function actualizarContactoOrdenCompra() {
-        jQuery('#<portlet:namespace />divResultadoActualizarOK').hide();
-        <portlet:namespace />establecerDisponibilidadActualizarContacto(
-                <portlet:namespace />valorInputCompra('contacto_afiliado_token') != ''
-                && <portlet:namespace />valorInputCompra('cuil') == '<%= jsCompra(ordenRequerimiento.getAfiliadoCuilTitularVisible()) %>'
-                && <portlet:namespace />valorInputCompra('inte') == '<%= jsCompra(ordenRequerimiento.getAfiliadoIntString()) %>');
-    }
     jQuery(function() {
-        var cargarCamposAfiliado = seleccionaCamposAfiliado;
-        seleccionaCamposAfiliado = function() {
-            cargarCamposAfiliado.apply(this, arguments);
-            actualizarContactoOrdenCompra();
-        };
-        jQuery('#<portlet:namespace />afiliado_requerimiento_panel input, #<portlet:namespace />afiliado_requerimiento_panel select')
-                .bind('keyup change', actualizarContactoOrdenCompra);
-        jQuery('#<portlet:namespace />limpiarCampos').bind('click', actualizarContactoOrdenCompra);
+        var panel = jQuery('#<portlet:namespace />afiliado_requerimiento_panel');
+        panel.find('select, #<portlet:namespace />id_seccional, #<portlet:namespace />seccional').attr('disabled', 'disabled');
         cargarAfiliadoOrdenCompra();
-        actualizarContactoOrdenCompra();
+        document.getElementById('<portlet:namespace />identidadAfiliadoOrden').disabled = false;
     });
 })();
 </script>

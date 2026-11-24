@@ -34,6 +34,7 @@
 <parameter name="PROVEEDOR_DOMICILIO" class="java.lang.String"/>
 <parameter name="FORMA_PAGO" class="java.lang.String"/>
 <parameter name="PLAZO_PAGO" class="java.lang.String"/>
+<parameter name="PLAZO_ENTREGA" class="java.lang.String"/>
 <parameter name="CONTACTO_EMISOR" class="java.lang.String"/>
 <parameter name="CONDICION" class="java.lang.String"/>
 <parameter name="SOLICITANTE_NOMBRE" class="java.lang.String"/>
@@ -392,7 +393,7 @@ ELECTRÓNICO]]></text>
 <textElement textAlignment="Left" verticalAlignment="Top">
 <font fontName="SansSerif" size="8" isBold="true"/>
 </textElement>
-<text><![CDATA[PLAZO DE PAGO]]></text>
+<text><![CDATA[PLAZO DE ENTREGA]]></text>
 </staticText>
 <textField isBlankWhenNull="true" isStretchWithOverflow="true">
 <reportElement x="91" y="0" width="161" height="28" stretchType="RelativeToTallestObject" forecolor="#0F172A"/>
@@ -403,7 +404,7 @@ ELECTRÓNICO]]></text>
 <font fontName="SansSerif" size="9" isBold="false"/>
 </textElement>
 <textFieldExpression class="java.lang.String">
-<![CDATA[$P{PLAZO_PAGO}]]>
+<![CDATA[$P{PLAZO_ENTREGA}]]>
 </textFieldExpression>
 </textField>
 <staticText>
@@ -863,7 +864,7 @@ EMAIL]]></text>
 <font fontName="SansSerif" size="8" isBold="false"/>
 </textElement>
 <textFieldExpression class="java.lang.String">
-<![CDATA["\u2022 Fecha estimada de entrega confirmada por el proveedor: " + $P{FECHA_ENTREGA} + "\n\u2022 Entrega: " + $P{ENTREGA_TEXTO} + "\n\u2022 Observaciones: " + $P{OBSERVACIONES_TEXTO}]]>
+<![CDATA["\u2022 Fecha estimada de entrega confirmada por el proveedor: " + $P{FECHA_ENTREGA} + ($P{PLAZO_PAGO}.length() > 0 ? "     \u2022 Plazo de pago: " + $P{PLAZO_PAGO} : "") + "\n\u2022 Entrega: " + $P{ENTREGA_TEXTO} + "\n\u2022 Observaciones: " + $P{OBSERVACIONES_TEXTO}]]>
 </textFieldExpression>
 </textField>
 </frame>

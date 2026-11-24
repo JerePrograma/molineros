@@ -389,16 +389,9 @@ public class RequerimientoCompraOrdenServiceImpl {
         PreparedStatement stmt = null;
         try {
             con = ConnectionHelper.getConnection();
-            String sql = "SELECT p.id_prestador, p.empresa_cuit, p.empresa_sucursal "
-                    + "FROM compras.requerimiento_presupuesto p ";
-            if (orden.getIdOrdenCompra() > 0) {
-                sql += "JOIN compras.requerimiento_orden_compra o ON o.id_presupuesto = p.id_requerimiento_presupuesto "
-                        + "AND o.id_requerimiento = p.id_requerimiento "
-                        + "WHERE o.id_orden_compra = ? AND o.id_requerimiento = ?";
-            } else {
-                sql += "WHERE p.id_requerimiento_presupuesto = ? AND p.id_requerimiento = ?";
-            }
-            stmt = con.prepareStatement(sql);
+            stmt = con.prepareCall(orden.getIdOrdenCompra() > 0
+                    ? "{call compras.orden_proveedor_emitida(?,?)}"
+                    : "{call compras.orden_proveedor_presupuesto(?,?)}");
             stmt.setInt(1, orden.getIdOrdenCompra() > 0 ? orden.getIdOrdenCompra()
                     : new RequerimientoCompraOrdenHelper().obtenerPresupuestoOrigenConsulta(orden.getIdRequerimientoCompra()));
             stmt.setInt(2, orden.getIdRequerimientoCompra());
@@ -442,14 +435,14 @@ public class RequerimientoCompraOrdenServiceImpl {
                     agregar(domicilios, etiquetar(etiqueta, direccionCompleta(lugar.getDomicilio())));
                     if (lugar.getTelefonos() != null) {
                         for (Telefono telefono : lugar.getTelefonos()) {
-                            agregar(telefonos, etiquetar(etiqueta, telefono(telefono)));
+                            agregar(telefonos, telefono(telefono));
                         }
                     }
                     if (lugar.getContactosElectronicos() != null) {
                         for (ContactoElectronico contacto : lugar.getContactosElectronicos()) {
                             if (contacto != null && contacto.getBajaFecha() == null
                                     && ContactoElectronico.Tipo.EMAIL.equals(contacto.getTipo())) {
-                                agregar(correos, etiquetar(etiqueta, contacto.getContacto()));
+                                agregar(correos, contacto.getContacto());
                             }
                         }
                     }
@@ -485,11 +478,11 @@ public class RequerimientoCompraOrdenServiceImpl {
                         && (contacto.getContacto() == null || contacto.getContacto().getBajaFecha() == null)) {
                     String persona = unir(contacto.getNombreApe(), contacto.getCargo());
                     agregar(personas, persona);
-                    agregar(telefonos, etiquetar(persona, telefono(contacto.getTelefono())));
+                    agregar(telefonos, telefono(contacto.getTelefono()));
                     ContactoElectronico correo = contacto.getContacto();
                     if (correo != null && correo.getBajaFecha() == null
                             && ContactoElectronico.Tipo.EMAIL.equals(correo.getTipo())) {
-                        agregar(correos, etiquetar(persona, correo.getContacto()));
+                        agregar(correos, correo.getContacto());
                     }
                 }
             }
@@ -596,63 +589,19 @@ public class RequerimientoCompraOrdenServiceImpl {
     public List<RequerimientoCompraOrden> buscarEmitidas(Integer idOrdenCompra,
             Date fechaAltaDesde, Date fechaAltaHasta, Integer idSector,
             int estadoOrdenCompra, int inicio, int cantidad) throws Exception {
-        StringBuilder sql = new StringBuilder(
-                "SELECT o.id_orden_compra,o.id_requerimiento,o.alta_fecha,"
-                + "rr.id_reclamo_prestacional,rp.tipo_documento,rp.empresa_cuit,rp.empresa_sucursal,"
-                + "rp.descripcion_empresa,p.id_prestador AS prestador_id_actual,"
-                + "p.descripcion AS prestador_descripcion_actual,p.cuit AS prestador_cuit_actual,"
-                + "e.cuit AS empresa_cuit_actual,e.razon_soc AS empresa_razon_actual,"
-                + "r.id_sector,s.descripcion AS sector_descripcion,"
-                + "r.afiliado_cuil_titular,r.afiliado_int,"
-                + "a.nombre AS afiliado_nombre,a.apellido AS afiliado_apellido,"
-                + "CASE WHEN a.cuil_titular IS NULL AND r.afiliado_cuil_titular IS NOT NULL "
-                + "THEN '[AFILIADO NO RESUELTO]' ELSE NULL END AS afiliado_no_resuelto "
-                + "FROM compras.requerimiento_orden_compra o "
-                + "JOIN compras.requerimiento r ON r.id_requerimiento=o.id_requerimiento "
-                + "JOIN compras.sector_requerimiento s ON s.id_sector=r.id_sector "
-                + "LEFT JOIN compras.requerimiento_presupuesto rp "
-                + "ON rp.id_requerimiento_presupuesto=o.id_presupuesto AND rp.id_requerimiento=o.id_requerimiento "
-                + "LEFT JOIN public.prestador p ON p.id_prestador=rp.id_prestador "
-                + "LEFT JOIN informacion_afip.empresa e ON e.cuit=rp.empresa_cuit AND e.sucursal=rp.empresa_sucursal "
-                + "LEFT JOIN compras.requerimiento_reclamo_prestacional rr ON rr.id_requerimiento=o.id_requerimiento "
-                + "LEFT JOIN public.afiliado a ON a.cuil_titular=r.afiliado_cuil_titular "
-                + "AND a.inte=r.afiliado_int "
-                + "WHERE r.baja_fecha IS NULL AND r.estado=?");
-        if (idOrdenCompra != null) {
-            sql.append(" AND o.id_orden_compra=?");
-        }
-        if (fechaAltaDesde != null) {
-            sql.append(" AND o.alta_fecha>=?");
-        }
-        if (fechaAltaHasta != null) {
-            sql.append(" AND o.alta_fecha<(CAST(? AS DATE) + INTERVAL '1 day')");
-        }
-        if (idSector != null) {
-            sql.append(" AND r.id_sector=?");
-        }
-        sql.append(" ORDER BY o.alta_fecha DESC,o.id_orden_compra DESC LIMIT ? OFFSET ?");
         List<RequerimientoCompraOrden> ordenes = new ArrayList<RequerimientoCompraOrden>();
         Connection con = null;
         PreparedStatement stmt = null;
         try {
             con = ConnectionHelper.getConnection();
-            stmt = con.prepareStatement(sql.toString());
-            int parametro = 1;
-            stmt.setInt(parametro++, estadoOrdenCompra);
-            if (idOrdenCompra != null) {
-                stmt.setInt(parametro++, idOrdenCompra.intValue());
-            }
-            if (fechaAltaDesde != null) {
-                stmt.setDate(parametro++, new java.sql.Date(fechaAltaDesde.getTime()));
-            }
-            if (fechaAltaHasta != null) {
-                stmt.setDate(parametro++, new java.sql.Date(fechaAltaHasta.getTime()));
-            }
-            if (idSector != null) {
-                stmt.setInt(parametro++, idSector.intValue());
-            }
-            stmt.setInt(parametro++, cantidad);
-            stmt.setInt(parametro, inicio);
+            stmt = con.prepareCall("{call compras.buscar_ordenes_emitidas(?,?,?,?,?,?,?)}");
+            stmt.setInt(1, estadoOrdenCompra);
+            stmt.setObject(2, idOrdenCompra, Types.INTEGER);
+            stmt.setDate(3, fechaAltaDesde == null ? null : new java.sql.Date(fechaAltaDesde.getTime()));
+            stmt.setDate(4, fechaAltaHasta == null ? null : new java.sql.Date(fechaAltaHasta.getTime()));
+            stmt.setObject(5, idSector, Types.INTEGER);
+            stmt.setInt(6, cantidad);
+            stmt.setInt(7, inicio);
             ResultSet rs = stmt.executeQuery();
             try {
                 while (rs.next()) {
@@ -713,12 +662,7 @@ public class RequerimientoCompraOrdenServiceImpl {
 
     private RequerimientoCompraOrdenSuministro obtenerSuministro(Connection con,
             int idOrdenCompra) throws Exception {
-        PreparedStatement stmt = con.prepareStatement(
-                "SELECT id_orden_compra,fecha_contacto,persona_contactada,medio_contacto,detalle,"
-                + "respuesta_1,respuesta_2,respuesta_3,respuesta_4,respuesta_5,"
-                + "recepcion_suministro,satisfaccion_entrega,"
-                + "alta_fecha,alta_usr,modi_fecha,modi_usr,version_edicion "
-                + "FROM compras.requerimiento_orden_compra_suministro WHERE id_orden_compra=?");
+        PreparedStatement stmt = con.prepareCall("{call compras.orden_suministro(?)}");
         try {
             stmt.setInt(1, idOrdenCompra);
             ResultSet rs = stmt.executeQuery();
@@ -747,6 +691,54 @@ public class RequerimientoCompraOrdenServiceImpl {
         } finally { stmt.close(); }
     }
 
+    public Map<Integer, String> obtenerDescripcionesOrden(int idRequerimiento) throws Exception {
+        Connection con = ConnectionHelper.getConnection();
+        try {
+            return obtenerDescripcionesOrden(con, idRequerimiento, null);
+        } finally {
+            ConnectionHelper.cerrar(con);
+        }
+    }
+
+    static Map<Integer, String> obtenerDescripcionesOrden(Connection con, int idRequerimiento,
+            Integer idOrden) throws SQLException {
+        PreparedStatement stmt = con.prepareCall("{call compras.orden_descripciones_prestaciones(?,?)}");
+        try {
+            stmt.setInt(1, idRequerimiento);
+            if (idOrden == null) stmt.setNull(2, Types.INTEGER);
+            else stmt.setInt(2, idOrden.intValue());
+            ResultSet rs = stmt.executeQuery();
+            try {
+                Map<Integer, String> descripciones = new HashMap<Integer, String>();
+                while (rs.next()) {
+                    String descripcion = WebKeysCompras.trimToNull(rs.getString("descripcion"));
+                    if (descripcion != null) {
+                        descripciones.put(Integer.valueOf(rs.getInt("id_detalle")), descripcion);
+                    }
+                }
+                return descripciones;
+            } finally { rs.close(); }
+        } finally { stmt.close(); }
+    }
+
+    static int actualizarDescripcionOrden(Connection con, int idOrden, int idDetalle,
+            String descripcion, String usuario) throws SQLException {
+        PreparedStatement stmt = con.prepareCall("{call compras.actualizar_descripcion_prestacion_orden(?,?,?,?)}");
+        try {
+            stmt.setInt(1, idOrden);
+            stmt.setInt(2, idDetalle);
+            stmt.setString(3, descripcion);
+            stmt.setString(4, usuario);
+            return FuncionesComprasJdbc.leerFilasAfectadas(stmt);
+        } catch (SQLException e) {
+            if ("22001".equals(e.getSQLState())) {
+                throw new IllegalArgumentException("La descripcion de la prestacion " + idDetalle
+                        + " supera la longitud admitida. Acorte el texto.", e);
+            }
+            throw e;
+        } finally { stmt.close(); }
+    }
+
     public RequerimientoCompraOrden obtenerPorRequerimiento(int idRequerimiento)
             throws Exception {
         Connection con = null;
@@ -760,25 +752,11 @@ public class RequerimientoCompraOrdenServiceImpl {
 
     private RequerimientoCompraOrden obtenerPorRequerimiento(Connection con,
             int idRequerimiento) throws Exception {
-        PreparedStatement stmt = con.prepareStatement(
-                "SELECT o.id_orden_compra,o.id_requerimiento,o.alta_fecha,o.alta_usr,o.modi_fecha,o.modi_usr,"
-                + "o.version_edicion,o.fecha_emision,o.fecha_estimada_entrega,o.condicion,o.forma_pago,o.plazo_pago,"
-                + "o.entrega,o.observaciones,o.iva,o.iibb,r.alta_usr AS solicitante,"
-                + "rr.id_reclamo_prestacional,rp.tipo_documento,rp.id_prestador,"
-                + "rp.empresa_cuit,rp.empresa_sucursal,rp.descripcion_empresa,"
-                + "p.id_prestador AS prestador_id_actual,p.descripcion AS prestador_descripcion_actual,"
-                + "p.cuit AS prestador_cuit_actual,e.cuit AS empresa_cuit_actual,e.razon_soc AS empresa_razon_actual "
-                + "FROM compras.requerimiento_orden_compra o "
-                + "JOIN compras.requerimiento r ON r.id_requerimiento=o.id_requerimiento "
-                + "LEFT JOIN compras.requerimiento_presupuesto rp "
-                + "ON rp.id_requerimiento_presupuesto=o.id_presupuesto AND rp.id_requerimiento=o.id_requerimiento "
-                + "LEFT JOIN public.prestador p ON p.id_prestador=rp.id_prestador "
-                + "LEFT JOIN informacion_afip.empresa e ON e.cuit=rp.empresa_cuit AND e.sucursal=rp.empresa_sucursal "
-                + "LEFT JOIN compras.requerimiento_reclamo_prestacional rr ON rr.id_requerimiento=o.id_requerimiento "
-                + "WHERE o.id_requerimiento=?");
+        PreparedStatement stmt = con.prepareCall("{call compras.orden_por_requerimiento(?,?)}");
         RequerimientoCompraOrden orden = null;
         try {
             stmt.setInt(1, idRequerimiento);
+            stmt.setInt(2, RequerimientoCompraPresupuesto.TIPO_DOCUMENTO_PRESUPUESTO);
             ResultSet rs = stmt.executeQuery();
             try {
                 if (rs.next()) {
@@ -812,6 +790,7 @@ public class RequerimientoCompraOrdenServiceImpl {
                     orden.setFormaPago(rs.getString("forma_pago"));
                     orden.setPlazoPago(rs.getString("plazo_pago"));
                     orden.setEntrega(rs.getString("entrega"));
+                    orden.setPlazoEntregaComparativa(rs.getString("plazo_entrega"));
                     orden.setObservaciones(rs.getString("observaciones"));
                     orden.setConfeccionadoPor(rs.getString("alta_usr"));
                     orden.setSolicitante(rs.getString("solicitante"));
@@ -828,8 +807,7 @@ public class RequerimientoCompraOrdenServiceImpl {
         if (orden == null) {
             return null;
         }
-        stmt = con.prepareStatement("SELECT fecha_documento FROM compras.requerimiento_presupuesto "
-                + "WHERE id_requerimiento=? AND tipo_documento=? AND baja_fecha IS NULL");
+        stmt = con.prepareCall("{call compras.orden_fechas_documento(?,?)}");
         try {
             stmt.setInt(1, idRequerimiento);
             stmt.setInt(2, RequerimientoCompraPresupuesto.TIPO_DOCUMENTO_ORDEN_MEDICA);
@@ -853,19 +831,9 @@ public class RequerimientoCompraOrdenServiceImpl {
         } finally {
             stmt.close();
         }
-        stmt = con.prepareStatement(
-                "SELECT od.id_requerimiento_detalle,od.cantidad,od.precio_unitario,"
-                + "d.tipo_item,d.observaciones,n.id_prestacion AS nomenclador_id_actual,"
-                + "n.codigo AS nomenclador_codigo_actual,n.descripcion AS nomenclador_descripcion_actual,"
-                + "m.id_medicamento AS medicamento_id_actual,m.troquel AS medicamento_troquel_actual,"
-                + "m.nombre AS medicamento_nombre_actual,m.presentacion AS medicamento_presentacion_actual "
-                + "FROM compras.requerimiento_orden_compra_detalle od "
-                + "JOIN compras.requerimiento_orden_compra o ON o.id_orden_compra=od.id_orden_compra "
-                + "JOIN compras.requerimiento_detalle d ON d.id_detalle=od.id_requerimiento_detalle "
-                + "AND d.id_requerimiento=o.id_requerimiento "
-                + "LEFT JOIN autorizaciones.nomenclador n ON n.id_prestacion=d.id_prestacion "
-                + "LEFT JOIN public.medicamentos m ON m.id_medicamento=d.id_medicamento "
-                + "WHERE od.id_orden_compra=? ORDER BY od.orden");
+        Map<Integer, String> editables = obtenerDescripcionesOrden(con, idRequerimiento,
+                Integer.valueOf(orden.getIdOrdenCompra()));
+        stmt = con.prepareCall("{call compras.orden_detalles(?)}");
         try {
             stmt.setInt(1, orden.getIdOrdenCompra());
             ResultSet rs = stmt.executeQuery();
@@ -875,10 +843,15 @@ public class RequerimientoCompraOrdenServiceImpl {
                     detalle.setId(Integer.valueOf(rs.getInt("id_requerimiento_detalle")));
                     detalle.setIdRequerimiento(Integer.valueOf(idRequerimiento));
                     String tipo = rs.getString("tipo_item");
+                    detalle.setTipoItem(tipo);
                     String codigo = null;
                     String descripcion = null;
                     if (RequerimientoCompraDetalle.TIPO_ITEM_NOMENCLADOR.equals(tipo)) {
                         boolean resuelto = rs.getObject("nomenclador_id_actual") != null;
+                        if (resuelto && editables.containsKey(detalle.getId())) {
+                            detalle.setDescripcionNomenclador(editables.get(detalle.getId()));
+                            detalle.setIdPrestacion(Integer.valueOf(rs.getInt("nomenclador_id_actual")));
+                        }
                         codigo = resuelto ? normalizar(rs.getString("nomenclador_codigo_actual")) : null;
                         descripcion = resuelto ? normalizar(rs.getString("nomenclador_descripcion_actual"))
                                 : "[NOMENCLADOR NO RESUELTO]";
@@ -895,8 +868,15 @@ public class RequerimientoCompraOrdenServiceImpl {
                     }
                     String observaciones = normalizar(rs.getString("observaciones"));
                     detalle.setCodigoItem(codigo);
-                    detalle.setDescripcionItem(descripcion == null ? observaciones
-                            : (observaciones == null ? descripcion : descripcion + "\n" + observaciones));
+                    String editable = editables.get(detalle.getId());
+                    if (editable != null) {
+                        detalle.setDescripcionOrdenEditable(true);
+                        detalle.setDescripcionItem(editable);
+                        if (!detalle.esObservacion()) detalle.setObservaciones(observaciones);
+                    } else {
+                        detalle.setDescripcionItem(descripcion == null ? observaciones
+                                : (observaciones == null ? descripcion : descripcion + "\n" + observaciones));
+                    }
                     int cantidad = rs.getInt("cantidad");
                     java.math.BigDecimal precio = rs.getBigDecimal("precio_unitario");
                     detalle.setCantidad(Integer.valueOf(cantidad));
@@ -941,51 +921,25 @@ public class RequerimientoCompraOrdenServiceImpl {
         private Transaccion(RequerimientoCompraOrdenServiceImpl service, Connection con) {
             this.service = service; this.con = con;
         }
-        private void bloquear(String sql, int id) throws Exception {
-            PreparedStatement stmt = con.prepareStatement(sql);
-            try { stmt.setInt(1, id); ResultSet rs = stmt.executeQuery();
-                try { while (rs.next()) rs.getObject(1); } finally { rs.close(); }
-            } finally { stmt.close(); }
-        }
         public RequerimientoCompra bloquearYObtenerRequerimiento(int id) throws Exception {
             CallableStatement stmt = con.prepareCall("{call compras.bloquear_requerimiento_reclamo_prestacional(?)}");
             try { stmt.setInt(1, id); stmt.execute(); } finally { stmt.close(); }
-            bloquear("SELECT rp.id FROM autorizaciones.reclamos_prestacionales rp "
-                    + "JOIN compras.requerimiento_reclamo_prestacional rr ON rr.id_reclamo_prestacional = rp.id "
-                    + "WHERE rr.id_requerimiento = ? ORDER BY rp.id FOR UPDATE OF rp", id);
-            bloquear("SELECT id_requerimiento FROM compras.requerimiento_reclamo_prestacional "
-                    + "WHERE id_requerimiento = ? FOR UPDATE", id);
-            bloquear("SELECT id_requerimiento FROM compras.requerimiento WHERE id_requerimiento = ? FOR UPDATE", id);
-            bloquear("SELECT id_detalle FROM compras.requerimiento_detalle WHERE id_requerimiento = ? "
-                    + "AND baja_fecha IS NULL ORDER BY id_detalle FOR UPDATE", id);
-            bloquear("SELECT id_requerimiento_presupuesto FROM compras.requerimiento_presupuesto "
-                    + "WHERE id_requerimiento = ? ORDER BY id_requerimiento_presupuesto FOR UPDATE", id);
-            bloquear("SELECT id_comparativa FROM compras.requerimiento_comparativa "
-                    + "WHERE id_requerimiento = ? ORDER BY id_comparativa FOR UPDATE", id);
-            bloquear("SELECT cd.id_detalle FROM compras.requerimiento_comparativa_detalle cd "
-                    + "JOIN compras.requerimiento_comparativa c ON c.id_comparativa = cd.id_comparativa "
-                    + "WHERE c.id_requerimiento = ? ORDER BY cd.id_detalle FOR UPDATE OF cd", id);
-            bloquear("SELECT id_orden_compra FROM compras.requerimiento_orden_compra "
-                    + "WHERE id_requerimiento = ? FOR UPDATE", id);
-            bloquear("SELECT od.id_orden_compra FROM compras.requerimiento_orden_compra_detalle od "
-                    + "JOIN compras.requerimiento_orden_compra o ON o.id_orden_compra = od.id_orden_compra "
-                    + "WHERE o.id_requerimiento = ? ORDER BY od.orden FOR UPDATE OF od", id);
+            CallableStatement filas = con.prepareCall("{call compras.bloquear_filas_orden(?)}");
+            try { filas.setInt(1, id); filas.execute(); } finally { filas.close(); }
             return BusquedaRequerimientoCompraServiceUtil.getRequerimientoCompra(con, id);
         }
         public String getConfiguracionCompra(String clave) throws Exception {
             return BusquedaRequerimientoCompraServiceUtil.getConfiguracionCompra(clave, con);
         }
         public Map<String, Object> obtenerSector(int id) throws Exception {
-            PreparedStatement stmt = con.prepareStatement("SELECT activo,baja_fecha FROM compras.sector_requerimiento WHERE id_sector = ? FOR SHARE");
+            PreparedStatement stmt = con.prepareCall("{call compras.orden_bloquear_sector(?)}");
             try { stmt.setInt(1,id); ResultSet rs=stmt.executeQuery(); try {
                 if (!rs.next()) return null;
                 Map<String,Object> f=new HashMap<String,Object>();f.put("activo",Boolean.valueOf(rs.getBoolean("activo")));f.put("baja",rs.getTimestamp("baja_fecha"));return f;
             } finally {rs.close();} } finally {stmt.close();}
         }
         public Map<String, Object> obtenerRelacionRp(int id) throws Exception {
-            PreparedStatement stmt=con.prepareStatement("SELECT rr.estado,rr.id_reclamo_prestacional,rp.id AS rp_id,rp.baja_fecha "
-                    + "FROM compras.requerimiento_reclamo_prestacional rr LEFT JOIN autorizaciones.reclamos_prestacionales rp "
-                    + "ON rp.id=rr.id_reclamo_prestacional WHERE rr.id_requerimiento=?");
+            PreparedStatement stmt=con.prepareCall("{call compras.orden_relacion_rp(?)}");
             try {stmt.setInt(1,id);ResultSet rs=stmt.executeQuery();try {if(!rs.next())return null;
                 Map<String,Object> f=new HashMap<String,Object>();f.put("estado",rs.getString("estado"));f.put("rp_id",Integer.valueOf(rs.getInt("rp_id")));f.put("id",Integer.valueOf(rs.getInt("id_reclamo_prestacional")));f.put("baja",rs.getTimestamp("baja_fecha"));return f;
             }finally{rs.close();}}finally{stmt.close();}
@@ -1005,37 +959,64 @@ public class RequerimientoCompraOrdenServiceImpl {
             return BusquedaRequerimientoCompraServiceUtil.buscarEmpresasCotizacion(con,cuit,null,sucursal,2);
         }
         public int obtenerRequerimientoOrigenOrden(int id) throws Exception {
-            PreparedStatement stmt=con.prepareStatement("SELECT p.id_requerimiento FROM compras.requerimiento_orden_compra o "
-                    + "JOIN compras.requerimiento_presupuesto p ON p.id_requerimiento_presupuesto=o.id_presupuesto "
-                    + "WHERE o.id_orden_compra=?");
+            PreparedStatement stmt=con.prepareCall("{call compras.orden_requerimiento_origen(?)}");
             try{stmt.setInt(1,id);ResultSet rs=stmt.executeQuery();try{return rs.next()?rs.getInt(1):0;}finally{rs.close();}}finally{stmt.close();}
         }
         public int obtenerPresupuestoOrigenOrden(int id) throws Exception {
-            PreparedStatement stmt=con.prepareStatement("SELECT id_presupuesto FROM compras.requerimiento_orden_compra WHERE id_orden_compra=?");
+            PreparedStatement stmt=con.prepareCall("{call compras.orden_presupuesto_origen(?)}");
             try{stmt.setInt(1,id);ResultSet rs=stmt.executeQuery();try{return rs.next()?rs.getInt(1):0;}finally{rs.close();}}finally{stmt.close();}
         }
         public Date getFechaActual() throws Exception {
-            PreparedStatement stmt=con.prepareStatement("SELECT CURRENT_DATE");try{ResultSet rs=stmt.executeQuery();try{return rs.next()?rs.getDate(1):null;}finally{rs.close();}}finally{stmt.close();}
+            PreparedStatement stmt=con.prepareCall("{call compras.orden_fecha_actual()}");try{ResultSet rs=stmt.executeQuery();try{return rs.next()?rs.getDate(1):null;}finally{rs.close();}}finally{stmt.close();}
         }
         public void insertar(RequerimientoCompraOrden orden,int presupuesto,String usuario) throws Exception {
             service.guardarCabecera(con,orden,presupuesto,usuario);int posicion=0;
             for(RequerimientoCompraDetalle detalle:orden.getDetalles())service.guardarDetalle(con,orden.getIdOrdenCompra(),++posicion,detalle);
         }
+        public int darDeBaja(int idRequerimiento, int idOrden, int version, String usuario) throws SQLException {
+            CallableStatement stmt = con.prepareCall("{call compras.dar_baja_orden_compra(?,?,?,?)}");
+            try {
+                stmt.setInt(1, idRequerimiento);
+                stmt.setInt(2, idOrden);
+                stmt.setInt(3, version);
+                stmt.setString(4, usuario);
+                ResultSet rs = stmt.executeQuery();
+                try {
+                    if (!rs.next()) throw new SQLException("La funcion de baja de OC no devolvio resultado.");
+                    int resultado = rs.getInt(1);
+                    if (rs.wasNull() || rs.next()) throw new SQLException("Resultado de baja de OC invalido.");
+                    return resultado;
+                } finally {
+                    rs.close();
+                }
+            } finally {
+                stmt.close();
+            }
+        }
         public int actualizar(RequerimientoCompraOrden orden,String usuario) throws Exception {
-            PreparedStatement stmt=con.prepareStatement("UPDATE compras.requerimiento_orden_compra SET condicion=?,forma_pago=?,plazo_pago=?,entrega=?,"
-                    + "observaciones=?,modi_fecha=now(),modi_usr=?,version_edicion=version_edicion+1 "
-                    + "WHERE id_orden_compra=? AND id_requerimiento=? AND version_edicion=?");
-            int filas;try{stmt.setString(1,orden.getCondicion());stmt.setString(2,orden.getFormaPago());stmt.setString(3,orden.getPlazoPago());stmt.setString(4,orden.getEntrega());stmt.setString(5,orden.getObservaciones());stmt.setString(6,usuario);stmt.setInt(7,orden.getIdOrdenCompra());stmt.setInt(8,orden.getIdRequerimientoCompra());stmt.setInt(9,orden.getVersionEdicion());filas=stmt.executeUpdate();}finally{stmt.close();}
+            PreparedStatement stmt=con.prepareCall("{call compras.actualizar_orden_comercial(?,?,?,?,?,?,?,?,?)}");
+            int filas;try{stmt.setString(1,orden.getCondicion());stmt.setString(2,orden.getFormaPago());stmt.setString(3,orden.getPlazoPago());stmt.setString(4,orden.getEntrega());stmt.setString(5,orden.getObservaciones());stmt.setString(6,usuario);stmt.setInt(7,orden.getIdOrdenCompra());stmt.setInt(8,orden.getIdRequerimientoCompra());stmt.setInt(9,orden.getVersionEdicion());filas=FuncionesComprasJdbc.leerFilasAfectadas(stmt);}finally{stmt.close();}
             return filas;
         }
+        public int guardarCalificacionProveedor(int idOrden, int version, String calificacion,
+                String usuario) throws SQLException {
+            PreparedStatement stmt = con.prepareCall(version == 0
+                    ? "{call compras.insertar_orden_calificacion(?,?,?)}"
+                    : "{call compras.actualizar_orden_calificacion(?,?,?,?)}");
+            try {
+                stmt.setString(1, calificacion);
+                stmt.setString(2, usuario);
+                stmt.setInt(3, idOrden);
+                if (version > 0) stmt.setInt(4, version);
+                return FuncionesComprasJdbc.leerFilasAfectadas(stmt);
+            } finally {
+                stmt.close();
+            }
+        }
+
         public int insertarSuministro(RequerimientoCompraOrdenSuministro datos,
                 String usuario) throws Exception {
-            PreparedStatement stmt = con.prepareStatement(
-                    "INSERT INTO compras.requerimiento_orden_compra_suministro "
-                    + "(id_orden_compra,fecha_contacto,persona_contactada,medio_contacto,detalle,"
-                    + "respuesta_1,respuesta_2,respuesta_3,respuesta_4,respuesta_5,"
-                    + "recepcion_suministro,satisfaccion_entrega,alta_usr,version_edicion) "
-                    + "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,1)");
+            PreparedStatement stmt = con.prepareCall("{call compras.insertar_orden_suministro(?,?,?,?,?,?,?,?,?,?,?,?,?)}");
             try {
                 stmt.setInt(1, datos.getIdOrdenCompra());
                 stmt.setDate(2, datos.getFechaContacto() == null ? null
@@ -1051,18 +1032,12 @@ public class RequerimientoCompraOrdenServiceImpl {
                 stmt.setString(11, datos.getRecepcionSuministro());
                 stmt.setString(12, datos.getSatisfaccionEntrega());
                 stmt.setString(13, usuario);
-                return stmt.executeUpdate();
+                return FuncionesComprasJdbc.leerFilasAfectadas(stmt);
             } finally { stmt.close(); }
         }
         public int actualizarSuministro(RequerimientoCompraOrdenSuministro datos,
                 String usuario) throws Exception {
-            PreparedStatement stmt = con.prepareStatement(
-                    "UPDATE compras.requerimiento_orden_compra_suministro "
-                    + "SET fecha_contacto=?,persona_contactada=?,medio_contacto=?,detalle=?,"
-                    + "respuesta_1=?,respuesta_2=?,respuesta_3=?,respuesta_4=?,respuesta_5=?,"
-                    + "recepcion_suministro=?,satisfaccion_entrega=?,"
-                    + "modi_fecha=now(),modi_usr=?,version_edicion=version_edicion+1 "
-                    + "WHERE id_orden_compra=? AND version_edicion=?");
+            PreparedStatement stmt = con.prepareCall("{call compras.actualizar_orden_suministro(?,?,?,?,?,?,?,?,?,?,?,?,?,?)}");
             try {
                 stmt.setDate(1, datos.getFechaContacto() == null ? null
                         : new java.sql.Date(datos.getFechaContacto().getTime()));
@@ -1079,16 +1054,25 @@ public class RequerimientoCompraOrdenServiceImpl {
                 stmt.setString(12, usuario);
                 stmt.setInt(13, datos.getIdOrdenCompra());
                 stmt.setInt(14, datos.getVersionEdicion());
-                return stmt.executeUpdate();
+                return FuncionesComprasJdbc.leerFilasAfectadas(stmt);
             } finally { stmt.close(); }
         }
+        public Map<Integer, String> obtenerDescripcionesOrden(int idRequerimiento) throws SQLException {
+            return RequerimientoCompraOrdenServiceImpl.obtenerDescripcionesOrden(con, idRequerimiento, null);
+        }
+
+        public int actualizarDescripcionOrden(int idOrden, int idDetalle, String descripcion,
+                String usuario) throws SQLException {
+            return RequerimientoCompraOrdenServiceImpl.actualizarDescripcionOrden(con, idOrden, idDetalle, descripcion, usuario);
+        }
+
         public int completarPrecio(int orden,int detalle,java.math.BigDecimal precio) throws Exception {
-            PreparedStatement stmt=con.prepareStatement("UPDATE compras.requerimiento_orden_compra_detalle SET precio_unitario=? WHERE id_orden_compra=? AND id_requerimiento_detalle=? AND precio_unitario IS NULL");
-            try{stmt.setBigDecimal(1,precio);stmt.setInt(2,orden);stmt.setInt(3,detalle);return stmt.executeUpdate();}finally{stmt.close();}
+            PreparedStatement stmt=con.prepareCall("{call compras.completar_orden_precio(?,?,?)}");
+            try{stmt.setBigDecimal(1,precio);stmt.setInt(2,orden);stmt.setInt(3,detalle);return FuncionesComprasJdbc.leerFilasAfectadas(stmt);}finally{stmt.close();}
         }
         public int confirmarEstado(int id,int esperado,int nuevo,String usuario) throws Exception {
-            PreparedStatement stmt=con.prepareStatement("UPDATE compras.requerimiento SET estado=?,modi_fecha=now(),modi_usr=? WHERE id_requerimiento=? AND estado=? AND baja_fecha IS NULL");
-            try{stmt.setInt(1,nuevo);stmt.setString(2,usuario);stmt.setInt(3,id);stmt.setInt(4,esperado);return stmt.executeUpdate();}finally{stmt.close();}
+            PreparedStatement stmt=con.prepareCall("{call compras.confirmar_estado_desde_orden(?,?,?,?)}");
+            try{stmt.setInt(1,nuevo);stmt.setString(2,usuario);stmt.setInt(3,id);stmt.setInt(4,esperado);return FuncionesComprasJdbc.leerFilasAfectadas(stmt);}finally{stmt.close();}
         }
         public void commit() throws Exception {con.commit();}
         public void rollback() throws Exception {con.rollback();}
@@ -1097,11 +1081,7 @@ public class RequerimientoCompraOrdenServiceImpl {
 
     private void guardarCabecera(Connection con, RequerimientoCompraOrden orden,
             int idPresupuesto, String usuario) throws Exception {
-        PreparedStatement stmt = con.prepareStatement(
-                "INSERT INTO compras.requerimiento_orden_compra "
-                + "(id_requerimiento, id_presupuesto, alta_usr, fecha_emision, "
-                + "condicion, forma_pago, plazo_pago, entrega, observaciones, iva, iibb, fecha_estimada_entrega) "
-                + "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id_orden_compra");
+        PreparedStatement stmt = con.prepareCall("{call compras.insertar_orden_cabecera(?,?,?,?,?,?,?,?,?,?,?,?)}");
         try {
             stmt.setInt(1, orden.getIdRequerimientoCompra());
             stmt.setInt(2, idPresupuesto);
@@ -1133,17 +1113,14 @@ public class RequerimientoCompraOrdenServiceImpl {
 
     private void guardarDetalle(Connection con, int idOrdenCompra,
             int posicion, RequerimientoCompraDetalle detalle) throws Exception {
-        PreparedStatement stmt = con.prepareStatement(
-                "INSERT INTO compras.requerimiento_orden_compra_detalle "
-                + "(id_orden_compra, orden, id_requerimiento_detalle, cantidad, precio_unitario) "
-                + "VALUES (?, ?, ?, ?, ?)");
+        PreparedStatement stmt = con.prepareCall("{call compras.insertar_orden_detalle(?,?,?,?,?)}");
         try {
             stmt.setInt(1, idOrdenCompra);
             stmt.setInt(2, posicion);
             stmt.setInt(3, detalle.getIdInt());
             stmt.setInt(4, detalle.getCantidadInt());
             stmt.setBigDecimal(5, detalle.getPrecioUnitarioEstimado());
-            if (stmt.executeUpdate() != 1) {
+            if (FuncionesComprasJdbc.leerFilasAfectadas(stmt) != 1) {
                 throw new SQLException("No se pudo guardar el detalle de la Orden de Compra.");
             }
         } finally {

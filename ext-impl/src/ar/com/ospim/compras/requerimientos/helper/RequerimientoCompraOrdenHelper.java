@@ -18,6 +18,11 @@ import com.liferay.portal.kernel.log.LogFactoryUtil;
 import java.math.BigDecimal;
 import java.text.ParseException;
 import java.text.SimpleDateFormat;
+import java.time.LocalDate;
+import java.time.ZoneId;
+import java.time.format.DateTimeFormatter;
+import java.time.format.DateTimeParseException;
+import java.time.format.ResolverStyle;
 import java.util.ArrayList;
 import java.util.Date;
 import java.util.HashMap;
@@ -32,6 +37,11 @@ import java.util.Set;
  * La emision posterior al guardado sigue EditarOrdenesPagoOspimAction.
  */
 public class RequerimientoCompraOrdenHelper {
+
+    public static final int ANIOS_ENTREGA_ESTIMADA = 2;
+    private static final ZoneId ZONA_COMPRAS = ZoneId.of("America/Argentina/Buenos_Aires");
+    private static final DateTimeFormatter FORMATO_ENTREGA = DateTimeFormatter.ofPattern("dd/MM/uuuu")
+            .withResolverStyle(ResolverStyle.STRICT);
 
     private static final Log _log = LogFactoryUtil.getLog(RequerimientoCompraOrdenHelper.class);
 
@@ -57,6 +67,47 @@ public class RequerimientoCompraOrdenHelper {
         return datos;
     }
 
+    public void darDeBaja(int idRequerimiento, int idOrden, int version, String usuario)
+            throws Exception {
+        if (idRequerimiento <= 0 || idOrden <= 0 || version < 0 || version == Integer.MAX_VALUE) {
+            throw new IllegalArgumentException("No se pudo identificar la Orden de Compra a dar de baja.");
+        }
+        String auditoria = texto(usuario, 100, true, "Usuario de auditoria");
+        Transaccion tx = abrirTransaccion();
+        try {
+            RequerimientoCompra requerimiento = cargarRequerimiento(idRequerimiento, tx);
+            if (requerimiento.getEstado() != estado(tx, "ORDEN_COMPRA")) {
+                throw new IllegalArgumentException("El requerimiento ya no tiene una Orden de Compra emitida.");
+            }
+            int resultado = tx.darDeBaja(idRequerimiento, idOrden, version, auditoria);
+            if (resultado == -1) {
+                throw new IllegalArgumentException("La Orden de Compra tiene movimientos contables asociados.");
+            }
+            if (resultado == -2) {
+                throw new IllegalArgumentException("El RP tiene un comprobante fiscal asociado. No se puede dar de baja la Orden de Compra.");
+            }
+            if (resultado == -3) {
+                throw new IllegalArgumentException("El correo de autorizacion esta en curso o requiere conciliacion antes de dar de baja la OC.");
+            }
+            if (resultado == 0) {
+                throw new IllegalArgumentException("La Orden de Compra ya no esta vigente o fue modificada. Actualice la pantalla.");
+            }
+            if (resultado != 1 || tx.obtenerOrden(idRequerimiento) != null) {
+                throw new IllegalStateException("No se pudo confirmar la baja de la Orden de Compra.");
+            }
+            RequerimientoCompra reabierto = tx.bloquearYObtenerRequerimiento(idRequerimiento);
+            if (reabierto == null || !reabierto.isActivo() || reabierto.getEstado() != estado(tx, "A_COTIZAR")) {
+                throw new IllegalStateException("No se pudo confirmar el retorno del requerimiento a cotizacion.");
+            }
+            tx.commit();
+        } catch (Exception e) {
+            revertir(tx, e);
+            throw e;
+        } finally {
+            tx.cerrar();
+        }
+    }
+
     /** Guarda el seguimiento sin alterar las condiciones ni la version comercial de la OC. */
     public RequerimientoCompraOrdenSuministro guardarSuministro(int idRequerimiento,
             int idOrden, int version, Map<String, String> entrada, String usuario)
@@ -76,6 +127,23 @@ public class RequerimientoCompraOrdenHelper {
         cambio.setPersonaContactada(texto(entrada.get("suministro_persona"), 100, false, "Persona contactada"));
         cambio.setMedioContacto(texto(entrada.get("suministro_medio"), 100, false, "Medio de contacto"));
         cambio.setDetalle(texto(entrada.get("suministro_detalle"), 4000, false, "Detalle de la gestion"));
+        String calificacion = null;
+        int versionSeguimiento = 0;
+        if (entrada.containsKey("suministro_calificacion") || entrada.containsKey("version_seguimiento")) {
+            if (!entrada.containsKey("suministro_calificacion")) {
+                throw new IllegalArgumentException("No se recibio la calificacion del proveedor.");
+            }
+            calificacion = RequerimientoCompraOrdenSeguimientoHelper.calificacionProveedor(
+                    entrada.get("suministro_calificacion"));
+            try {
+                versionSeguimiento = Integer.parseInt(entrada.get("version_seguimiento"));
+            } catch (NumberFormatException e) {
+                throw new IllegalArgumentException("La version de la calificacion del proveedor no es valida.");
+            }
+            if (versionSeguimiento < 0 || versionSeguimiento == Integer.MAX_VALUE) {
+                throw new IllegalArgumentException("La version de la calificacion del proveedor no es valida.");
+            }
+        }
         boolean encuesta = entrada.containsKey("suministro_recepcion");
         if (encuesta != entrada.containsKey("suministro_satisfaccion")) {
             throw new IllegalArgumentException("No se recibieron ambas respuestas de la encuesta de suministro.");
@@ -129,6 +197,11 @@ public class RequerimientoCompraOrdenHelper {
                 throw new IllegalStateException("No se pudo confirmar el guardado de la gestion de suministro.");
             }
             validarSuministroCargado(guardada, idOrden);
+            if (calificacion != null
+                    && tx.guardarCalificacionProveedor(idOrden, versionSeguimiento, calificacion, auditoria) != 1) {
+                throw new IllegalArgumentException(
+                        "La calificacion del proveedor fue modificada por otro usuario. Actualice la pantalla.");
+            }
             tx.commit();
             return guardada;
         } catch (Exception e) { revertir(tx, e); throw e; }
@@ -273,6 +346,9 @@ public class RequerimientoCompraOrdenHelper {
             return existente;
         }
         if (tx == null ? !WebKeysCompras.esAutorizado(r.getEstado()) : r.getEstado() != estado(tx,"AUTORIZADO")) {
+            if (tx == null ? r.isOrdenCompra() : r.getEstado() == estado(tx, "ORDEN_COMPRA")) {
+                throw new IllegalArgumentException("La Orden de Compra emitida ya no esta disponible.");
+            }
             throw new IllegalArgumentException(
                     "El requerimiento debe estar AUTORIZADO para Crear Orden de Compra.");
         }
@@ -291,7 +367,21 @@ public class RequerimientoCompraOrdenHelper {
         } else {
             prepararPrestador(r, orden, tx);
         }
+        Map<Integer, String> descripciones = tx == null ? obtenerDescripcionesOrden(id)
+                : tx.obtenerDescripcionesOrden(id);
+        for (RequerimientoCompraDetalle detalle : orden.getDetalles()) {
+            String descripcion = descripciones.get(detalle.getId());
+            if (descripcion != null) {
+                detalle.setDescripcionOrdenEditable(true);
+                detalle.setDescripcionItem(descripcion);
+                if (detalle.esNomenclador()) detalle.setDescripcionNomenclador(descripcion);
+            }
+        }
         return orden;
+    }
+
+    protected Map<Integer, String> obtenerDescripcionesOrden(int idRequerimiento) throws Exception {
+        return RequerimientoCompraOrdenServiceUtil.obtenerDescripcionesOrden(idRequerimiento);
     }
 
     public RequerimientoCompraOrden crear(int id, Map<String, String> entrada,
@@ -315,19 +405,19 @@ public class RequerimientoCompraOrdenHelper {
                 if(empresa)prepararEmpresa(r,preparacion,tx);else prepararPrestador(r,preparacion,tx);
                 if(resolverPresupuestoOrigen(tx,r,empresa)!=tx.obtenerPresupuestoOrigenOrden(orden.getIdOrdenCompra()))
                     throw new IllegalStateException("La cotizacion de origen no corresponde a la adjudicacion vigente.");
-                validarCobertura(r,orden);
+                validarCobertura(preparacion, orden, !empresa);
                 if(tx.confirmarEstado(id,estado(tx,"AUTORIZADO"),estado(tx,"ORDEN_COMPRA"),auditoria)!=1)
                     throw new IllegalStateException("El requerimiento fue modificado por otro proceso.");
             }
             return orden;
         }
         if (directa) {
-            throw new IllegalArgumentException("Complete la fecha estimada de entrega confirmada por el proveedor en el formulario de Orden de Compra antes de emitirla.");
+            throw new IllegalArgumentException("Emita la Orden de Compra desde su formulario.");
         }
         if (entrada == null) {
             throw new IllegalArgumentException("No se recibieron los datos de la Orden de Compra.");
         }
-        orden.setFechaEstimadaEntrega(fechaEstimadaEntrega(entrada.get("fecha_estimada_entrega")));
+        orden.setFechaEstimadaEntrega(fechaEstimadaEntrega(entrada.get("fecha_estimada_entrega"), null));
         if (esEmpresa(orden.getRequerimiento(),tx)) {
             completarPrecios(orden, entrada,tx);
             if (entrada.containsKey("iva")) {
@@ -352,20 +442,32 @@ public class RequerimientoCompraOrdenHelper {
                 orden.setObservaciones(texto(entrada.get("observaciones"), 4000, false, "Observaciones"));
             }
         }
-        return emitir(tx, orden, usuario);
+        return emitir(tx, orden, usuario, descripcionesModificadas(orden, entrada));
     }
 
-    private Date fechaEstimadaEntrega(String entrada) {
-        String valor = texto(entrada, 10, true, "Fecha estimada de entrega confirmada por el proveedor");
-        if (!valor.matches("[0-9]{2}/[0-9]{2}/[0-9]{4}")) {
-            throw new IllegalArgumentException("La fecha estimada de entrega debe tener formato dd/MM/yyyy.");
+    public static LocalDate hoyEntregaEstimada() {
+        return LocalDate.now(ZONA_COMPRAS);
+    }
+
+    static Date fechaEstimadaEntrega(String entrada, Date original) {
+        String valor = texto(entrada, 10, false, "Fecha estimada de entrega confirmada por el proveedor");
+        if (valor.length() == 0) return null;
+        LocalDate fecha;
+        try {
+            fecha = LocalDate.parse(valor, FORMATO_ENTREGA);
+        } catch (DateTimeParseException e) {
+            throw new IllegalArgumentException("La fecha estimada de entrega debe ser una fecha valida en formato dd/MM/yyyy.");
         }
-        SimpleDateFormat formato = new SimpleDateFormat("dd/MM/yyyy");
-        formato.setLenient(false);
-        try { return formato.parse(valor); }
-        catch (ParseException e) {
-            throw new IllegalArgumentException("La fecha estimada de entrega no es valida.");
+        if (original != null && fecha.equals(new java.sql.Date(original.getTime()).toLocalDate())) {
+            return original;
         }
+        LocalDate desde = hoyEntregaEstimada();
+        LocalDate hasta = desde.plusYears(ANIOS_ENTREGA_ESTIMADA);
+        if (fecha.isBefore(desde) || fecha.isAfter(hasta)) {
+            throw new IllegalArgumentException("La fecha estimada de entrega debe estar entre el "
+                    + desde.format(FORMATO_ENTREGA) + " y el " + hasta.format(FORMATO_ENTREGA) + ".");
+        }
+        return java.sql.Date.valueOf(fecha);
     }
 
     public RequerimientoCompraOrden crearDirecta(int id, String nombreUsuario,
@@ -392,7 +494,7 @@ public class RequerimientoCompraOrdenHelper {
     }
 
     private RequerimientoCompraOrden emitir(Transaccion tx,RequerimientoCompraOrden orden,
-            String usuario) throws Exception {
+            String usuario, Map<Integer, String> descripciones) throws Exception {
         String auditoria = texto(usuario, 100, true, "Usuario de auditoria");
         if (orden.getIdOrdenCompra() > 0) {
             return orden;
@@ -404,10 +506,17 @@ public class RequerimientoCompraOrdenHelper {
         orden.setConfeccionadoPor(auditoria);
         validarImportes(orden,tx);
         orden.setAltaUsr(auditoria);
-        int presupuesto = resolverPresupuestoOrigen(tx,orden.getRequerimiento(),esEmpresa(orden.getRequerimiento(),tx));
+        boolean empresa = esEmpresa(orden.getRequerimiento(),tx);
+        int presupuesto = resolverPresupuestoOrigen(tx,orden.getRequerimiento(),empresa);
         tx.insertar(orden,presupuesto,auditoria);
+        for (Map.Entry<Integer, String> cambio : descripciones.entrySet()) {
+            if (tx.actualizarDescripcionOrden(orden.getIdOrdenCompra(), cambio.getKey().intValue(),
+                    cambio.getValue(), auditoria) != 1) {
+                throw new IllegalArgumentException("La prestacion de la Orden de Compra cambio. Actualice la pantalla.");
+            }
+        }
         RequerimientoCompraOrden guardada = tx.obtenerOrden(orden.getIdRequerimientoCompra());
-        validarCobertura(orden.getRequerimiento(),guardada);
+        validarCobertura(orden, guardada, !empresa);
         if (tx.confirmarEstado(orden.getIdRequerimientoCompra(),estado(tx,"AUTORIZADO"),estado(tx,"ORDEN_COMPRA"),auditoria) != 1)
             throw new IllegalStateException("El requerimiento fue modificado por otro proceso.");
         if (guardada == null || guardada.getIdOrdenCompra() <= 0
@@ -492,8 +601,7 @@ public class RequerimientoCompraOrdenHelper {
         if (r == null || r.getIdRequerimientoCompra() != id || !r.isActivo()) {
             throw new IllegalArgumentException("El requerimiento ya no esta disponible.");
         }
-        if (tx == null) r.setDetalles(obtenerDetalles(id));
-        else {
+        if (tx != null) {
             Map<String,Object> sector= r.getIdSector()==null?null:tx.obtenerSector(r.getIdSector().intValue());
             if(sector==null || !Boolean.TRUE.equals(sector.get("activo")) || sector.get("baja")!=null)
                 throw new IllegalArgumentException("El sector del requerimiento ya no esta disponible.");
@@ -509,7 +617,7 @@ public class RequerimientoCompraOrdenHelper {
         for (RequerimientoCompraDetalle d : r.getDetalles()) {
             if (d == null || d.getIdInt() <= 0
                     || d.getIdRequerimientoCompra() != r.getIdRequerimientoCompra()
-                    || !ids.add(d.getId()) || d.getCantidadInt() <= 0
+                    || !ids.add(d.getId()) || (d.getCantidadInt() <= 0 && (empresa || !detalleSinCantidadAdjudicada(d)))
                     || (d.getDescripcionItemVisible().trim().length() == 0
                         && !(empresa
                             && d.esObservacion()
@@ -566,10 +674,10 @@ public class RequerimientoCompraOrdenHelper {
 
     private void prepararPrestador(RequerimientoCompra r,
             RequerimientoCompraOrden orden,Transaccion tx) throws Exception {
-        if (!r.tieneCotizacionCompletaConPrestadorUnico()) {
-            throw new IllegalArgumentException(
-                    "Todos los detalles deben tener una cotizacion completa con el mismo prestador adjudicado.");
+        if (!puedePrepararDetallePrestador(r)) {
+            throw new IllegalArgumentException("La Orden de Compra requiere detalles completos del prestador adjudicado.");
         }
+        new RequerimientoCompraComparativaHelper().validarPrestaciones(r.getDetalles());
         RequerimientoCompraReclamoPrestacional relacion = tx==null?obtenerRelacionRp(r.getIdRequerimientoCompra()):null;
         Map<String,Object> crudo = tx==null?null:tx.obtenerRelacionRp(r.getIdRequerimientoCompra());
         if (tx==null ? (relacion==null || !relacion.isVinculado() || relacion.getIdRequerimientoCompra()!=r.getIdRequerimientoCompra())
@@ -588,7 +696,7 @@ public class RequerimientoCompraOrdenHelper {
         if (c == null || c.getIdComparativa() <= 0
                 || c.getIdRequerimiento() != r.getIdRequerimientoCompra()
                 || c.getIdPrestador() != r.getIdPrestadorAdjudicadoInt()
-                || c.getDetalles() == null) {
+                || c.getIncompleto() || c.getDetalles() == null) {
             throw new IllegalArgumentException("La comparativa adjudicada no es valida.");
         }
         Map<Integer, RequerimientoCompraComparativaDetalle> precios =
@@ -603,6 +711,17 @@ public class RequerimientoCompraOrdenHelper {
         String proveedor = null;
         String cuit = null;
         for (RequerimientoCompraDetalle original : r.getDetalles()) {
+            RequerimientoCompraComparativaDetalle cotizado = precios.remove(original.getIdPrestacion());
+            boolean sinCotizacion = cotizado == null
+                    || (cotizado.getCantidad() == null && cotizado.getImporteUnitario() == null)
+                    || (cotizado.getCantidad() != null && cotizado.getCantidad().intValue() == 0
+                        && cotizado.getImporteUnitario() != null && cotizado.getImporteUnitario().signum() == 0);
+            if (detalleSinCantidadAdjudicada(original)) {
+                if (!sinCotizacion) {
+                    throw new IllegalArgumentException("Una prestacion sin adjudicar tiene datos en el presupuesto del ganador.");
+                }
+                continue;
+            }
             String nombreActual = texto(original.getPrestadorRazonSocial(), 250, true, "Proveedor");
             String cuitActual = texto(original.getPrestadorCuit(), 20, false, "CUIT proveedor");
             if (proveedor != null && (!proveedor.equals(nombreActual) || !cuit.equals(cuitActual))) {
@@ -610,12 +729,9 @@ public class RequerimientoCompraOrdenHelper {
             }
             proveedor = nombreActual;
             cuit = cuitActual;
-            RequerimientoCompraComparativaDetalle cotizado =
-                    precios.remove(Integer.valueOf(original.getIdPrestacionInt()));
-            if (cotizado == null || cotizado.getCantidad() == null
-                    || cotizado.getCantidad().intValue() <= 0) {
-                throw new IllegalArgumentException(
-                        "La comparativa adjudicada debe cotizar todos los detalles del requerimiento.");
+            if (sinCotizacion) continue;
+            if (cotizado.getCantidad() == null || cotizado.getCantidad().intValue() <= 0) {
+                throw new IllegalArgumentException("La cantidad cotizada por el prestador debe ser mayor a cero.");
             }
             if (cotizado.getImporteUnitario() == null) {
                 throw new IllegalArgumentException(
@@ -631,13 +747,16 @@ public class RequerimientoCompraOrdenHelper {
             throw new IllegalArgumentException(
                     "La comparativa contiene prestaciones ajenas al requerimiento.");
         }
+        if (detalles.isEmpty()) {
+            throw new IllegalArgumentException("El prestador adjudicado no cotizo ninguna prestacion con cantidad positiva.");
+        }
         orden.setProveedor(proveedor);
         orden.setProveedorCuit(cuit);
         orden.setDetalles(detalles);
         orden.setIva(impuesto(c.getIva(), "IVA adjudicado",tx));
         orden.setIibb(impuesto(c.getIibb(), "IIBB adjudicado",tx));
         orden.setFormaPago(c.getFormaPago() == null ? null : c.getFormaPago() + " dias");
-        orden.setPlazoPago(orden.getFormaPago());
+        orden.setPlazoEntregaComparativa(c.getPlazoEntrega());
         orden.setEntrega(unir(c.getPlazoEntrega(), c.getEnvio()));
         orden.setCondicion(c.getValidezPresupuesto() == null ? null
                 : "Validez del presupuesto: " + c.getValidezPresupuesto() + " horas");
@@ -653,8 +772,10 @@ public class RequerimientoCompraOrdenHelper {
         d.setIdPrestacion(original.getIdPrestacion());
         d.setCodigoItem(original.getCodigoItemVisible());
         String descripcion = original.getDescripcionItemVisible();
-        if (original.getObservacionesVisible().length() > 0) {
-            descripcion += "\n" + original.getObservacionesVisible();
+        if (original.esObservacion() && original.getObservacionesVisible().length() > 0) {
+            descripcion = original.getObservacionesVisible();
+        } else {
+            d.setObservaciones(original.getObservaciones());
         }
         d.setDescripcionItem(descripcion);
         d.setCantidad(original.getCantidad());
@@ -662,6 +783,49 @@ public class RequerimientoCompraOrdenHelper {
         d.setPrestadorCuit(original.getPrestadorCuit());
         d.setPrestadorRazonSocial(original.getPrestadorRazonSocial());
         return d;
+    }
+
+    private static Map<Integer, String> descripcionesModificadas(RequerimientoCompraOrden orden,
+            Map<String, String> entrada) {
+        Map<Integer, String> editables = new HashMap<Integer, String>();
+        for (RequerimientoCompraDetalle detalle : orden.getDetalles()) {
+            if (detalle.isDescripcionOrdenEditable()) {
+                editables.put(detalle.getId(), detalle.getDescripcionItemVisible());
+            }
+        }
+        return descripcionesModificadas(editables, entrada);
+    }
+
+    static Map<Integer, String> descripcionesModificadas(Map<Integer, String> editables,
+            Map<String, String> entrada) {
+        Map<Integer, String> cambios = new HashMap<Integer, String>();
+        Set<String> campos = new HashSet<String>();
+        for (Map.Entry<Integer, String> detalle : editables.entrySet()) {
+            String campo = "descripcion_" + detalle.getKey();
+            if (!entrada.containsKey(campo)) continue;
+            campos.add(campo);
+            String nueva = WebKeysCompras.trimToNull(entrada.get(campo));
+            if (nueva == null) {
+                throw new IllegalArgumentException("Debe informar la descripcion de la prestacion " + detalle.getKey() + ".");
+            }
+            nueva = normalizarSaltos(nueva);
+            if (!nueva.equals(normalizarSaltos(detalle.getValue()))) {
+                if (nueva.codePointCount(0, nueva.length()) > 500) {
+                    throw new IllegalArgumentException("La descripcion de la prestacion admite hasta 500 caracteres.");
+                }
+                cambios.put(detalle.getKey(), nueva);
+            }
+        }
+        for (String campo : entrada.keySet()) {
+            if (campo != null && campo.startsWith("descripcion_") && !campos.contains(campo)) {
+                throw new IllegalArgumentException("La prestacion no es editable en esta Orden de Compra. Actualice la pantalla.");
+            }
+        }
+        return cambios;
+    }
+
+    private static String normalizarSaltos(String texto) {
+        return texto.replace("\r\n", "\n").replace('\r', '\n');
     }
 
     private void completarPrecios(RequerimientoCompraOrden orden,
@@ -731,7 +895,7 @@ public class RequerimientoCompraOrdenHelper {
         }
     }
 
-    private String texto(String valor, int maximo, boolean obligatorio, String campo) {
+    private static String texto(String valor, int maximo, boolean obligatorio, String campo) {
         String s = valor == null ? "" : valor.trim();
         if (s.length() > maximo) {
             throw new IllegalArgumentException(campo + ": admite hasta " + maximo + " caracteres.");
@@ -794,21 +958,57 @@ public class RequerimientoCompraOrdenHelper {
         if(empresa)validarEmpresa(tx,elegido);
         return elegido.getIdRequerimientoPresupuesto().intValue();
     }
+    public static boolean puedePrepararDetallePrestador(RequerimientoCompra r) {
+        if (r == null || !r.tienePrestadorAdjudicado()) return false;
+        int ganador = r.getIdPrestadorAdjudicadoInt();
+        boolean tieneCotizado = false;
+        for (RequerimientoCompraDetalle d : r.getDetalles()) {
+            if (d == null) return false;
+            if (detalleSinCantidadAdjudicada(d)) continue;
+            if (!d.estaCompletoParaCotizacion() || d.getIdPrestadorInt() != ganador) return false;
+            tieneCotizado = true;
+        }
+        return tieneCotizado;
+    }
+
+    // Datos historicos con una linea conservada en cero al adjudicar el requerimiento.
+    private static boolean detalleSinCantidadAdjudicada(RequerimientoCompraDetalle d) {
+        return d.getCantidad() != null && d.getCantidadInt() == 0
+                && d.getPrecioUnitarioEstimado() != null && d.getPrecioUnitarioEstimado().signum() == 0
+                && (d.getPrecioTotalEstimadoInformado() == null || d.getPrecioTotalEstimadoInformado().signum() == 0);
+    }
+
     private void validarCotizacionActual(Transaccion tx,RequerimientoCompra r)throws Exception {
         resolverPresupuestoOrigen(tx,r,false);
         for(RequerimientoCompraDetalle d:r.getDetalles()) {
+            if (detalleSinCantidadAdjudicada(d)) continue;
             BigDecimal unitario=d.getPrecioUnitarioEstimado();BigDecimal total=d.getPrecioTotalEstimadoInformado();
             if(d.getIdPrestadorInt()<=0 || d.getIdPrestadorInt()!=r.getIdPrestadorAdjudicadoInt() || d.getCantidadInt()<=0 || unitario==null || total==null
                     || unitario.signum()<0 || total.signum()<0 || total.compareTo(unitario.multiply(new BigDecimal(d.getCantidadInt())).setScale(2,BigDecimal.ROUND_HALF_UP))!=0)
                 throw new IllegalArgumentException("La Orden de Compra requiere un prestador unico y detalles cotizados completos.");
         }
     }
-    private void validarCobertura(RequerimientoCompra r,RequerimientoCompraOrden orden) {
-        if(orden==null || orden.getDetalles()==null || orden.getDetalles().isEmpty())throw new IllegalStateException("La Orden de Compra no tiene detalles.");
-        Set<Integer> ids=new HashSet<Integer>();for(RequerimientoCompraDetalle d:r.getDetalles())ids.add(d.getId());
-        for(RequerimientoCompraDetalle d:orden.getDetalles())if(d==null || !ids.remove(d.getId()) || d.getDescripcionItemVisible().trim().length()==0)
-            throw new IllegalStateException("El detalle de la Orden de Compra no coincide con el requerimiento.");
-        if(!ids.isEmpty())throw new IllegalStateException("La Orden de Compra no conserva todos los detalles del requerimiento.");
+    private void validarCobertura(RequerimientoCompraOrden preparada, RequerimientoCompraOrden guardada,
+            boolean verificarPreciosPrestador) {
+        if (guardada == null || guardada.getDetalles() == null || guardada.getDetalles().isEmpty()) {
+            throw new IllegalStateException("La Orden de Compra no tiene detalles.");
+        }
+        Map<Integer, RequerimientoCompraDetalle> esperados = new HashMap<Integer, RequerimientoCompraDetalle>();
+        for (RequerimientoCompraDetalle d : preparada.getDetalles()) esperados.put(d.getId(), d);
+        for (RequerimientoCompraDetalle d : guardada.getDetalles()) {
+            RequerimientoCompraDetalle esperado = d == null ? null : esperados.remove(d.getId());
+            if (esperado == null || d.getDescripcionItemVisible().trim().length() == 0) {
+                throw new IllegalStateException("El detalle de la Orden de Compra no coincide con la adjudicacion.");
+            }
+            if (verificarPreciosPrestador && (d.getCantidadInt() != esperado.getCantidadInt()
+                    || d.getPrecioUnitarioEstimado() == null
+                    || d.getPrecioUnitarioEstimado().compareTo(esperado.getPrecioUnitarioEstimado()) != 0)) {
+                throw new IllegalStateException("La cantidad o el precio guardado no coincide con el presupuesto adjudicado.");
+            }
+        }
+        if (!esperados.isEmpty()) {
+            throw new IllegalStateException("La Orden de Compra no conserva todos los detalles adjudicados.");
+        }
     }
     protected Transaccion abrirTransaccion()throws Exception{return RequerimientoCompraOrdenServiceUtil.abrirTransaccion();}
     private void revertir(Transaccion tx,Exception original) {

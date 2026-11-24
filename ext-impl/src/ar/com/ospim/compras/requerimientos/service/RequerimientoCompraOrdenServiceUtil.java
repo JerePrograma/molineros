@@ -33,6 +33,10 @@ public class RequerimientoCompraOrdenServiceUtil {
         return service.obtenerSuministro(idOrdenCompra);
     }
 
+    public static Map<Integer, String> obtenerDescripcionesOrden(int idRequerimiento) throws Exception {
+        return service.obtenerDescripcionesOrden(idRequerimiento);
+    }
+
     public static RequerimientoCompraOrden obtenerPorRequerimiento(int idRequerimiento)
             throws Exception {
         return service.obtenerPorRequerimiento(idRequerimiento);
@@ -59,6 +63,10 @@ public class RequerimientoCompraOrdenServiceUtil {
         public RequerimientoCompraOrdenSuministro obtenerSuministro(int id)throws Exception{return tx.obtenerSuministro(id);}
         public int insertarSuministro(RequerimientoCompraOrdenSuministro datos,String usuario)throws Exception{return tx.insertarSuministro(datos,usuario);}
         public int actualizarSuministro(RequerimientoCompraOrdenSuministro datos,String usuario)throws Exception{return tx.actualizarSuministro(datos,usuario);}
+        public int guardarCalificacionProveedor(int idOrden, int version, String calificacion,
+                String usuario) throws Exception {
+            return tx.guardarCalificacionProveedor(idOrden, version, calificacion, usuario);
+        }
         public List<RequerimientoCompraPresupuesto> listarDocumentos(int id,int tipo)throws Exception{return tx.listarDocumentos(id,tipo);}
         public List<RequerimientoCompraPresupuesto> listarOrdenesMedicas(int id)throws Exception{return tx.listarOrdenesMedicas(id);}
         public List<RequerimientoCompraComparativa> listarComparativas(int id,int prestador)throws Exception{return tx.listarComparativas(id,prestador);}
@@ -67,7 +75,17 @@ public class RequerimientoCompraOrdenServiceUtil {
         public int obtenerPresupuestoOrigenOrden(int id)throws Exception{return tx.obtenerPresupuestoOrigenOrden(id);}
         public Date getFechaActual()throws Exception{return tx.getFechaActual();}
         public void insertar(RequerimientoCompraOrden orden,int presupuesto,String usuario)throws Exception{tx.insertar(orden,presupuesto,usuario);}
+        public int darDeBaja(int idRequerimiento, int idOrden, int version, String usuario) throws Exception {
+            return tx.darDeBaja(idRequerimiento, idOrden, version, usuario);
+        }
         public int actualizar(RequerimientoCompraOrden orden,String usuario)throws Exception{return tx.actualizar(orden,usuario);}
+        public Map<Integer, String> obtenerDescripcionesOrden(int idRequerimiento) throws Exception {
+            return tx.obtenerDescripcionesOrden(idRequerimiento);
+        }
+        public int actualizarDescripcionOrden(int idOrden, int idDetalle, String descripcion,
+                String usuario) throws Exception {
+            return tx.actualizarDescripcionOrden(idOrden, idDetalle, descripcion, usuario);
+        }
         public int completarPrecio(int orden,int detalle,BigDecimal precio)throws Exception{return tx.completarPrecio(orden,detalle,precio);}
         public int confirmarEstado(int id,int esperado,int nuevo,String usuario)throws Exception{return tx.confirmarEstado(id,esperado,nuevo,usuario);}
         public void commit()throws Exception{tx.commit();}

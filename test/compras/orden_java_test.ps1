@@ -21,9 +21,14 @@ $sources = @(
     (Join-Path $fixturePath 'ar\com\ospim\compras\requerimientos\service\BusquedaRequerimientoCompraServiceUtil.java'),
     (Join-Path $fixturePath 'ar\com\ospim\compras\requerimientos\service\RequerimientoCompraComparativaServiceUtil.java'),
     (Join-Path $repoPath 'ext-impl\src\ar\com\ospim\compras\requerimientos\beans\RequerimientoCompraOrden.java'),
+    (Join-Path $repoPath 'ext-impl\src\ar\com\ospim\compras\requerimientos\service\FuncionesComprasJdbc.java'),
     (Join-Path $repoPath 'ext-impl\src\ar\com\ospim\compras\requerimientos\service\RequerimientoCompraOrdenServiceImpl.java'),
     (Join-Path $repoPath 'ext-impl\src\ar\com\ospim\compras\requerimientos\service\RequerimientoCompraOrdenServiceUtil.java'),
     (Join-Path $repoPath 'ext-impl\src\ar\com\ospim\compras\requerimientos\helper\ConfiguracionComprasHelper.java'),
+    (Join-Path $repoPath 'ext-impl\src\ar\com\ospim\compras\requerimientos\beans\RequerimientoCompraOrdenSeguimiento.java'),
+    (Join-Path $repoPath 'ext-impl\src\ar\com\ospim\compras\requerimientos\service\RequerimientoCompraOrdenSeguimientoServiceImpl.java'),
+    (Join-Path $repoPath 'ext-impl\src\ar\com\ospim\compras\requerimientos\service\RequerimientoCompraOrdenSeguimientoServiceUtil.java'),
+    (Join-Path $repoPath 'ext-impl\src\ar\com\ospim\compras\requerimientos\helper\RequerimientoCompraOrdenSeguimientoHelper.java'),
     (Join-Path $repoPath 'ext-impl\src\ar\com\ospim\compras\requerimientos\helper\RequerimientoCompraOrdenHelper.java'),
     (Join-Path $PSScriptRoot 'ComprasOrdenJavaTransaccionTest.java')
 )

@@ -1,4 +1,6 @@
 import ar.com.ospim.compras.requerimientos.beans.RequerimientoCompraOrden;
+import ar.com.ospim.compras.requerimientos.helper.RequerimientoCompraOrdenHelper;
+import ar.com.ospim.compras.requerimientos.helper.RequerimientoCompraOrdenSeguimientoHelper;
 import ar.com.ospim.compras.requerimientos.beans.RequerimientoCompra;
 import ar.com.ospim.compras.requerimientos.beans.RequerimientoCompraPresupuesto;
 import ar.com.ospim.afiliados.beans.Afiliado;
@@ -16,6 +18,8 @@ import java.sql.ResultSet;
 import java.sql.ResultSetMetaData;
 import java.sql.SQLException;
 import java.sql.Statement;
+import java.time.LocalDate;
+import java.time.format.DateTimeFormatter;
 import java.util.Date;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -31,6 +35,8 @@ import java.util.concurrent.TimeUnit;
  * Usa el servicio JDBC productivo, sin configuracion de conexiones del portal. */
 public class ComprasOrdenEdicionJdbcTest {
 
+    private static final LocalDate ENTREGA = RequerimientoCompraOrdenHelper.hoyEntregaEstimada().plusDays(1);
+    private static final DateTimeFormatter FORMATO_ENTREGA = DateTimeFormatter.ofPattern("dd/MM/yyyy");
     private static final int REQUERIMIENTO = 1001;
     private static int checks;
     private static final Set<String> COLUMNAS_EDITABLES = new HashSet<String>(
@@ -41,6 +47,8 @@ public class ComprasOrdenEdicionJdbcTest {
         if (args.length != 1 || !args[0].matches("^compras_orden_test_edicion_[a-z0-9_]+$")) {
             throw new IllegalArgumentException("Solo se admite una base descartable de pruebas de edicion de OC.");
         }
+        // Inicializar los drivers en el hilo de prueba antes de arrancar los workers de c3p0.
+        java.sql.DriverManager.getDrivers();
         ComboPooledDataSource pool = new ComboPooledDataSource();
         Field datasource = null;
         Object anterior = null;
@@ -67,6 +75,7 @@ public class ComprasOrdenEdicionJdbcTest {
             consultaAfiliadoJdbc(pool);
             reparacionPrecios(pool);
             ejecutar(pool);
+            descripcionesPrestaciones(pool);
             System.out.println("COMPRAS_ORDEN_EDICION_JDBC_OK checks=" + checks);
             System.out.println("Servicio productivo: creacion normalizada, origen por FK, auditoria, version, rollback y concurrencia real.");
         } finally {
@@ -90,7 +99,7 @@ public class ComprasOrdenEdicionJdbcTest {
         comprobar("OC53 emitida", creada != null && creada.getIdOrdenCompra() > 0);
         igual("OC53 moneda fija", "ARS", creada.getMoneda());
         igual("OC53 proveedor de presupuesto", "LA PRUEBA", creada.getProveedor());
-        igual("OC53 CUIT de presupuesto", "30700000001", creada.getProveedorCuit());
+        igual("OC53 CUIT de presupuesto", "30700000008", creada.getProveedorCuit());
         igual("OC53 actor por identidad", "emisor_jdbc", creada.getConfeccionadoPor());
         igual("OC53 observacion desde fuente", "CELULAR PRUEBA", creada.getDetalles().get(0).getDescripcionItemVisible());
         igual("OC53 codigo ajeno ignorado", "", creada.getDetalles().get(0).getCodigoItemVisible());
@@ -99,28 +108,32 @@ public class ComprasOrdenEdicionJdbcTest {
         comprobar("OC53 subtotal informado", new BigDecimal("85000").compareTo(creada.getDetalles().get(0).getPrecioTotalEstimado()) == 0);
         comprobar("OC53 impuestos opcionales cero", creada.getIva().signum() == 0 && creada.getIibb().signum() == 0);
         comprobar("OC53 total sin impuestos", new BigDecimal("85000").compareTo(creada.getTotal()) == 0);
-        igual("OC53 fecha estimada confirmada roundtrip", java.sql.Date.valueOf("2026-11-20"), creada.getFechaEstimadaEntrega());
+        igual("OC53 fecha estimada confirmada roundtrip", java.sql.Date.valueOf(ENTREGA), creada.getFechaEstimadaEntrega());
         List<Map<String, String>> antes = filas(pool,
-                "SELECT * FROM compras.requerimiento_orden_compra WHERE id_requerimiento = ?", 53, null);
+                "SELECT * FROM compras.orden_compra WHERE id_requerimiento = ?", 53, null);
         igual("OC53 presupuesto de origen fijo", "53", antes.get(0).get("id_presupuesto"));
-        igual("OC53 fecha estimada persistida DATE", "2026-11-20", antes.get(0).get("fecha_estimada_entrega"));
-        igual("cabecera normalizada y fecha confirmada", Integer.valueOf(17), Integer.valueOf(antes.get(0).size()));
-        comprobar("cabecera sin moneda duplicada", !antes.get(0).containsKey("moneda"));
-        comprobar("cabecera sin proveedor duplicado", !antes.get(0).containsKey("proveedor"));
+        igual("OC53 fecha estimada persistida DATE", ENTREGA.toString(), antes.get(0).get("fecha_estimada_entrega"));
+        Map<String, String> cabeceraCreada = antes.get(0);
+        comprobar("OC nueva sin fecha de baja", cabeceraCreada.containsKey("baja_fecha")
+                && cabeceraCreada.get("baja_fecha") == null);
+        comprobar("OC nueva sin usuario de baja", cabeceraCreada.containsKey("baja_usr")
+                && cabeceraCreada.get("baja_usr") == null);
+        comprobar("cabecera sin moneda duplicada", !cabeceraCreada.containsKey("moneda"));
+        comprobar("cabecera sin proveedor duplicado", !cabeceraCreada.containsKey("proveedor"));
         igual("detalle solo5columnas", Integer.valueOf(5), Integer.valueOf(detalles(pool, creada.getIdOrdenCompra()).get(0).size()));
         RequerimientoCompraOrden repetida = service.crear(entrada, "otro_emisor");
         igual("creacion idempotente misma OC", Integer.valueOf(creada.getIdOrdenCompra()), Integer.valueOf(repetida.getIdOrdenCompra()));
         igual("creacion repetida conserva auditoria", antes, filas(pool,
-                "SELECT * FROM compras.requerimiento_orden_compra WHERE id_requerimiento = ?", 53, null));
+                "SELECT * FROM compras.orden_compra WHERE id_requerimiento = ?", 53, null));
         boolean fallo = false;
         try {
-            service.crear(nuevaOrden(54, 2054, 0), "emisor_fallido");
+            service.crear(nuevaOrden(54, 2054, 1), "emisor_fallido");
         } catch (SQLException e) {
             fallo = "23514".equals(e.getSQLState());
         }
         comprobar("creacion invalida rechazada por SQL", fallo);
         comprobar("rollback de cabecera nueva", filas(pool,
-                "SELECT id_orden_compra FROM compras.requerimiento_orden_compra WHERE id_requerimiento = ?", 54, null).isEmpty());
+                "SELECT id_orden_compra FROM compras.orden_compra WHERE id_requerimiento = ?", 54, null).isEmpty());
         igual("rollback conserva AUTORIZADO", "7", filas(pool,
                 "SELECT estado FROM compras.requerimiento WHERE id_requerimiento = ?", 54, null).get(0).get("estado"));
         // Solo fixture: simular baja logica del origen y otra adjudicacion posterior.
@@ -129,7 +142,7 @@ public class ComprasOrdenEdicionJdbcTest {
             Statement stmt = con.createStatement();
             try {
                 stmt.executeUpdate("UPDATE compras.requerimiento_presupuesto SET baja_fecha=now(), empresa_adjudicada=FALSE WHERE id_requerimiento_presupuesto=53");
-                stmt.executeUpdate("INSERT INTO compras.requerimiento_presupuesto (id_requerimiento_presupuesto,id_requerimiento,tipo_documento,empresa_adjudicada,descripcion_empresa,empresa_cuit) VALUES (153,53,3,TRUE,'OTRO PROVEEDOR','30700000002')");
+                stmt.executeUpdate("INSERT INTO compras.requerimiento_presupuesto (id_requerimiento_presupuesto,id_requerimiento,tipo_documento,empresa_adjudicada,descripcion_empresa,empresa_cuit) VALUES (153,53,3,TRUE,'OTRO PROVEEDOR','30700000016')");
             } finally {
                 stmt.close();
             }
@@ -138,20 +151,20 @@ public class ComprasOrdenEdicionJdbcTest {
         }
         RequerimientoCompraOrden consultada = service.obtenerPorRequerimiento(53);
         igual("consulta origen dado de baja", "LA PRUEBA", consultada.getProveedor());
-        igual("consulta conserva CUIT de FK original", "30700000001", consultada.getProveedorCuit());
+        igual("consulta conserva CUIT de FK original", "30700000008", consultada.getProveedorCuit());
         igual("otra adjudicacion no cambia OC", antes, filas(pool,
-                "SELECT * FROM compras.requerimiento_orden_compra WHERE id_requerimiento = ?", 53, null));
+                "SELECT * FROM compras.orden_compra WHERE id_requerimiento = ?", 53, null));
         repetida = service.crear(entrada, "tercer_emisor");
         igual("idempotente tras baja de origen", Integer.valueOf(creada.getIdOrdenCompra()), Integer.valueOf(repetida.getIdOrdenCompra()));
         igual("sin nueva numeracion tras baja", "53", filas(pool,
-                "SELECT id_presupuesto FROM compras.requerimiento_orden_compra WHERE id_requerimiento = ?", 53, null).get(0).get("id_presupuesto"));
+                "SELECT id_presupuesto FROM compras.orden_compra WHERE id_requerimiento = ?", 53, null).get(0).get("id_presupuesto"));
     }
 
     private static RequerimientoCompraOrden nuevaOrden(int requerimiento, int detalle, int cantidad) {
         RequerimientoCompraOrden orden = new RequerimientoCompraOrden();
         orden.setIdRequerimientoCompra(requerimiento);
         orden.setFechaEmision(new Date());
-        orden.setFechaEstimadaEntrega(java.sql.Date.valueOf("2026-11-20"));
+        orden.setFechaEstimadaEntrega(java.sql.Date.valueOf(ENTREGA));
         RequerimientoCompraDetalle item = new RequerimientoCompraDetalle(Integer.valueOf(detalle));
         item.setIdRequerimientoCompra(requerimiento);
         item.setCantidad(Integer.valueOf(cantidad));
@@ -234,21 +247,20 @@ public class ComprasOrdenEdicionJdbcTest {
         RequerimientoCompraOrdenServiceImpl service = new RequerimientoCompraOrdenServiceImpl();
         RequerimientoCompraOrden original = service.obtenerPorRequerimiento(53);
         List<Map<String, String>> cabeceraAntes = filas(pool,
-                "SELECT * FROM compras.requerimiento_orden_compra WHERE id_requerimiento = ?", 53, null);
+                "SELECT * FROM compras.orden_compra WHERE id_requerimiento = ?", 53, null);
         List<Map<String, String>> detallesAntes = detalles(pool, original.getIdOrdenCompra());
         RequerimientoCompraOrden cambio = service.obtenerPorRequerimiento(53);
         cambio.getDetalles().clear(); cambio.getDetalles().add(cambioPrecio(2053, "1"));
-        boolean rechazo = false;
-        try { service.actualizar(cambio, "editor_no_reemplaza"); }
-        catch (IllegalArgumentException esperado) { rechazo = true; }
-        comprobar("precio conocido no se reemplaza", rechazo);
-        igual("rechazo conocido revierte cabecera", cabeceraAntes, filas(pool,
-                "SELECT * FROM compras.requerimiento_orden_compra WHERE id_requerimiento = ?", 53, null));
-        igual("rechazo conocido preserva detalle", detallesAntes, detalles(pool, original.getIdOrdenCompra()));
+        RequerimientoCompraOrden conservada = service.actualizar(cambio, "editor_no_reemplaza");
+        igual("precio conocido preservado en el detalle", detallesAntes, detalles(pool, original.getIdOrdenCompra()));
+        igual("edicion comercial confirmada", Integer.valueOf(original.getVersionEdicion()+1),
+                Integer.valueOf(conservada.getVersionEdicion()));
+        cabeceraAntes = filas(pool, "SELECT * FROM compras.orden_compra WHERE id_requerimiento = ?", 53, null);
+        boolean rechazo;
         // Solo fixture aislado: simular OC historica emitida con precio NULL.
         Connection con = pool.getConnection();
         try {
-            PreparedStatement stmt = con.prepareStatement("UPDATE compras.requerimiento_orden_compra_detalle SET precio_unitario=NULL WHERE id_orden_compra=?");
+            PreparedStatement stmt = con.prepareStatement("UPDATE compras.orden_compra_detalle SET precio_unitario=NULL WHERE id_orden_compra=?");
             try { stmt.setInt(1, original.getIdOrdenCompra()); igual("fixture precio faltante", Integer.valueOf(1), Integer.valueOf(stmt.executeUpdate())); }
             finally { stmt.close(); }
         } finally { con.close(); }
@@ -260,7 +272,7 @@ public class ComprasOrdenEdicionJdbcTest {
         catch (IllegalArgumentException esperado) { rechazo = true; }
         comprobar("detalle ajeno rechaza reparacion completa", rechazo);
         igual("reparacion fallida revierte cabecera y version", cabeceraAntes, filas(pool,
-                "SELECT * FROM compras.requerimiento_orden_compra WHERE id_requerimiento = ?", 53, null));
+                "SELECT * FROM compras.orden_compra WHERE id_requerimiento = ?", 53, null));
         igual("reparacion fallida revierte primer precio", detallesAntes, detalles(pool, original.getIdOrdenCompra()));
         RequerimientoCompraOrden uno = service.obtenerPorRequerimiento(53);
         RequerimientoCompraOrden dos = service.obtenerPorRequerimiento(53);
@@ -279,7 +291,7 @@ public class ComprasOrdenEdicionJdbcTest {
         comprobar("reparacion perdedora rechazada por version", perdedor.error instanceof IllegalArgumentException);
         RequerimientoCompraOrden reparada = service.obtenerPorRequerimiento(53);
         igual("reparacion misma numeracion", Integer.valueOf(original.getIdOrdenCompra()), Integer.valueOf(reparada.getIdOrdenCompra()));
-        igual("reparacion version incrementada", Integer.valueOf(1), Integer.valueOf(reparada.getVersionEdicion()));
+        igual("reparacion version incrementada", Integer.valueOf(conservada.getVersionEdicion()+1), Integer.valueOf(reparada.getVersionEdicion()));
         igual("reparacion auditoria del ganador", ganador.usuario, reparada.getModiUsr());
         comprobar("reparacion precio ganador", ganador.orden.getDetalles().get(0).getPrecioUnitarioEstimado()
                 .compareTo(reparada.getDetalles().get(0).getPrecioUnitarioEstimado()) == 0);
@@ -296,6 +308,115 @@ public class ComprasOrdenEdicionJdbcTest {
     private static RequerimientoCompraDetalle cambioPrecio(int id, String precio) {
         RequerimientoCompraDetalle d = new RequerimientoCompraDetalle(Integer.valueOf(id));
         d.setPrecioUnitarioEstimado(new BigDecimal(precio)); return d;
+    }
+
+    private static void descripcionesPrestaciones(ComboPooledDataSource pool) throws Exception {
+        RequerimientoCompraOrdenHelper alta = new RequerimientoCompraOrdenHelper();
+        RequerimientoCompraOrdenSeguimientoHelper edicion = new RequerimientoCompraOrdenSeguimientoHelper();
+        RequerimientoCompraOrdenServiceImpl servicio = new RequerimientoCompraOrdenServiceImpl();
+        String sqlDetalle = "SELECT * FROM compras.requerimiento_detalle WHERE id_detalle=?";
+        String sqlCabecera = "SELECT * FROM compras.orden_compra WHERE id_requerimiento=?";
+        List<Map<String, String>> observacion = filas(pool, sqlDetalle, 2008, null);
+        List<Map<String, String>> catalogo = filas(pool,
+                "SELECT * FROM autorizaciones.nomenclador WHERE id_prestacion=?", 2002, null);
+
+        Map<String, String> entrada = new LinkedHashMap<String, String>();
+        entrada.put("fecha_estimada_entrega", "");
+        entrada.put("precio_2008", "15");
+        entrada.put("descripcion_2108", "Descripcion al emitir");
+        entrada.put("descripcion_2118", "Producto en caja cerrada");
+        RequerimientoCompraOrden orden = alta.crear(1008, entrada, "emisor_desc");
+        igual("OC emitida sin fecha se relee con NULL", null,
+                servicio.obtenerPorRequerimiento(1008).getFechaEstimadaEntrega());
+        igual("emision actualiza el detalle fuente", "Descripcion al emitir",
+                filas(pool, sqlDetalle, 2108, null).get(0).get("descripcion_nomenclador"));
+        igual("emision conserva el renglon de observacion", observacion, filas(pool, sqlDetalle, 2008, null));
+        igual("medicamento local en la emision", "Producto en caja cerrada",
+                filas(pool, sqlDetalle, 2118, null).get(0).get("descripcion_orden"));
+        entrada.put("descripcion_2108", "Reintento con texto diferente");
+        RequerimientoCompraOrden reintento = alta.crear(1008, entrada, "otro_emisor");
+        igual("reintento recupera la OC emitida", orden.getIdOrdenCompra(), reintento.getIdOrdenCompra());
+        igual("reintento conserva la descripcion confirmada", "Descripcion al emitir",
+                filas(pool, sqlDetalle, 2108, null).get(0).get("descripcion_nomenclador"));
+
+        entrada.clear();
+        entrada.put("fecha_estimada_entrega", "");
+        entrada.put("descripcion_2008", "Articulo solicitado por sistemas");
+        entrada.put("descripcion_2118", "Producto en caja individual");
+        edicion.guardarDatosOrden(1008, orden.getIdOrdenCompra(), orden.getVersionEdicion(), entrada, "editor_productos");
+        RequerimientoCompraOrden productos = servicio.obtenerPorRequerimiento(1008);
+        igual("texto libre persistido", "Articulo solicitado por sistemas",
+                filas(pool, sqlDetalle, 2008, null).get(0).get("observaciones"));
+        Map<String, String> medicamento = filas(pool, sqlDetalle, 2118, null).get(0);
+        igual("texto local de medicamento persistido", "Producto en caja individual", medicamento.get("descripcion_orden"));
+        igual("conserva nombre historico del producto", "Nombre historico", medicamento.get("nombre_medicamento"));
+        igual("conserva troquel historico", "712118", medicamento.get("troquel"));
+        igual("conserva nota de farmacia", "Nota de farmacia", medicamento.get("observaciones"));
+        igual("conserva catalogo general", "Producto historico",
+                filas(pool, "SELECT nombre FROM public.medicamentos WHERE id_medicamento=?", 2118, null).get(0).get("nombre"));
+        productos.setRequerimiento(orden.getRequerimiento());
+        byte[] pdf = new ar.com.ospim.compras.requerimientos.helper.RequerimientoCompraOrdenPdfHelper().generar(productos);
+        org.pdfbox.pdmodel.PDDocument documento = org.pdfbox.pdmodel.PDDocument.load(new java.io.ByteArrayInputStream(pdf));
+        try {
+            String textoPdf = new org.pdfbox.util.PDFTextStripper().getText(documento).replaceAll("\\s+", " ");
+            comprobar("PDF del renglon libre", textoPdf.indexOf("Articulo solicitado por sistemas") >= 0);
+            comprobar("PDF del medicamento editado", textoPdf.indexOf("Producto en caja individual") >= 0);
+            comprobar("PDF conserva una sola nota", textoPdf.indexOf("Nota de farmacia") >= 0
+                    && textoPdf.indexOf("Nota de farmacia") == textoPdf.lastIndexOf("Nota de farmacia"));
+        } finally {
+            documento.close();
+        }
+        RequerimientoCompraOrden historica = servicio.obtenerPorRequerimiento(1002);
+        int id = historica.getIdOrdenCompra();
+        int version = historica.getVersionEdicion();
+        igual("fecha originalmente ausente", null, historica.getFechaEstimadaEntrega());
+        entrada.clear();
+        entrada.put("fecha_estimada_entrega", "");
+        entrada.put("descripcion_2002", "Medida especial 10 x 20");
+        edicion.guardarDatosOrden(1002, id, version, entrada, "editor_desc");
+        RequerimientoCompraOrden releida = servicio.obtenerPorRequerimiento(1002);
+        igual("lectura nueva por el servicio de la OC", "Medida especial 10 x 20",
+                releida.getDetalles().get(0).getDescripcionItemVisible());
+        igual("la edicion de descripcion conserva fecha historica NULL", null, releida.getFechaEstimadaEntrega());
+        igual("la version cambia una vez", version + 1, releida.getVersionEdicion());
+        Map<String, String> detalleGuardado = filas(pool, sqlDetalle, 2002, null).get(0);
+        igual("modifica el campo fisico", "Medida especial 10 x 20", detalleGuardado.get("descripcion_nomenclador"));
+        igual("audita el cambio en el renglon", "editor_desc", detalleGuardado.get("modi_usr"));
+        comprobar("fecha de modificacion de detalle", detalleGuardado.get("modi_fecha") != null);
+        List<Map<String, String>> cabeceraGuardada = filas(pool, sqlCabecera, 1002, null);
+        edicion.guardarDatosOrden(1002, id, version + 1, entrada, "editor_sin_cambio");
+        igual("sin cambios conserva cabecera y version", cabeceraGuardada, filas(pool, sqlCabecera, 1002, null));
+        igual("sin cambios conserva auditoria de detalle", detalleGuardado, filas(pool, sqlDetalle, 2002, null).get(0));
+
+        entrada.put("fecha_estimada_entrega", ENTREGA.plusDays(2).format(FORMATO_ENTREGA));
+        char[] textoLimite = new char[500];
+        Arrays.fill(textoLimite, 'x');
+        String[] claves = { "descripcion_2108", "descripcion_2002", "descripcion_2002", "descripcion_2002" };
+        String[] valores = { "Es de otra orden", "  ", "Version vencida", new String(textoLimite) + "x" };
+        for (int i = 0; i < claves.length; i++) {
+            entrada.put("descripcion_2002", "Rechazar todo el formulario");
+            entrada.put(claves[i], valores[i]);
+            boolean rechazado = false;
+            try {
+                edicion.guardarDatosOrden(1002, id, i == 2 ? version : version + 1, entrada, "editor_rechazado");
+            } catch (IllegalArgumentException esperado) {
+                rechazado = true;
+            }
+            comprobar("rechaza entrada " + i, rechazado);
+            igual("rechazo preserva cabecera " + i, cabeceraGuardada, filas(pool, sqlCabecera, 1002, null));
+            igual("rechazo preserva detalle " + i, detalleGuardado, filas(pool, sqlDetalle, 2002, null).get(0));
+            entrada.remove(claves[i]);
+        }
+        entrada.put("descripcion_2002", new String(textoLimite));
+        edicion.guardarDatosOrden(1002, id, version + 1, entrada, "editor_con_fecha");
+        releida = servicio.obtenerPorRequerimiento(1002);
+        igual("fecha y descripcion comparten una sola version", version + 2, releida.getVersionEdicion());
+        igual("fecha guardada junto a descripcion", java.sql.Date.valueOf(ENTREGA.plusDays(2)), releida.getFechaEstimadaEntrega());
+        igual("descripcion de 500 caracteres guardada junto a fecha", new String(textoLimite), releida.getDetalles().get(0).getDescripcionItemVisible());
+        igual("otras ordenes para la misma prestacion conservan su texto", "Descripcion al emitir",
+                filas(pool, sqlDetalle, 2108, null).get(0).get("descripcion_nomenclador"));
+        igual("el nomenclador general conserva sus datos", catalogo,
+                filas(pool, "SELECT * FROM autorizaciones.nomenclador WHERE id_prestacion=?", 2002, null));
     }
 
     private static void ejecutar(ComboPooledDataSource pool) throws Exception {
@@ -360,13 +481,22 @@ public class ComprasOrdenEdicionJdbcTest {
         invalidaSql.setCondicion(new String(extensa));
         invalidaSql.setFormaPago("No persistir por fallo SQL");
         invalidaSql.setObservaciones("No persistir por rollback SQL");
+        boolean longitudRechazada = false;
+        try {
+            service.actualizar(invalidaSql, "editor_longitud");
+        } catch (IllegalArgumentException esperado) {
+            longitudRechazada = true;
+        }
+        comprobar("el Helper rechaza la condicion extensa", longitudRechazada);
+        igual("longitud rechazada conserva la cabecera", despuesExito, cabecera(pool, null));
+        invalidaSql.setCondicion("Condicion valida para provocar el fallo de persistencia");
         boolean falloSql = false;
         try {
             service.actualizar(invalidaSql, "editor_fallo_sql");
         } catch (SQLException e) {
-            falloSql = true;
+            falloSql = "23514".equals(e.getSQLState());
         }
-        comprobar("fallo SQL real por longitud", falloSql);
+        comprobar("fallo SQL real por restriccion de fixture", falloSql);
         igual("fallo SQL revierte campos y version", despuesExito, cabecera(pool, null));
         preservado(pool, inicial.getIdOrdenCompra(), cabeceraInmutable, detalles);
 
@@ -457,13 +587,13 @@ public class ComprasOrdenEdicionJdbcTest {
 
     private static List<Map<String, String>> cabecera(ComboPooledDataSource pool,
             Set<String> excluir) throws Exception {
-        return filas(pool, "SELECT * FROM compras.requerimiento_orden_compra "
+        return filas(pool, "SELECT * FROM compras.orden_compra "
                 + "WHERE id_requerimiento = ?", REQUERIMIENTO, excluir);
     }
 
     private static List<Map<String, String>> detalles(ComboPooledDataSource pool,
             int idOrden) throws Exception {
-        return filas(pool, "SELECT * FROM compras.requerimiento_orden_compra_detalle "
+        return filas(pool, "SELECT * FROM compras.orden_compra_detalle "
                 + "WHERE id_orden_compra = ? ORDER BY orden", idOrden, null);
     }
 

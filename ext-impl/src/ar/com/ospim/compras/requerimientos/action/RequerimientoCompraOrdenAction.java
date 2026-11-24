@@ -1,6 +1,8 @@
 package ar.com.ospim.compras.requerimientos.action;
 
 import ar.com.ospim.compras.requerimientos.helper.ConfiguracionComprasHelper;
+import ar.com.ospim.compras.requerimientos.helper.OrdenCompraCorreoHelper;
+import ar.com.ospim.compras.requerimientos.service.OrdenCompraCorreoServiceImpl.Estado;
 
 import ar.com.ospim.afiliados.beans.Afiliado;
 import ar.com.ospim.afiliados.services.BusquedaAfiliadoServiceUtil;
@@ -8,18 +10,19 @@ import ar.com.ospim.global.WebKeysGlobal;
 import ar.com.ospim.compras.WebKeysCompras;
 import ar.com.ospim.compras.requerimientos.beans.RequerimientoCompraOrden;
 import ar.com.ospim.compras.requerimientos.beans.RequerimientoCompraOrdenSuministro;
-import ar.com.ospim.compras.requerimientos.beans.RequerimientoCompraOrdenSeguimiento;
 import ar.com.ospim.compras.requerimientos.helper.RequerimientoCompraOrdenSeguimientoHelper;
 import ar.com.ospim.compras.requerimientos.beans.RequerimientoCompraDetalle;
 import ar.com.ospim.compras.requerimientos.helper.RequerimientoCompraOrdenHelper;
 import ar.com.ospim.util.PermissionUtil;
 import com.liferay.portal.kernel.log.Log;
 import com.liferay.portal.kernel.log.LogFactoryUtil;
+import com.liferay.portal.kernel.servlet.SessionMessages;
 import com.liferay.portal.kernel.util.ParamUtil;
 import com.liferay.portal.model.User;
 import com.liferay.portal.struts.PortletAction;
 import com.liferay.portal.util.PortalUtil;
 import java.math.BigDecimal;
+import java.util.Enumeration;
 import java.util.List;
 import java.util.HashMap;
 import java.util.Map;
@@ -46,6 +49,15 @@ public class RequerimientoCompraOrdenAction extends PortletAction {
     private final RequerimientoCompraOrdenHelper helper = new RequerimientoCompraOrdenHelper();
 
     public static boolean puedeConsultar(User user) throws Exception {
+        return puedeEditar(user) || puedeReimprimir(user);
+    }
+
+    public static boolean puedeReimprimir(User user) throws Exception {
+        return user != null && (puedeGestionarSuministro(user) || PermissionUtil.userContainsRole(user,
+                ConfiguracionComprasHelper.getRolIndicomCompras()));
+    }
+
+    public static boolean puedeGestionarSuministro(User user) throws Exception {
         return user != null && PermissionUtil.userContainsRole(user,
                 ConfiguracionComprasHelper.getRolGestionCompras());
     }
@@ -58,7 +70,10 @@ public class RequerimientoCompraOrdenAction extends PortletAction {
             ActionRequest request, ActionResponse response) throws Exception {
         int id = ParamUtil.getInteger(request, "id_requerimiento_compra", 0);
         if ("guardar_seguimiento".equals(ParamUtil.getString(request, "cmd"))) {
-            guardarSeguimiento(request, response, id);
+            request.setAttribute("ordenSeguimientoError", "El seguimiento contable de la Orden de Compra se consulta en el sistema.");
+            response.setRenderParameter("struts_action", RUTA);
+            response.setRenderParameter("id_requerimiento_compra", String.valueOf(id));
+            response.setRenderParameter("origen_ordenes", "1");
             return;
         }
         if ("guardar_suministro".equals(ParamUtil.getString(request, "cmd"))) {
@@ -67,23 +82,68 @@ public class RequerimientoCompraOrdenAction extends PortletAction {
         }
         try {
             User user = obtenerUsuario(request);
+            String cmd = ParamUtil.getString(request, "cmd");
+            if ("baja_orden".equals(cmd)) {
+                if (!puedeEditar(user)) {
+                    throw new IllegalArgumentException("No posee permisos para dar de baja la Orden de Compra.");
+                }
+                if (!"POST".equals(request.getMethod())) {
+                    throw new IllegalArgumentException("La baja debe confirmarse desde la Orden de Compra.");
+                }
+                int idOrden = enteroEdicion(request, "id_orden_compra");
+                consumirToken(request);
+                obtenerHelper().darDeBaja(enteroEdicion(request, "id_requerimiento_compra"), idOrden,
+                        enteroEdicion(request, "version_orden"), user.getScreenName());
+                SessionMessages.add(request, "orden-compra-dada-de-baja", Integer.valueOf(idOrden));
+                response.setRenderParameter("struts_action", "/compras/view");
+                response.setRenderParameter("tabs1", "orden-de-compra");
+                return;
+            }
             if (!puedeEditar(user)) {
                 throw new IllegalArgumentException("No posee permisos para crear o editar órdenes de compra.");
             }
-            String cmd = ParamUtil.getString(request, "cmd");
             if ("update".equals(cmd)) {
-                throw new IllegalArgumentException("La Orden de Compra emitida se encuentra en modo consulta.");
+                throw new IllegalArgumentException("La edicion de condiciones comerciales de una Orden de Compra emitida no esta habilitada.");
             }
-            if ("create".equals(cmd)) {
+            if ("enviar_email_proveedor".equals(cmd)) {
+                if (!"POST".equals(request.getMethod())) {
+                    throw new IllegalArgumentException("El envio debe confirmarse desde la Orden de Compra.");
+                }
+                consumirToken(request);
+                try {
+                    obtenerCorreoHelper().enviar(enteroEdicion(request, "id_requerimiento_compra"),
+                            enteroEdicion(request, "id_orden_compra"), enteroEdicion(request, "version_orden"),
+                            user.getScreenName());
+                } catch (IllegalArgumentException e) {
+                    throw e;
+                } catch (Exception e) {
+                    _log.error("Error al enviar el correo de la Orden de Compra. Requerimiento=" + id, e);
+                    request.setAttribute("ordenCompraError", "No se pudo confirmar el envio. Verifique el estado del correo de la OC antes de reintentar.");
+                }
+            } else if ("actualizar_orden".equals(cmd)) {
+                Map<String, String> entrada = obtenerDatosOrden(request);
+                entrada.put("version_orden", ParamUtil.getString(request, "version_orden"));
+                request.setAttribute("ordenCompraEntrada", entrada);
+                consumirToken(request);
+                obtenerSeguimientoHelper().guardarDatosOrden(
+                        enteroEdicion(request, "id_requerimiento_compra"),
+                        enteroEdicion(request, "id_orden_compra"),
+                        enteroEdicion(request, "version_orden"),
+                        entrada, user.getScreenName());
+                request.removeAttribute("ordenCompraEntrada");
+                request.setAttribute("ordenCompraActualizada", Boolean.TRUE);
+            } else if ("create".equals(cmd)) {
                 RequerimientoCompraOrden orden = obtenerHelper().prepararParaGuardar(id, user.getFullName());
                 if (orden.getIdOrdenCompra() > 0) {
-                    throw new IllegalArgumentException("La Orden de Compra ya fue emitida. Su consulta requiere Gestion de Compras.");
+                    throw new IllegalArgumentException("La Orden de Compra ya fue emitida. Vuelva a abrirla desde el listado.");
                 }
                 Map<String, String> entrada = obtenerEntrada(request, orden);
                 request.setAttribute("ordenCompraEntrada", entrada);
                 consumirToken(request);
-                obtenerHelper().crear(id, entrada, user.getScreenName());
-                publicarDescargaEmision(request, user, id);
+                RequerimientoCompraOrden emitida = obtenerHelper().crear(id, entrada, user.getScreenName());
+                request.removeAttribute("ordenCompraEntrada");
+                publicarDescargaEmision(request, user, id, emitida.getIdOrdenCompra());
+                response.setRenderParameter("id_orden_compra", String.valueOf(emitida.getIdOrdenCompra()));
                 request.setAttribute("ordenCompraCreada", Boolean.TRUE);
             } else if (cmd.length() == 0) {
                 // Una solicitud anterior sin cmd solo abre el formulario; no emite ni consume el token.
@@ -103,43 +163,91 @@ public class RequerimientoCompraOrdenAction extends PortletAction {
         response.setRenderParameter("struts_action", RUTA);
         response.setRenderParameter("id_requerimiento_compra", String.valueOf(id));
         response.setRenderParameter("origen_ordenes", ParamUtil.getString(request, "origen_ordenes", "0"));
+        if (!Boolean.TRUE.equals(request.getAttribute("ordenCompraCreada")) && request.getParameter("id_orden_compra") != null) {
+            response.setRenderParameter("id_orden_compra", String.valueOf(enteroEdicion(request, "id_orden_compra")));
+        }
     }
 
     public ActionForward render(ActionMapping mapping, ActionForm form, PortletConfig config,
             RenderRequest request, RenderResponse response) throws Exception {
+        boolean soloContabilidad = "1".equals(ParamUtil.getString(request, "solo_contabilidad"));
+        if (soloContabilidad) request.setAttribute("ordenSoloContabilidad", Boolean.TRUE);
         try {
             User user = obtenerUsuario(request);
-            boolean consulta = puedeConsultar(user);
-            boolean emisor = puedeEditar(user);
-            if (!consulta && !emisor) {
+            if (!puedeConsultar(user)) {
                 throw new IllegalArgumentException("No posee permisos para consultar órdenes de compra.");
             }
-            RequerimientoCompraOrden orden = obtenerHelper().preparar(
-                    ParamUtil.getInteger(request, "id_requerimiento_compra", 0), user.getFullName());
-            boolean nueva = orden.getIdOrdenCompra() <= 0;
-            boolean constancia = !nueva && emisor && !consulta
-                    && Boolean.TRUE.equals(request.getAttribute("ordenCompraCreada"));
-            if (!nueva && !consulta && !constancia) {
-                throw new IllegalArgumentException("No posee permisos para consultar ordenes de compra emitidas.");
+            int idRequerimiento = ParamUtil.getInteger(request, "id_requerimiento_compra", 0);
+            if (soloContabilidad) {
+                request.setAttribute("ordenSeguimiento", obtenerSeguimientoHelper().cargarContabilidad(
+                        idRequerimiento, ParamUtil.getInteger(request, "id_orden_compra", 0)));
+                return mapping.findForward(FORWARD);
             }
+            boolean emisor = puedeEditar(user);
+            String accionOrden = ParamUtil.getString(request, "accion_orden");
+            boolean confirmarBaja = "confirmar_baja".equals(accionOrden);
+            if ((confirmarBaja || "editar".equals(accionOrden)) && !emisor) {
+                throw new IllegalArgumentException("No posee permisos para editar o dar de baja la Orden de Compra.");
+            }
+            RequerimientoCompraOrden orden = confirmarBaja
+                    ? obtenerHelper().prepararParaGuardar(idRequerimiento, user.getFullName())
+                    : obtenerHelper().preparar(idRequerimiento, user.getFullName());
+            boolean nueva = orden.getIdOrdenCompra() <= 0;
+            int idSolicitado = ParamUtil.getInteger(request, "id_orden_compra", -1);
+            if (request.getParameter("id_orden_compra") != null
+                    && (idSolicitado <= 0 || idSolicitado != orden.getIdOrdenCompra())) {
+                throw new IllegalArgumentException("La Orden de Compra seleccionada ya no esta disponible. Actualice la busqueda.");
+            }
+            if ("editar".equals(accionOrden) || confirmarBaja) {
+                if (nueva || idSolicitado != orden.getIdOrdenCompra()
+                        || !orden.getRequerimiento().isOrdenCompra()) {
+                    throw new IllegalArgumentException("La operacion no esta disponible para la Orden de Compra seleccionada.");
+                }
+                if (confirmarBaja) {
+                    request.setAttribute("ordenCompra", orden);
+                    request.setAttribute("ordenCompraPuedeActualizar", Boolean.TRUE);
+                    request.setAttribute("ordenConfirmarBaja", Boolean.TRUE);
+                    publicarToken(request);
+                    return mapping.findForward(FORWARD);
+                }
+                request.setAttribute("ordenEnfocarEdicion", Boolean.TRUE);
+            }
+            boolean constancia = !nueva && emisor && Boolean.TRUE.equals(request.getAttribute("ordenCompraCreada"));
             boolean editable = nueva && emisor;
             if ((nueva && !editable)
                     || (!nueva && !orden.getRequerimiento().isOrdenCompra())) {
                 throw new IllegalArgumentException(
                         "Todavia no se emitio una Orden de Compra para este requerimiento.");
             }
-            boolean suministro = !nueva && consulta
-                    && ParamUtil.getBoolean(request, "gestion_suministro", false);
-            if (suministro) {
+            boolean permiteSuministro = !nueva && puedeGestionarSuministro(user);
+            request.setAttribute("ordenSuministroPermitido", Boolean.valueOf(permiteSuministro));
+            request.setAttribute("ordenSuministroAbierto", Boolean.valueOf(permiteSuministro
+                    && ParamUtil.getBoolean(request, "gestion_suministro", false)));
+            if (permiteSuministro) {
                 request.setAttribute("ordenSuministro", obtenerHelper().cargarSuministro(orden));
             }
-            if (!nueva && consulta) {
-                request.setAttribute("ordenSeguimiento", obtenerSeguimientoHelper().cargar(orden));
-                request.setAttribute("ordenSeguimientoEditable", Boolean.valueOf(!suministro));
+            if (!nueva) {
+                try {
+                    Estado estadoCorreo = obtenerCorreoHelper().consultar(idRequerimiento, orden.getIdOrdenCompra());
+                    if (estadoCorreo == null) {
+                        request.setAttribute("ordenCompraError",
+                                "La Orden de Compra seleccionada ya no esta disponible. Actualice la busqueda.");
+                        return mapping.findForward(FORWARD);
+                    }
+                    request.setAttribute("ordenEstadoCorreo", estadoCorreo.getEstado());
+                    request.setAttribute("ordenFechaEmailProveedor", estadoCorreo.getFechaEmailProveedor());
+                } catch (Exception e) {
+                    _log.error("No se pudo consultar el estado del correo de la OC " + orden.getIdOrdenCompra(), e);
+                    request.setAttribute("ordenCorreoNoDisponible", Boolean.TRUE);
+                }
+                boolean diferida = !"1".equals(ParamUtil.getString(request, "contabilidad"));
+                RequerimientoCompraOrdenSeguimientoHelper seguimiento = obtenerSeguimientoHelper();
+                request.setAttribute("ordenSeguimiento", diferida ? seguimiento.cargarBase(orden) : seguimiento.cargar(orden));
+                request.setAttribute("ordenContabilidadDiferida", Boolean.valueOf(diferida));
             }
             // Mismo padron que VerRequerimientoCompraAction.cargarAfiliadoRequerimiento.
             request.removeAttribute(WebKeysCompras.AFILIADO_REQUERIMIENTO_COMPRA);
-            if ((nueva || consulta) && orden.getRequerimiento().tieneAfiliadoInformado()) {
+            if (orden.getRequerimiento().tieneAfiliadoInformado()) {
                 List<Afiliado> afiliados = null;
                 try {
                     afiliados = buscarAfiliadoComponente(
@@ -158,20 +266,23 @@ public class RequerimientoCompraOrdenAction extends PortletAction {
                 }
             }
             request.setAttribute("ordenCompra", orden);
-            request.setAttribute("ordenCompraSoloConstancia", Boolean.valueOf(constancia));
             request.setAttribute("ordenCompraEditable", Boolean.valueOf(editable));
             request.setAttribute("ordenCompraPuedeCrear", Boolean.valueOf(nueva));
             request.setAttribute("ordenCompraRequiereDatos",
                     Boolean.valueOf(obtenerHelper().requiereCompletarDatos(orden)));
-            if (editable || suministro || (!nueva && consulta)) {
+            boolean actualizar = !nueva && emisor;
+            request.setAttribute("ordenCompraPuedeActualizar", Boolean.valueOf(actualizar));
+            request.setAttribute("ordenCompraPuedeReimprimir", Boolean.valueOf(
+                    constancia || (!nueva && puedeReimprimir(user))));
+            if (permiteSuministro) {
                 publicarToken(request);
+                request.setAttribute("ordenSuministroToken", request.getAttribute("COMPRAS_SAVE_TOKEN"));
+                request.removeAttribute("COMPRAS_SAVE_TOKEN");
+                if (orden.getRequerimiento().tieneAfiliadoInformado()) {
+                    ActualizarContactoAfiliadoCompraToken.publicarSuministro(request, orden.getRequerimiento());
+                }
             }
-            if (!nueva && consulta
-                    && ParamUtil.getBoolean(request, "gestion_suministro", false)
-                    && orden.getRequerimiento().tieneAfiliadoInformado()) {
-                ActualizarContactoAfiliadoCompraToken.publicarSuministro(
-                        request, orden.getRequerimiento());
-            }
+            if (editable || actualizar) publicarToken(request);
         } catch (IllegalArgumentException e) {
             if (request.getAttribute("ordenCompraError") == null) {
                 request.setAttribute("ordenCompraError", e.getMessage());
@@ -190,47 +301,13 @@ public class RequerimientoCompraOrdenAction extends PortletAction {
         return new RequerimientoCompraOrdenSeguimientoHelper();
     }
 
-    /** Seguimiento manual independiente de las condiciones comerciales y del suministro. */
-    private void guardarSeguimiento(ActionRequest request, ActionResponse response, int id) {
-        Map<String, String> entrada = new HashMap<String, String>();
-        String[] campos = { "seg_calificacion", "seg_observaciones", "seg_factura_ingresada",
-                "seg_numero_factura", "seg_fecha_factura", "seg_estado_liquidacion",
-                "seg_estado_pago", "seg_id_liquidacion", "seg_id_orden_pago", "version_seguimiento" };
-        for (int i = 0; i < campos.length; i++) entrada.put(campos[i], ParamUtil.getString(request, campos[i]));
-        entrada.put("seg_liquidacion_auditada", ParamUtil.getString(request, "seg_liquidacion_auditada", "false"));
-        request.setAttribute("ordenSeguimientoEntrada", entrada);
-        try {
-            User user = obtenerUsuario(request);
-            if (!puedeConsultar(user)) {
-                throw new IllegalArgumentException("No posee permisos para gestionar el seguimiento de la Orden de Compra.");
-            }
-            consumirToken(request);
-            RequerimientoCompraOrdenSeguimiento guardado = obtenerSeguimientoHelper().guardar(
-                    id, ParamUtil.getInteger(request, "id_orden_compra", 0),
-                    ParamUtil.getInteger(request, "version_seguimiento", -1), entrada, user.getScreenName());
-            request.setAttribute("ordenSeguimiento", guardado);
-            request.removeAttribute("ordenSeguimientoEntrada");
-            request.setAttribute("ordenSeguimientoGuardado", Boolean.TRUE);
-        } catch (ValidacionCompraException e) {
-            request.setAttribute("ordenSeguimientoError", e.getMessage());
-        } catch (IllegalArgumentException e) {
-            request.setAttribute("ordenSeguimientoError", e.getMessage());
-        } catch (Exception e) {
-            _log.error("No se pudo guardar el seguimiento de la orden. Requerimiento=" + id, e);
-            request.setAttribute("ordenSeguimientoError", "No se pudo guardar el seguimiento. Vuelva a consultar la orden antes de reintentar.");
-        }
-        response.setRenderParameter("struts_action", RUTA);
-        response.setRenderParameter("id_requerimiento_compra", String.valueOf(id));
-        response.setRenderParameter("origen_ordenes", "1");
-    }
-
     /** Guardado del seguimiento: mismo formulario y validacion que la consulta de OC. */
     private void guardarSuministro(ActionRequest request, ActionResponse response, int id) {
         Map<String, String> entrada = obtenerEntradaSuministro(request);
         request.setAttribute("ordenSuministroEntrada", entrada);
         try {
             User user = obtenerUsuario(request);
-            if (!puedeConsultar(user)) {
+            if (!puedeGestionarSuministro(user)) {
                 throw new IllegalArgumentException("No posee permisos para gestionar el suministro de la Orden de Compra.");
             }
             consumirToken(request);
@@ -265,10 +342,11 @@ public class RequerimientoCompraOrdenAction extends PortletAction {
         for (int i = 0; i < campos.length; i++) {
             entrada.put(campos[i], ParamUtil.getString(request, campos[i]));
         }
-        String[] encuesta = { "suministro_recepcion", "suministro_satisfaccion" };
-        for (int i = 0; i < encuesta.length; i++) {
-            if (request.getParameter(encuesta[i]) != null) {
-                entrada.put(encuesta[i], ParamUtil.getString(request, encuesta[i]));
+        String[] opcionales = { "suministro_recepcion", "suministro_satisfaccion",
+                "suministro_calificacion", "version_seguimiento" };
+        for (int i = 0; i < opcionales.length; i++) {
+            if (request.getParameter(opcionales[i]) != null) {
+                entrada.put(opcionales[i], ParamUtil.getString(request, opcionales[i]));
             }
         }
         String fecha = "";
@@ -285,7 +363,7 @@ public class RequerimientoCompraOrdenAction extends PortletAction {
     }
 
     /** Permiso de una sola descarga, limitado al resultado de la emision. */
-    protected void publicarDescargaEmision(ActionRequest request, User user, int id) {
+    protected void publicarDescargaEmision(ActionRequest request, User user, int id, int idOrden) {
         HttpServletRequest http = PortalUtil.getHttpServletRequest(request);
         if (http == null) {
             throw new IllegalStateException("No se pudo preparar la descarga de la Orden de Compra emitida.");
@@ -293,13 +371,13 @@ public class RequerimientoCompraOrdenAction extends PortletAction {
         HttpSession session = http.getSession();
         synchronized (session) {
             session.setAttribute(DESCARGA_EMISION + "_" + id,
-                    new long[] { user.getUserId(), id, System.currentTimeMillis() });
+                    new long[] { user.getUserId(), id, System.currentTimeMillis(), idOrden });
         }
     }
 
-    public static boolean consumirDescargaEmision(HttpServletRequest request, User user, int id)
+    public static boolean consumirDescargaEmision(HttpServletRequest request, User user, int id, int idOrden)
             throws Exception {
-        if (request == null || id <= 0 || !puedeEditar(user)) {
+        if (request == null || id <= 0 || idOrden <= 0 || !puedeEditar(user)) {
             return false;
         }
         HttpSession session = request.getSession(false);
@@ -308,7 +386,7 @@ public class RequerimientoCompraOrdenAction extends PortletAction {
         }
         synchronized (session) {
             Object valor = session.getAttribute(DESCARGA_EMISION + "_" + id);
-            if (!(valor instanceof long[]) || ((long[]) valor).length != 3) {
+            if (!(valor instanceof long[]) || ((long[]) valor).length != 4) {
                 return false;
             }
             long[] permiso = (long[]) valor;
@@ -317,7 +395,7 @@ public class RequerimientoCompraOrdenAction extends PortletAction {
                 session.removeAttribute(DESCARGA_EMISION + "_" + id);
                 return false;
             }
-            if (permiso[0] != user.getUserId() || permiso[1] != id) {
+            if (permiso[0] != user.getUserId() || permiso[1] != id || permiso[3] != idOrden) {
                 return false;
             }
             session.removeAttribute(DESCARGA_EMISION + "_" + id);
@@ -327,34 +405,62 @@ public class RequerimientoCompraOrdenAction extends PortletAction {
 
     private Map<String, String> obtenerEntrada(ActionRequest request,
             RequerimientoCompraOrden orden) {
+        Map<String, String> entrada = obtenerDatosOrden(request);
+        if (orden.getRequerimiento().esSectorSinCotizacionPrestador()) {
+            for (RequerimientoCompraDetalle detalle : orden.getDetalles()) {
+                if (detalle.getPrecioUnitarioEstimado() == null) {
+                    String campo = "precio_" + detalle.getIdInt();
+                    entrada.put(campo, ParamUtil.getString(request, campo));
+                }
+            }
+        }
+        return entrada;
+    }
+
+    private int enteroEdicion(ActionRequest request, String nombre) {
+        String valor = request.getParameter(nombre);
+        if (valor == null || !valor.matches("[0-9]{1,10}")) return -1;
+        return ParamUtil.getInteger(request, nombre, -1);
+    }
+
+    private Map<String, String> obtenerDatosOrden(ActionRequest request) {
         Map<String, String> entrada = new HashMap<String, String>();
-        String[] campos = { "condicion", "forma_pago", "plazo_pago", "entrega",
-                "observaciones", "iva", "iibb", "fecha_estimada_entrega" };
-        for (int i = 0; i < campos.length; i++) {
-            entrada.put(campos[i], ParamUtil.getString(request, campos[i]));
+        if (request.getParameter("fecha_estimada_entrega") != null) {
+            entrada.put("fecha_estimada_entrega", ParamUtil.getString(request, "fecha_estimada_entrega"));
         }
         String[] fechaEntrega = { "entregaEstimadaDia", "entregaEstimadaMes", "entregaEstimadaAnio" };
-        boolean tieneFechaEntrega = false;
+        int recibidos = 0;
         for (int i = 0; i < fechaEntrega.length; i++) {
-            if (request.getParameter(fechaEntrega[i]) != null) tieneFechaEntrega = true;
-            entrada.put(fechaEntrega[i], ParamUtil.getString(request, fechaEntrega[i]));
+            if (request.getParameter(fechaEntrega[i]) != null) {
+                entrada.put(fechaEntrega[i], ParamUtil.getString(request, fechaEntrega[i]));
+                recibidos++;
+            }
         }
-        if (tieneFechaEntrega) {
-            int dia = ParamUtil.getInteger(request, "entregaEstimadaDia", -1);
-            int mes = ParamUtil.getInteger(request, "entregaEstimadaMes", -2) + 1;
-            int anio = ParamUtil.getInteger(request, "entregaEstimadaAnio", -1);
-            String fecha = (dia >= 0 && dia < 10 ? "0" : "") + dia + "/"
-                    + (mes >= 0 && mes < 10 ? "0" : "") + mes + "/" + anio;
-            if (!entrada.get("entregaEstimadaDia").matches("[0-9]{1,2}")
-                    || !entrada.get("entregaEstimadaMes").matches("[0-9]{1,2}")
-                    || !entrada.get("entregaEstimadaAnio").matches("[0-9]{4}")) {
-                fecha = "INVALIDA";
+        if (recibidos > 0) {
+            String dia = entrada.get("entregaEstimadaDia");
+            String mes = entrada.get("entregaEstimadaMes");
+            String anio = entrada.get("entregaEstimadaAnio");
+            String fecha = "INVALIDA";
+            if (recibidos == 3 && dia.length() == 0 && mes.length() == 0 && anio.length() == 0) {
+                fecha = "";
+            } else if (recibidos == 3 && dia.matches("[0-9]{1,2}")
+                    && mes.matches("[0-9]{1,2}") && anio.matches("[0-9]{4}")) {
+                int mesCalendario = Integer.parseInt(mes) + 1;
+                fecha = (dia.length() == 1 ? "0" : "") + dia + "/"
+                        + (mesCalendario < 10 ? "0" : "") + mesCalendario + "/" + anio;
             }
             entrada.put("fecha_estimada_entrega", fecha);
         }
-        for (RequerimientoCompraDetalle detalle : orden.getDetalles()) {
-            String campo = "precio_" + detalle.getIdInt();
-            entrada.put(campo, ParamUtil.getString(request, campo));
+        Enumeration<?> nombres = request.getParameterNames();
+        while (nombres.hasMoreElements()) {
+            String campo = (String) nombres.nextElement();
+            if (campo.startsWith("descripcion_")) {
+                String[] valores = request.getParameterValues(campo);
+                if (valores == null || valores.length != 1) {
+                    throw new IllegalArgumentException("Se recibio mas de una descripcion para la misma prestacion.");
+                }
+                entrada.put(campo, valores[0]);
+            }
         }
         return entrada;
     }
@@ -363,6 +469,10 @@ public class RequerimientoCompraOrdenAction extends PortletAction {
         return BusquedaAfiliadoServiceUtil.getBusquedaAfiliadosComponente(
                 cuil, inte, null, null, 0, null, null,
                 WebKeysGlobal.ID_DEFAULT_ENTIDAD, 0, 0, new BigDecimal(0));
+    }
+
+    protected OrdenCompraCorreoHelper obtenerCorreoHelper() {
+        return new OrdenCompraCorreoHelper();
     }
 
     protected RequerimientoCompraOrdenHelper obtenerHelper() {

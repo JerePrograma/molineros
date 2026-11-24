@@ -13,6 +13,8 @@ import ar.com.ospim.compras.requerimientos.beans.RequerimientoCompraDetalle;
 import ar.com.ospim.compras.requerimientos.beans.RequerimientoCompraOrden;
 import ar.com.ospim.compras.requerimientos.beans.RequerimientoCompraOrdenSeguimiento;
 import ar.com.ospim.compras.requerimientos.helper.RequerimientoCompraOrdenSeguimientoHelper;
+import ar.com.ospim.compras.requerimientos.helper.OrdenCompraCorreoHelper;
+import ar.com.ospim.compras.requerimientos.service.OrdenCompraCorreoServiceImpl.Estado;
 import ar.com.ospim.compras.requerimientos.beans.RequerimientoCompraPresupuesto;
 import ar.com.ospim.compras.requerimientos.beans.RequerimientoCompraReclamoPrestacional;
 import ar.com.ospim.compras.requerimientos.helper.RequerimientoCompraOrdenHelper;
@@ -23,6 +25,8 @@ import java.sql.*;
 import java.lang.reflect.*;
 import java.math.BigDecimal;
 import java.text.SimpleDateFormat;
+import java.time.LocalDate;
+import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.Date;
 import java.util.HashMap;
@@ -32,6 +36,8 @@ import java.util.Map;
 /* Ejecuta el Helper productivo. Las consultas y la persistencia se sustituyen
  * mediante sus fronteras protected; no requiere base, Tomcat ni sesion UI. */
 public class ComprasOrdenHelperTest {
+    private static final LocalDate HOY = RequerimientoCompraOrdenHelper.hoyEntregaEstimada();
+    private static final DateTimeFormatter FORMATO = DateTimeFormatter.ofPattern("dd/MM/yyyy");
     private static int checks;
     private static ComprasFuenteDatosFixture datosPrueba;
 
@@ -85,13 +91,13 @@ public class ComprasOrdenHelperTest {
         igual("entrega no inventada", null, resultado.getEntrega());
         igual("contacto no inventado", null, resultado.getProveedorContacto());
         igual("fecha recepcion no inferida", null, resultado.getFechaRecepcion());
-        igual("fecha confirmada conservada", "20/11/2026", new SimpleDateFormat("dd/MM/yyyy").format(resultado.getFechaEstimadaEntrega()));
+        igual("fecha confirmada conservada", HOY.format(FORMATO), new SimpleDateFormat("dd/MM/yyyy").format(resultado.getFechaEstimadaEntrega()));
         igual("actor autenticado", "auditoria", resultado.getConfeccionadoPor());
         igual("solicitante fuente", "solicitante", resultado.getSolicitante());
         decimal("precio original preservado", "100", h.detalles.get(0).getPrecioUnitarioEstimado());
-        igual("comentario tecnico en snapshot", "Equipo de prueba\nComentario tecnico del articulo",
+        igual("descripcion base editable", "Equipo de prueba",
                 resultado.getDetalles().get(0).getDescripcionItemVisible());
-        igual("comentario sin duplicar", "", resultado.getDetalles().get(0).getObservacionesVisible());
+        igual("observacion separada de la descripcion", "Comentario tecnico del articulo", resultado.getDetalles().get(0).getObservacionesVisible());
         igual("descripcion original preservada", "Equipo de prueba", h.detalles.get(0).getDescripcionItemVisible());
         igual("comentario original preservado", "Comentario tecnico del articulo", h.detalles.get(0).getObservacionesVisible());
         igual("detalle independiente", Boolean.FALSE, Boolean.valueOf(resultado.getDetalles().get(0) == h.detalles.get(0)));
@@ -217,7 +223,7 @@ public class ComprasOrdenHelperTest {
         igual("observaciones editadas", "Observacion actualizada", actual.getObservaciones());
         igual("numero preservado", Integer.valueOf(900), Integer.valueOf(actual.getIdOrdenCompra()));
         igual("fecha preservada", emision, actual.getFechaEmision());
-        igual("fecha de entrega no se edita con condiciones", "20/11/2026", new SimpleDateFormat("dd/MM/yyyy").format(actual.getFechaEstimadaEntrega()));
+        igual("fecha de entrega no se edita con condiciones", HOY.format(FORMATO), new SimpleDateFormat("dd/MM/yyyy").format(actual.getFechaEstimadaEntrega()));
         igual("proveedor preservado", "Empresa de prueba", actual.getProveedor());
         igual("moneda fija preservada", "ARS", actual.getMoneda());
         igual("alta preservada", "alta", actual.getAltaUsr());
@@ -288,7 +294,7 @@ public class ComprasOrdenHelperTest {
     private static void permisosEdicion() throws Exception {
         String[] roles = { ConfiguracionComprasHelper.getRolAbmCompras(), ConfiguracionComprasHelper.getRolCotizarCompras(),
                 ConfiguracionComprasHelper.getRolViewCompras(), ConfiguracionComprasHelper.getRolAutorizarCompras(),
-                ConfiguracionComprasHelper.getRolGestionCompras(), "OTRO" };
+                ConfiguracionComprasHelper.getRolGestionCompras(), ConfiguracionComprasHelper.getRolIndicomCompras(), "OTRO" };
         igual("anonimo no edita", Boolean.FALSE, Boolean.valueOf(RequerimientoCompraOrdenAction.puedeEditar(null)));
         igual("anonimo no consulta", Boolean.FALSE, Boolean.valueOf(RequerimientoCompraOrdenAction.puedeConsultar(null)));
         for (int i = 0; i < roles.length; i++) {
@@ -299,8 +305,12 @@ public class ComprasOrdenHelperTest {
             };
             igual(roles[i] + " permiso mutacion", Boolean.valueOf(i == 0),
                     Boolean.valueOf(RequerimientoCompraOrdenAction.puedeEditar(usuario)));
-            igual(roles[i] + " consulta", Boolean.valueOf(i == 4),
+            igual(roles[i] + " consulta", Boolean.valueOf(i == 0 || i == 4 || i == 5),
                     Boolean.valueOf(RequerimientoCompraOrdenAction.puedeConsultar(usuario)));
+            igual(roles[i] + " reimpresion", Boolean.valueOf(i == 4 || i == 5),
+                    Boolean.valueOf(RequerimientoCompraOrdenAction.puedeReimprimir(usuario)));
+            igual(roles[i] + " suministro", Boolean.valueOf(i == 4),
+                    Boolean.valueOf(RequerimientoCompraOrdenAction.puedeGestionarSuministro(usuario)));
         }
         AccionPrueba mixta = new AccionPrueba(empresaFixture(), new String[] {
                 ConfiguracionComprasHelper.getRolAbmCompras(), ConfiguracionComprasHelper.getRolGestionCompras() });
@@ -322,61 +332,66 @@ public class ComprasOrdenHelperTest {
         User otroAbm = usuarioDescarga(102L, ConfiguracionComprasHelper.getRolAbmCompras());
         User gestion = usuarioDescarga(101L, ConfiguracionComprasHelper.getRolGestionCompras());
         DescargaPrueba peticion = new DescargaPrueba();
-        peticion.atributos.put(clave, new long[] { 101L, 40L, System.currentTimeMillis() });
+        peticion.atributos.put(clave, new long[] { 101L, 40L, System.currentTimeMillis(), 900L });
         igual("PDF inicial ABM autorizado", Boolean.TRUE, Boolean.valueOf(
-                RequerimientoCompraOrdenAction.consumirDescargaEmision(peticion.request, abm, 40)));
+                RequerimientoCompraOrdenAction.consumirDescargaEmision(peticion.request, abm, 40, 900)));
         igual("PDF inicial consume permiso", null, peticion.atributos.get(clave));
         igual("PDF segunda descarga rechazada", Boolean.FALSE, Boolean.valueOf(
-                RequerimientoCompraOrdenAction.consumirDescargaEmision(peticion.request, abm, 40)));
+                RequerimientoCompraOrdenAction.consumirDescargaEmision(peticion.request, abm, 40, 900)));
 
-        peticion.atributos.put(clave, new long[] { 101L, 40L, System.currentTimeMillis() });
+        peticion.atributos.put(clave, new long[] { 101L, 40L, System.currentTimeMillis(), 900L });
         igual("PDF no autoriza otro usuario ABM", Boolean.FALSE, Boolean.valueOf(
-                RequerimientoCompraOrdenAction.consumirDescargaEmision(peticion.request, otroAbm, 40)));
+                RequerimientoCompraOrdenAction.consumirDescargaEmision(peticion.request, otroAbm, 40, 900)));
         igual("PDF no autoriza otro requerimiento", Boolean.FALSE, Boolean.valueOf(
-                RequerimientoCompraOrdenAction.consumirDescargaEmision(peticion.request, abm, 41)));
+                RequerimientoCompraOrdenAction.consumirDescargaEmision(peticion.request, abm, 41, 901)));
+        igual("PDF de OC reemplazada no habilita imprimir la nueva", Boolean.FALSE, Boolean.valueOf(
+                RequerimientoCompraOrdenAction.consumirDescargaEmision(peticion.request, abm, 40, 902)));
         igual("PDF permiso sigue ligado a emisor y requerimiento originales", Boolean.TRUE, Boolean.valueOf(
-                RequerimientoCompraOrdenAction.consumirDescargaEmision(peticion.request, abm, 40)));
+                RequerimientoCompraOrdenAction.consumirDescargaEmision(peticion.request, abm, 40, 900)));
 
         String claveOtra = claveBase + "_41";
-        peticion.atributos.put(clave, new long[] { 101L, 40L, System.currentTimeMillis() });
-        peticion.atributos.put(claveOtra, new long[] { 101L, 41L, System.currentTimeMillis() });
+        peticion.atributos.put(clave, new long[] { 101L, 40L, System.currentTimeMillis(), 900L });
+        peticion.atributos.put(claveOtra, new long[] { 101L, 41L, System.currentTimeMillis(), 901L });
         igual("PDF primera OC de dos emisiones autorizada", Boolean.TRUE, Boolean.valueOf(
-                RequerimientoCompraOrdenAction.consumirDescargaEmision(peticion.request, abm, 40)));
+                RequerimientoCompraOrdenAction.consumirDescargaEmision(peticion.request, abm, 40, 900)));
         igual("PDF consumir primera OC conserva permiso de segunda", Boolean.TRUE,
                 Boolean.valueOf(peticion.atributos.get(claveOtra) != null));
         igual("PDF segunda OC conserva descarga independiente", Boolean.TRUE, Boolean.valueOf(
-                RequerimientoCompraOrdenAction.consumirDescargaEmision(peticion.request, abm, 41)));
+                RequerimientoCompraOrdenAction.consumirDescargaEmision(peticion.request, abm, 41, 901)));
         igual("PDF ambas emisiones consumidas una vez", Boolean.TRUE,
                 Boolean.valueOf(peticion.atributos.get(clave) == null && peticion.atributos.get(claveOtra) == null));
 
-        peticion.atributos.put(clave, new long[] { 101L, 40L, System.currentTimeMillis() - vigencia - 1000L });
+        peticion.atributos.put(clave, new long[] { 101L, 40L, System.currentTimeMillis() - vigencia - 1000L, 900L });
         igual("PDF permiso vencido rechazado", Boolean.FALSE, Boolean.valueOf(
-                RequerimientoCompraOrdenAction.consumirDescargaEmision(peticion.request, abm, 40)));
+                RequerimientoCompraOrdenAction.consumirDescargaEmision(peticion.request, abm, 40, 900)));
         igual("PDF permiso vencido eliminado", null, peticion.atributos.get(clave));
-        peticion.atributos.put(clave, new long[] { 101L, 40L, System.currentTimeMillis() + 60000L });
+        peticion.atributos.put(clave, new long[] { 101L, 40L, System.currentTimeMillis() + 60000L, 900L });
         igual("PDF permiso futuro rechazado", Boolean.FALSE, Boolean.valueOf(
-                RequerimientoCompraOrdenAction.consumirDescargaEmision(peticion.request, abm, 40)));
+                RequerimientoCompraOrdenAction.consumirDescargaEmision(peticion.request, abm, 40, 900)));
         igual("PDF permiso futuro eliminado", null, peticion.atributos.get(clave));
 
-        peticion.atributos.put(clave, new long[] { 101L, 40L, System.currentTimeMillis() });
+        peticion.atributos.put(clave, new long[] { 101L, 40L, System.currentTimeMillis(), 900L });
         igual("PDF anonimo rechazado", Boolean.FALSE, Boolean.valueOf(
-                RequerimientoCompraOrdenAction.consumirDescargaEmision(peticion.request, null, 40)));
+                RequerimientoCompraOrdenAction.consumirDescargaEmision(peticion.request, null, 40, 900)));
         igual("PDF grant de emision exige ABM aunque usuario coincida", Boolean.FALSE, Boolean.valueOf(
-                RequerimientoCompraOrdenAction.consumirDescargaEmision(peticion.request, gestion, 40)));
+                RequerimientoCompraOrdenAction.consumirDescargaEmision(peticion.request, gestion, 40, 900)));
         igual("PDF requerimiento invalido rechazado", Boolean.FALSE, Boolean.valueOf(
-                RequerimientoCompraOrdenAction.consumirDescargaEmision(peticion.request, abm, 0)));
+                RequerimientoCompraOrdenAction.consumirDescargaEmision(peticion.request, abm, 0, 900)));
         igual("PDF request ausente rechazado", Boolean.FALSE, Boolean.valueOf(
-                RequerimientoCompraOrdenAction.consumirDescargaEmision(null, abm, 40)));
+                RequerimientoCompraOrdenAction.consumirDescargaEmision(null, abm, 40, 900)));
         peticion.sinSesion = true;
         igual("PDF sesion ausente rechazada", Boolean.FALSE, Boolean.valueOf(
-                RequerimientoCompraOrdenAction.consumirDescargaEmision(peticion.request, abm, 40)));
+                RequerimientoCompraOrdenAction.consumirDescargaEmision(peticion.request, abm, 40, 900)));
         peticion.sinSesion = false;
         peticion.atributos.put(clave, "permiso invalido");
         igual("PDF grant de tipo invalido rechazado", Boolean.FALSE, Boolean.valueOf(
-                RequerimientoCompraOrdenAction.consumirDescargaEmision(peticion.request, abm, 40)));
+                RequerimientoCompraOrdenAction.consumirDescargaEmision(peticion.request, abm, 40, 900)));
+        peticion.atributos.put(clave, new long[] { 101L, 40L, System.currentTimeMillis() });
+        igual("PDF grant anterior sin OC se rechaza", Boolean.FALSE, Boolean.valueOf(
+                RequerimientoCompraOrdenAction.consumirDescargaEmision(peticion.request, abm, 40, 900)));
         peticion.atributos.put(clave, new long[] { 101L, 40L });
         igual("PDF grant incompleto rechazado", Boolean.FALSE, Boolean.valueOf(
-                RequerimientoCompraOrdenAction.consumirDescargaEmision(peticion.request, abm, 40)));
+                RequerimientoCompraOrdenAction.consumirDescargaEmision(peticion.request, abm, 40, 900)));
     }
 
     private static User usuarioDescarga(final long id, String nombreRol) {
@@ -426,30 +441,38 @@ public class ComprasOrdenHelperTest {
         igual("Action muestra precio faltante", Boolean.TRUE, peticion.atributos.get("ordenCompraRequiereDatos"));
         igual("Action formulario publica token", Integer.valueOf(1), Integer.valueOf(accion.publicados));
         peticion.parametros.put("cmd", "create"); peticion.parametros.put("precio_70", "");
-        peticion.parametros.put("fecha_estimada_entrega", "20/11/2026");
+        peticion.parametros.put("fecha_estimada_entrega", HOY.format(FORMATO));
         accion.ejecutar(peticion);
         igual("Action error de precio conserva entrada", "", ((Map)peticion.atributos.get("ordenCompraEntrada")).get("precio_70"));
         igual("Action error de precio sin persistencia", Integer.valueOf(0), Integer.valueOf(accion.modelo.guardados));
         igual("Action error sin autoimprimir", null, peticion.atributos.get("ordenCompraCreada"));
         peticion.parametros.put("precio_70", "85000");
+        peticion.parametros.put("iva", "90000"); peticion.parametros.put("iibb", "30000");
+        peticion.parametros.put("forma_pago", "Cambio del navegador");
+        peticion.parametros.put("seg_id_liquidacion", "99");
         peticion.parametros.put("entregaEstimadaDia", "31");
         peticion.parametros.put("entregaEstimadaMes", "1");
         peticion.parametros.put("entregaEstimadaAnio", "2026");
         peticion.atributos.clear(); accion.ejecutar(peticion);
         igual("Action fecha imposible sin persistencia", Integer.valueOf(0), Integer.valueOf(accion.modelo.guardados));
         igual("Action error conserva fecha canonica", "31/02/2026", ((Map)peticion.atributos.get("ordenCompraEntrada")).get("fecha_estimada_entrega"));
+        Map entradaInvalida = (Map) peticion.atributos.get("ordenCompraEntrada");
+        igual("Action alta ignora IVA y forma de pago del cliente", Boolean.FALSE,
+                Boolean.valueOf(entradaInvalida.containsKey("iva") || entradaInvalida.containsKey("forma_pago")));
+        igual("Action alta ignora liquidacion del cliente", Boolean.FALSE, Boolean.valueOf(entradaInvalida.containsKey("seg_id_liquidacion")));
         igual("Action error conserva dia del control", "31", ((Map)peticion.atributos.get("ordenCompraEntrada")).get("entregaEstimadaDia"));
-        peticion.parametros.put("entregaEstimadaDia", "20"); peticion.parametros.put("entregaEstimadaMes", "10");
+        peticion.parametros.put("entregaEstimadaDia", String.valueOf(HOY.getDayOfMonth()));
+        peticion.parametros.put("entregaEstimadaMes", String.valueOf(HOY.getMonthValue() - 1));
         peticion.parametros.put("entregaEstimadaAnio", "002026");
         peticion.atributos.clear(); accion.ejecutar(peticion);
         igual("Action tags no normalizan anio manipulado", Integer.valueOf(0), Integer.valueOf(accion.modelo.guardados));
         igual("Action error conserva anio manipulado", "002026", ((Map)peticion.atributos.get("ordenCompraEntrada")).get("entregaEstimadaAnio"));
-        peticion.parametros.put("entregaEstimadaAnio", "2026");
+        peticion.parametros.put("entregaEstimadaAnio", String.valueOf(HOY.getYear()));
         peticion.atributos.clear(); accion.ejecutar(peticion);
         igual("Action precio y fecha confirmada emiten", Integer.valueOf(1), Integer.valueOf(accion.modelo.guardados));
         decimal("Action propaga precio", "85000", accion.modelo.guardada.getTotal());
         igual("Action completa permite imprimir", Boolean.TRUE, peticion.atributos.get("ordenCompraCreada"));
-        igual("Action tags mes cero adaptados", "20/11/2026", new SimpleDateFormat("dd/MM/yyyy").format(accion.modelo.guardada.getFechaEstimadaEntrega()));
+        igual("Action tags mes cero adaptados", HOY.format(FORMATO), new SimpleDateFormat("dd/MM/yyyy").format(accion.modelo.guardada.getFechaEstimadaEntrega()));
         accion = new AccionPrueba(empresaFixture(), ConfiguracionComprasHelper.getRolAbmCompras());
         peticion = new PeticionPrueba(); accion.ejecutar(peticion);
         igual("Action completa no emite al abrir", Integer.valueOf(0), Integer.valueOf(accion.modelo.guardados));
@@ -457,20 +480,21 @@ public class ComprasOrdenHelperTest {
         igual("Action apertura no publica descarga", Integer.valueOf(0), Integer.valueOf(accion.descargas));
         accion.mostrar(peticion);
         igual("Action completa abre formulario", Boolean.TRUE, peticion.atributos.get("ordenCompraPuedeCrear"));
-        peticion.parametros.put("cmd", "create"); peticion.parametros.put("fecha_estimada_entrega", "20/11/2026");
+        peticion.parametros.put("cmd", "create"); peticion.parametros.put("fecha_estimada_entrega", "");
         accion.ejecutar(peticion);
+        igual("Action permite guardar sin fecha", null, accion.modelo.guardada.getFechaEstimadaEntrega());
         igual("Action guardar explicito emite", Integer.valueOf(1), Integer.valueOf(accion.modelo.guardados));
         igual("Action completa consume token", Integer.valueOf(1), Integer.valueOf(accion.consumidos));
         igual("Action emision publica descarga inicial", Integer.valueOf(1), Integer.valueOf(accion.descargas));
         accion.mostrar(peticion);
         igual("Action emision ABM conserva recibo transitorio", Boolean.TRUE,
                 peticion.atributos.get("ordenCompraCreada"));
-        igual("Action recibo ABM solo constancia", Boolean.TRUE, peticion.atributos.get("ordenCompraSoloConstancia"));
-        igual("Action recibo ABM no publica otro token de edicion", Integer.valueOf(1), Integer.valueOf(accion.publicados));
+        igual("Action recibo ABM con descarga inicial", Boolean.TRUE, peticion.atributos.get("ordenCompraPuedeReimprimir"));
+        igual("Action recibo ABM permite corregir fecha", Boolean.TRUE, peticion.atributos.get("ordenCompraPuedeActualizar"));
+        igual("Action recibo ABM publica token de fecha", Integer.valueOf(2), Integer.valueOf(accion.publicados));
         PeticionPrueba posterior = new PeticionPrueba(); accion.mostrar(posterior);
-        igual("Action ABM no reabre OC emitida", null, posterior.atributos.get("ordenCompra"));
-        igual("Action ABM consulta posterior rechazada", Boolean.TRUE,
-                Boolean.valueOf(posterior.atributos.get("ordenCompraError") != null));
+        igual("Action ABM reabre OC emitida", accion.modelo.guardada, posterior.atributos.get("ordenCompra"));
+        igual("Action ABM no adquiere reimpresion permanente", Boolean.FALSE, posterior.atributos.get("ordenCompraPuedeReimprimir"));
         accion.ejecutar(peticion);
         igual("Action repetida idempotente", Integer.valueOf(1), Integer.valueOf(accion.modelo.guardados));
         igual("Action repetida no consume token", Integer.valueOf(1), Integer.valueOf(accion.consumidos));
@@ -488,9 +512,16 @@ public class ComprasOrdenHelperTest {
         historica.r.setEstado(ConfiguracionComprasHelper.getEstadoOrdenCompra());
         accion = new AccionPrueba(historica, ConfiguracionComprasHelper.getRolAbmCompras()); peticion = new PeticionPrueba();
         accion.mostrar(peticion);
-        igual("Action ABM no consulta historica", null, peticion.atributos.get("ordenCompra"));
-        igual("Action historica ABM rechazada", Boolean.TRUE,
-                Boolean.valueOf(peticion.atributos.get("ordenCompraError") != null));
+        igual("Action ABM consulta historica", historica.guardada, peticion.atributos.get("ordenCompra"));
+        igual("Action consulta historica difiere contabilidad", Boolean.TRUE, peticion.atributos.get("ordenContabilidadDiferida"));
+        igual("Action deja la factura pendiente de consulta", null,
+                ((RequerimientoCompraOrdenSeguimiento) peticion.atributos.get("ordenSeguimiento")).getRpCerradoAutorizado());
+        PeticionPrueba completa = new PeticionPrueba();
+        completa.parametros.put("contabilidad", "1");
+        accion.mostrar(completa);
+        igual("Action consulta integral verifica el RP", Boolean.TRUE,
+                ((RequerimientoCompraOrdenSeguimiento) completa.atributos.get("ordenSeguimiento")).getRpCerradoAutorizado());
+        igual("Action historica ABM edita fecha", Boolean.TRUE, peticion.atributos.get("ordenCompraPuedeActualizar"));
         peticion.atributos.clear();
         peticion.parametros.put("cmd", "create"); peticion.parametros.put("precio_70", "20");
         accion.ejecutar(peticion);
@@ -512,7 +543,9 @@ public class ComprasOrdenHelperTest {
         accion.mostrar(peticion);
         igual("Action GESTION consulta emitida", historica.guardada, peticion.atributos.get("ordenCompra"));
         igual("Action GESTION solo lectura", Boolean.FALSE, peticion.atributos.get("ordenCompraEditable"));
-        igual("Action GESTION publica token para seguimiento", Integer.valueOf(1), Integer.valueOf(accion.publicados));
+        igual("Action GESTION no puede guardar fecha", Boolean.FALSE, peticion.atributos.get("ordenCompraPuedeActualizar"));
+        igual("Action GESTION publica token solo de suministro", Integer.valueOf(1), Integer.valueOf(accion.publicados));
+        igual("Action GESTION sin token de fecha", null, peticion.atributos.get("COMPRAS_SAVE_TOKEN"));
         peticion.parametros.put("cmd", "update"); peticion.parametros.put("id_orden_compra", "900");
         accion.ejecutar(peticion);
         igual("Action GESTION no modifica emitida", Integer.valueOf(0), Integer.valueOf(historica.actualizaciones));
@@ -521,7 +554,13 @@ public class ComprasOrdenHelperTest {
                 ConfiguracionComprasHelper.getRolGestionCompras() }); peticion = new PeticionPrueba();
         accion.mostrar(peticion);
         igual("Action multirrol consulta emitida", historica.guardada, peticion.atributos.get("ordenCompra"));
-        igual("Action multirrol no edita emitida", Boolean.FALSE, peticion.atributos.get("ordenCompraEditable"));
+        igual("Action multirrol no edita detalle comercial", Boolean.FALSE, peticion.atributos.get("ordenCompraEditable"));
+        igual("Action multirrol habilita fecha", Boolean.TRUE, peticion.atributos.get("ordenCompraPuedeActualizar"));
+        igual("Action multirrol publica un token por formulario", Integer.valueOf(2), Integer.valueOf(accion.publicados));
+        String tokenSuministro = (String) peticion.atributos.get("ordenSuministroToken");
+        String tokenFecha = (String) peticion.atributos.get("COMPRAS_SAVE_TOKEN");
+        igual("Action tokens independientes de ambos formularios", Boolean.TRUE,
+                Boolean.valueOf(tokenSuministro != null && tokenFecha != null && !tokenSuministro.equals(tokenFecha)));
         accion = new AccionPrueba(observacionEmpresaFixture("RRHH"), ConfiguracionComprasHelper.getRolGestionCompras());
         peticion = new PeticionPrueba(); accion.ejecutar(peticion);
         igual("Action consulta no crea", Integer.valueOf(0), Integer.valueOf(accion.modelo.guardados));
@@ -540,6 +579,13 @@ public class ComprasOrdenHelperTest {
         modelo.guardada.setIdOrdenCompra(900);
         modelo.r.setEstado(ConfiguracionComprasHelper.getEstadoOrdenCompra());
         AccionPrueba gestion = new AccionPrueba(modelo, ConfiguracionComprasHelper.getRolGestionCompras());
+        AccionPrueba soloCompras = new AccionPrueba(modelo, ConfiguracionComprasHelper.getRolIndicomCompras());
+        PeticionPrueba solicitud = new PeticionPrueba();
+        solicitud.parametros.put("gestion_suministro", "true");
+        soloCompras.mostrar(solicitud);
+        igual("Action Indicom conserva consulta", modelo.guardada, solicitud.atributos.get("ordenCompra"));
+        igual("Action Indicom no accede a suministro", Boolean.FALSE, solicitud.atributos.get("ordenSuministroPermitido"));
+        igual("Action consulta sin Gestion no publica token", Integer.valueOf(0), Integer.valueOf(soloCompras.publicados));
         Afiliado afiliado = new Afiliado();
         afiliado.setCuil_titular("20111111112"); afiliado.setInte(1);
         gestion.afiliados.add(afiliado);
@@ -552,6 +598,7 @@ public class ComprasOrdenHelperTest {
         igual("Action token contacto real vinculado a OC", Integer.valueOf(40), Integer.valueOf(
                 ActualizarContactoAfiliadoCompraToken.validarSuministro((javax.portlet.RenderRequest)p.proxy(), "20111111112", 1)));
         igual("Action contacto no habilita edicion de OC", Boolean.FALSE, p.atributos.get("ordenCompraEditable"));
+        igual("Action suministro no habilita edicion de fecha", Boolean.FALSE, p.atributos.get("ordenCompraPuedeActualizar"));
         igual("Action suministro publica token de guardado", Integer.valueOf(1), Integer.valueOf(gestion.publicados));
         igual("Action suministro publica mismo bean de afiliado", Boolean.TRUE,
                 Boolean.valueOf(p.atributos.get(WebKeysCompras.AFILIADO_REQUERIMIENTO_COMPRA) == afiliado));
@@ -559,7 +606,8 @@ public class ComprasOrdenHelperTest {
         igual("Action componente consulta integrante del requerimiento", "1", gestion.inteConsultado);
 
         p = new PeticionPrueba(); gestion.mostrar(p);
-        igual("Action consulta normal sin token contacto", null, p.atributos.get(ActualizarContactoAfiliadoCompraToken.ATTR_TOKEN));
+        igual("Action suministro disponible al desplegar", Boolean.TRUE, Boolean.valueOf(p.atributos.get(ActualizarContactoAfiliadoCompraToken.ATTR_TOKEN) != null));
+        igual("Action suministro comienza cerrado", Boolean.FALSE, p.atributos.get("ordenSuministroAbierto"));
         igual("Action OC publica mismo bean de afiliado", Boolean.TRUE,
                 Boolean.valueOf(p.atributos.get(WebKeysCompras.AFILIADO_REQUERIMIENTO_COMPRA) == afiliado));
         gestion.errorAfiliado = new SQLException("Falla simulada del padron");
@@ -581,20 +629,20 @@ public class ComprasOrdenHelperTest {
         igual("Action integrante ajeno informa rechazo", Boolean.TRUE, Boolean.valueOf(p.atributos.get("ordenCompraError") != null));
         afiliado.setInte(1);
         AccionPrueba mixta = new AccionPrueba(modelo, new String[] { ConfiguracionComprasHelper.getRolAbmCompras(),
-                ConfiguracionComprasHelper.getRolGestionCompras() });
+                ConfiguracionComprasHelper.getRolIndicomCompras() });
         p = new PeticionPrueba(); p.parametros.put("gestion_suministro", "true"); mixta.mostrar(p);
-        igual("Action multirrol publica contacto por GESTION", Boolean.TRUE,
+        igual("Action ABM mas Indicom no obtiene contacto de suministro", Boolean.FALSE,
                 Boolean.valueOf(p.atributos.get(ActualizarContactoAfiliadoCompraToken.ATTR_TOKEN) != null));
 
         AccionPrueba abm = new AccionPrueba(modelo, ConfiguracionComprasHelper.getRolAbmCompras());
         p = new PeticionPrueba(); p.parametros.put("gestion_suministro", "true"); abm.mostrar(p);
         igual("Action ABM historica sin contacto", null, p.atributos.get(ActualizarContactoAfiliadoCompraToken.ATTR_TOKEN));
-        igual("Action ABM sin permiso no consulta afiliado", Integer.valueOf(0), Integer.valueOf(abm.busquedasAfiliado));
+        igual("Action ABM consulta afiliado de la OC", Integer.valueOf(1), Integer.valueOf(abm.busquedasAfiliado));
         p = new PeticionPrueba(); p.parametros.put("gestion_suministro", "true");
         p.atributos.put("ordenCompraCreada", Boolean.TRUE); abm.mostrar(p);
         igual("Action constancia ABM sin contacto", null, p.atributos.get(ActualizarContactoAfiliadoCompraToken.ATTR_TOKEN));
-        igual("Action constancia sigue disponible", Boolean.TRUE, p.atributos.get("ordenCompraSoloConstancia"));
-        igual("Action constancia no consulta afiliado", Integer.valueOf(0), Integer.valueOf(abm.busquedasAfiliado));
+        igual("Action descarga inicial sigue disponible", Boolean.TRUE, p.atributos.get("ordenCompraPuedeReimprimir"));
+        igual("Action primera apertura completa el afiliado", Integer.valueOf(2), Integer.valueOf(abm.busquedasAfiliado));
         igual("Action constancia sin bean afiliado", null, p.atributos.get(WebKeysCompras.AFILIADO_REQUERIMIENTO_COMPRA));
 
         int busquedasAfiliado = gestion.busquedasAfiliado;
@@ -614,10 +662,10 @@ public class ComprasOrdenHelperTest {
         p = new PeticionPrueba(); p.parametros.put("gestion_suministro", "true"); abm.mostrar(p);
         igual("Action borrador ABM sin contacto suministro", null, p.atributos.get(ActualizarContactoAfiliadoCompraToken.ATTR_TOKEN));
         igual("Action borrador ABM completa afiliado", Integer.valueOf(1), Integer.valueOf(abm.busquedasAfiliado));
-        gestion = new AccionPrueba(modelo, ConfiguracionComprasHelper.getRolGestionCompras());
+        gestion = new AccionPrueba(modelo, ConfiguracionComprasHelper.getRolIndicomCompras());
         p = new PeticionPrueba(); p.parametros.put("gestion_suministro", "true"); gestion.mostrar(p);
-        igual("Action borrador GESTION sin contacto", null, p.atributos.get(ActualizarContactoAfiliadoCompraToken.ATTR_TOKEN));
-        igual("Action borrador GESTION rechazado", Boolean.TRUE, Boolean.valueOf(p.atributos.get("ordenCompraError") != null));
+        igual("Action borrador INDICOM sin contacto", null, p.atributos.get(ActualizarContactoAfiliadoCompraToken.ATTR_TOKEN));
+        igual("Action borrador INDICOM rechazado", Boolean.TRUE, Boolean.valueOf(p.atributos.get("ordenCompraError") != null));
     }
 
     private static class AccionPrueba extends RequerimientoCompraOrdenAction {
@@ -647,9 +695,17 @@ public class ComprasOrdenHelperTest {
             };
         }
         protected RequerimientoCompraOrdenHelper obtenerHelper() { return modelo; }
+        protected OrdenCompraCorreoHelper obtenerCorreoHelper() {
+            return new OrdenCompraCorreoHelper() {
+                public Estado consultar(int req, int oc) { return new Estado("PENDIENTE", null); }
+            };
+        }
         protected RequerimientoCompraOrdenSeguimientoHelper obtenerSeguimientoHelper() {
             return new RequerimientoCompraOrdenSeguimientoHelper() {
                 protected RequerimientoCompraOrdenSeguimiento obtener(int id) { return null; }
+                protected void cargarComprobantes(RequerimientoCompraOrdenSeguimiento datos, int idReclamo, String cuit) {
+                    datos.setRpCerradoAutorizado(Boolean.TRUE);
+                }
             };
         }
         protected List<Afiliado> buscarAfiliadoComponente(String cuil, String inte) throws Exception {
@@ -659,9 +715,12 @@ public class ComprasOrdenHelperTest {
         }
         protected User obtenerUsuario(javax.portlet.PortletRequest request) { return usuario; }
         protected void consumirToken(javax.portlet.ActionRequest request) { consumidos++; }
-        protected void publicarToken(javax.portlet.RenderRequest request) { publicados++; }
+        protected void publicarToken(javax.portlet.RenderRequest request) { publicados++; super.publicarToken(request); }
         /* La autorizacion PDF en sesion se verifica aparte; este fixture cuenta la coordinacion del Action. */
-        protected void publicarDescargaEmision(javax.portlet.ActionRequest request, User user, int id) { descargas++; }
+        protected void publicarDescargaEmision(javax.portlet.ActionRequest request, User user, int id, int idOrden) {
+            if (idOrden <= 0) throw new AssertionError("Falta numero OC emitida");
+            descargas++;
+        }
         void ejecutar(PeticionPrueba p) throws Exception {
             processAction(null, null, null, (javax.portlet.ActionRequest)p.proxy(),
                     (javax.portlet.ActionResponse)java.lang.reflect.Proxy.newProxyInstance(
@@ -762,11 +821,19 @@ public class ComprasOrdenHelperTest {
     }
 
     private static void fechasEntrega() throws Exception {
-        String[] invalidas = { null, "", "31/02/2026", "2026-11-20", "20/11/2026resto", "00/11/2026", "20/00/2026", "20/11/0000" };
+        LocalDate limite = HOY.plusYears(2);
+        String[] invalidas = { HOY.minusDays(1).format(FORMATO), limite.plusDays(1).format(FORMATO), "31/02/2026", "2026-11-20", "20/11/2026resto", "00/11/2026", "20/00/2026", "20/11/0000" };
         for (int i = 0; i < invalidas.length; i++) {
             Map<String, String> entrada = entradaFecha(); entrada.put("fecha_estimada_entrega", invalidas[i]);
             rechazaFormulario(empresaFixture(), entrada, "fecha empresa invalida " + i);
             rechazaFormulario(medicinaFixture(), entrada, "fecha prestador invalida " + i);
+        }
+        for (String valida : new String[] {"", null, HOY.format(FORMATO), limite.format(FORMATO)}) {
+            Map<String, String> entrada = entradaFecha();
+            entrada.put("fecha_estimada_entrega", valida);
+            Date guardada = medicinaFixture().crear(40, entrada, "auditoria").getFechaEstimadaEntrega();
+            igual("fecha opcional o limite inclusivo", valida == null || valida.length() == 0 ? null : valida,
+                    guardada == null ? null : new SimpleDateFormat("dd/MM/yyyy").format(guardada));
         }
         Mock h = empresaFixture();
         igual("borrador no infiere fecha entrega", null, h.prepararParaGuardar(40, "Compras").getFechaEstimadaEntrega());
@@ -779,7 +846,7 @@ public class ComprasOrdenHelperTest {
 
     private static Map<String, String> entradaFecha() {
         Map<String, String> f = new HashMap<String, String>();
-        f.put("fecha_estimada_entrega", "20/11/2026");
+        f.put("fecha_estimada_entrega", HOY.format(FORMATO));
         return f;
     }
 
@@ -948,6 +1015,9 @@ public class ComprasOrdenHelperTest {
         igual("moneda medica en pesos", "ARS", resultado.getMoneda());
         igual("RP canonico", Integer.valueOf(68030), Integer.valueOf(resultado.getIdReclamoPrestacional()));
         igual("pago comparativa", "45 dias", resultado.getFormaPago());
+        igual("plazo de entrega de la adjudicada", "24/48", resultado.getPlazoEntrega());
+        igual("pago no duplicado en plazo de pago", null, resultado.getPlazoPago());
+        igual("envio sin duplicar el plazo", "Obra Social", resultado.getIndicacionesEntrega());
         igual("fecha documento", "02/10/2026", new SimpleDateFormat("dd/MM/yyyy").format(resultado.getFechaOrdenMedica()));
         igual("proveedor medico canonico", "Prestador de prueba", resultado.getProveedor());
         igual("CUIT medico canonico", "30700000001", resultado.getProveedorCuit());
@@ -957,6 +1027,14 @@ public class ComprasOrdenHelperTest {
         decimal("total medico conocido", "165", resultado.getTotal());
         igual("cantidad original preservada", Integer.valueOf(2), h.detalles.get(0).getCantidad());
         decimal("precio original medico preservado", "100", h.detalles.get(0).getPrecioUnitarioEstimado());
+        h.comparativas.get(0).setPlazoEntrega("72");
+        RequerimientoCompraOrden historica = h.crear(40, entradaFecha(), "auditoria");
+        igual("plazo posterior no altera la OC", null, historica.getPlazoEntrega());
+        igual("indicaciones originales conservadas", "24/48 - Obra Social", historica.getIndicacionesEntrega());
+        h = medicinaFixture(); h.comparativas.get(0).setPlazoEntrega(null);
+        RequerimientoCompraOrden sinPlazo = h.crear(40, entradaFecha(), "auditoria");
+        igual("plazo faltante no toma el pago ni el envio", null, sinPlazo.getPlazoEntrega());
+        igual("envio conservado sin plazo", "Obra Social", sinPlazo.getIndicacionesEntrega());
         h = medicinaFixture(); h.comparativas.get(0).setIva(null);
         resultado = h.crear(40, entradaFecha(), "auditoria");
         decimal("IVA fuente ausente es cero", "0", resultado.getIva()); decimal("total medico con IVA ausente", "155", resultado.getTotal());
@@ -1092,47 +1170,54 @@ public class ComprasOrdenHelperTest {
             });
         }
         private int escribirModelo(Mock m,String sql,Map<Integer,Object> p)throws Exception {
-            if(sql.startsWith("INSERT INTO compras.requerimiento_orden_compra_detalle")){
+            if(sql.indexOf("compras.insertar_orden_detalle(") >= 0){
                 RequerimientoCompraDetalle original=null;for(RequerimientoCompraDetalle d:m.detalles)if(d.getId().equals(p.get(3)))original=d;
                 RequerimientoCompraDetalle d=new RequerimientoCompraDetalle();d.setId((Integer)p.get(3));d.setIdRequerimientoCompra(40);d.setCantidad((Integer)p.get(4));d.setPrecioUnitarioEstimado((BigDecimal)p.get(5));
                 d.setCodigoItem(original.getCodigoItemVisible());String texto=original.getDescripcionItemVisible();if(original.getObservacionesVisible().length()>0)texto+="\n"+original.getObservacionesVisible();d.setDescripcionItem(texto);m.guardada.getDetalles().add(d);return 1;
             }
-            if(sql.startsWith("UPDATE compras.requerimiento SET estado")){if(m.r.getEstado()!=((Integer)p.get(4)).intValue())return 0;m.r.setEstado(((Integer)p.get(1)).intValue());return 1;}
-            if(sql.startsWith("UPDATE compras.requerimiento_orden_compra SET")){
+            if(sql.indexOf("compras.confirmar_estado_desde_orden(") >= 0){if(m.r.getEstado()!=((Integer)p.get(4)).intValue())return 0;m.r.setEstado(((Integer)p.get(1)).intValue());return 1;}
+            if(sql.indexOf("compras.actualizar_orden_comercial(") >= 0){
                 if(m.guardada.getVersionEdicion()!=((Integer)p.get(9)).intValue())return 0;m.actualizaciones++;
                 m.guardada.setCondicion((String)p.get(1));m.guardada.setFormaPago((String)p.get(2));m.guardada.setPlazoPago((String)p.get(3));m.guardada.setEntrega((String)p.get(4));m.guardada.setObservaciones((String)p.get(5));m.guardada.setModiUsr((String)p.get(6));m.guardada.setVersionEdicion(m.guardada.getVersionEdicion()+1);m.guardada.setModiFecha(new Date());return 1;
             }
-            if(sql.startsWith("UPDATE compras.requerimiento_orden_compra_detalle")){
+            if(sql.indexOf("compras.completar_orden_precio(") >= 0){
                 for(RequerimientoCompraDetalle d:m.guardada.getDetalles())if(d.getId().equals(p.get(3))&&d.getPrecioUnitarioEstimado()==null){d.setPrecioUnitarioEstimado((BigDecimal)p.get(1));return 1;}return 0;
             }
             throw new SQLException("Escritura inesperada en fixture OC.");
         }
         private ResultSet leerModelo(Mock m,String sql,Map<Integer,Object> p)throws Exception {
             List<Map<String,Object>> filas=new ArrayList<Map<String,Object>>();
-            if(sql.startsWith("SELECT activo,baja_fecha"))filas.add(fila("activo",Boolean.TRUE));
-            else if(sql.startsWith("SELECT CURRENT_DATE"))filas.add(fila("1",new java.sql.Date(new Date().getTime())));
-            else if(sql.startsWith("SELECT p.id_requerimiento FROM"))filas.add(fila("1",Integer.valueOf(m.r.getIdRequerimientoCompra())));
-            else if(sql.startsWith("SELECT id_presupuesto FROM"))filas.add(fila("1",Integer.valueOf(101)));
-            else if(sql.startsWith("SELECT rr.estado")){if(m.relacion!=null&&m.relacion.getIdRequerimientoCompra()==40)filas.add(fila("estado",m.relacion.getEstado(),"id_reclamo_prestacional",m.relacion.getIdReclamoPrestacional(),"rp_id",m.relacion.getIdReclamoPrestacional()));}
-            else if(sql.startsWith("INSERT INTO compras.requerimiento_orden_compra ")){
+            if (sql.indexOf("compras.insertar_orden_detalle(")>=0 || sql.indexOf("compras.confirmar_estado_desde_orden(")>=0
+                    || sql.indexOf("compras.actualizar_orden_comercial(")>=0 || sql.indexOf("compras.completar_orden_precio(")>=0) filas.add(fila("1", Integer.valueOf(escribirModelo(m,sql,p))));
+            else if(sql.indexOf("compras.orden_bloquear_sector(") >= 0)filas.add(fila("activo",Boolean.TRUE));
+            else if(sql.indexOf("compras.orden_fecha_actual(") >= 0)filas.add(fila("1",new java.sql.Date(new Date().getTime())));
+            else if(sql.indexOf("compras.orden_requerimiento_origen(") >= 0)filas.add(fila("1",Integer.valueOf(m.r.getIdRequerimientoCompra())));
+            else if(sql.indexOf("compras.orden_presupuesto_origen(") >= 0)filas.add(fila("1",Integer.valueOf(101)));
+            else if(sql.indexOf("compras.orden_relacion_rp(") >= 0){if(m.relacion!=null&&m.relacion.getIdRequerimientoCompra()==40)filas.add(fila("estado",m.relacion.getEstado(),"id_reclamo_prestacional",m.relacion.getIdReclamoPrestacional(),"rp_id",m.relacion.getIdReclamoPrestacional()));}
+            else if(sql.indexOf("compras.insertar_orden_cabecera(") >= 0){
                 RequerimientoCompraOrden o=new RequerimientoCompraOrden();o.setIdRequerimientoCompra(40);o.setFechaEmision((Date)p.get(4));o.setFechaEstimadaEntrega((Date)p.get(12));o.setCondicion((String)p.get(5));o.setFormaPago((String)p.get(6));o.setPlazoPago((String)p.get(7));o.setEntrega((String)p.get(8));o.setObservaciones((String)p.get(9));o.setIva((BigDecimal)p.get(10));o.setIibb((BigDecimal)p.get(11));o.setAltaUsr((String)p.get(3));o.setConfeccionadoPor((String)p.get(3));o.setSolicitante(m.r.getAltaUsr());
                 if(m.r.esSectorSinCotizacionPrestador()){o.setProveedor(m.empresas.get(0).getDescripcionEmpresa());o.setProveedorCuit(m.empresas.get(0).getEmpresaCuit()==null?"":m.empresas.get(0).getEmpresaCuit());}
                 else{o.setProveedor(m.detalles.get(0).getPrestadorRazonSocial());o.setProveedorCuit(m.detalles.get(0).getPrestadorCuit());o.setIdReclamoPrestacional(m.relacion.getIdReclamoPrestacionalInt());if(!m.documentos.isEmpty())o.setFechaOrdenMedica(m.documentos.get(0).getFechaDocumento());}
                 m.guardarOrden(o,(String)p.get(3));filas.add(fila("1",Integer.valueOf(900)));
             }
-            else if(sql.startsWith("SELECT o.id_orden_compra,o.id_requerimiento")){
-                RequerimientoCompraOrden o=m.guardada;if(o!=null)filas.add(fila("id_orden_compra",Integer.valueOf(o.getIdOrdenCompra()),"id_requerimiento",Integer.valueOf(40),"alta_usr",o.getAltaUsr(),"modi_fecha",o.getModiFecha()==null?null:new Timestamp(o.getModiFecha().getTime()),"modi_usr",o.getModiUsr(),"version_edicion",Integer.valueOf(o.getVersionEdicion()),"fecha_emision",o.getFechaEmision(),"fecha_estimada_entrega",o.getFechaEstimadaEntrega(),"fecha_orden_medica",o.getFechaOrdenMedica(),"tipo_documento",Integer.valueOf(m.r.esSectorSinCotizacionPrestador()?3:1),"descripcion_empresa",o.getProveedor(),"empresa_cuit",o.getProveedorCuit(),"prestador_id_actual",Integer.valueOf(30),"prestador_descripcion_actual",o.getProveedor(),"prestador_cuit_actual",o.getProveedorCuit(),"condicion",o.getCondicion(),"forma_pago",o.getFormaPago(),"plazo_pago",o.getPlazoPago(),"entrega",o.getEntrega(),"observaciones",o.getObservaciones(),"confeccionado_por",o.getConfeccionadoPor(),"solicitante",o.getSolicitante(),"id_reclamo_prestacional",Integer.valueOf(o.getIdReclamoPrestacional()),"iva",o.getIva(),"iibb",o.getIibb()));
+            else if(sql.indexOf("compras.orden_por_requerimiento(") >= 0){
+                RequerimientoCompraOrden o=m.guardada;if(o!=null)filas.add(fila("id_orden_compra",Integer.valueOf(o.getIdOrdenCompra()),"id_requerimiento",Integer.valueOf(40),"alta_usr",o.getAltaUsr(),"modi_fecha",o.getModiFecha()==null?null:new Timestamp(o.getModiFecha().getTime()),"modi_usr",o.getModiUsr(),"version_edicion",Integer.valueOf(o.getVersionEdicion()),"fecha_emision",o.getFechaEmision(),"fecha_estimada_entrega",o.getFechaEstimadaEntrega(),"fecha_orden_medica",o.getFechaOrdenMedica(),"tipo_documento",Integer.valueOf(m.r.esSectorSinCotizacionPrestador()?3:1),"descripcion_empresa",o.getProveedor(),"empresa_cuit",o.getProveedorCuit(),"prestador_id_actual",Integer.valueOf(30),"prestador_descripcion_actual",o.getProveedor(),"prestador_cuit_actual",o.getProveedorCuit(),"condicion",o.getCondicion(),"forma_pago",o.getFormaPago(),"plazo_pago",o.getPlazoPago(),"plazo_entrega",m.comparativas.isEmpty()?null:m.comparativas.get(0).getPlazoEntrega(),"entrega",o.getEntrega(),"observaciones",o.getObservaciones(),"confeccionado_por",o.getConfeccionadoPor(),"solicitante",o.getSolicitante(),"id_reclamo_prestacional",Integer.valueOf(o.getIdReclamoPrestacional()),"iva",o.getIva(),"iibb",o.getIibb()));
             }
-            else if(sql.startsWith("SELECT od.id_requerimiento_detalle,od.cantidad")){
+            else if(sql.indexOf("compras.orden_descripciones_prestaciones(") >= 0) {
+                for (Map.Entry<Integer,String> item : m.obtenerDescripcionesOrden(40).entrySet()) {
+                    filas.add(fila("id_detalle",item.getKey(),"descripcion",item.getValue()));
+                }
+            }
+            else if(sql.indexOf("compras.orden_detalles(") >= 0){
                 if(m.guardada!=null)for(RequerimientoCompraDetalle d:m.guardada.getDetalles()){
                     RequerimientoCompraDetalle origen=null;for(RequerimientoCompraDetalle fuente:m.detalles)if(fuente.getId().equals(d.getId()))origen=fuente;
                     filas.add(fila("id_requerimiento_detalle",d.getId(),"tipo_item",origen.getTipoItem(),"observaciones",origen.getObservaciones(),"nomenclador_id_actual",origen.getIdPrestacion(),"nomenclador_codigo_actual",origen.getCodigoNomenclador(),"nomenclador_descripcion_actual",origen.getDescripcionNomenclador(),"cantidad",d.getCantidad(),"precio_unitario",d.getPrecioUnitarioEstimado()));
                 }
             }
-            else if(sql.startsWith("SELECT fecha_documento FROM compras.requerimiento_presupuesto")){for(RequerimientoCompraPresupuesto d:m.documentos)filas.add(fila("fecha_documento",d.getFechaDocumento()));}
-            else if(sql.indexOf("FROM public.prestador p")>=0){for(RequerimientoCompraComparativa c:m.comparativas)filas.add(fila("id_comparativa",Integer.valueOf(c.getIdComparativa()),"prestador_id",Integer.valueOf(c.getIdPrestador()),"fecha_presupuesto",c.getFechaPresupuesto(),"forma_pago",c.getFormaPago(),"plazo_entrega",c.getPlazoEntrega(),"validez_presupuesto",c.getValidezPresupuesto(),"envio",c.getEnvio(),"iva",c.getIva(),"iibb",c.getIibb()));}
-            else if(sql.indexOf("FROM compras.requerimiento_comparativa_detalle")>=0){for(RequerimientoCompraComparativa c:m.comparativas)if(c.getIdComparativa()==((Integer)p.get(1)).intValue())for(RequerimientoCompraComparativaDetalle d:c.getDetalles())filas.add(fila("id_detalle",Integer.valueOf(d.getIdDetalle()),"id_prestacion",Integer.valueOf(d.getIdPrestacion()),"cantidad",d.getCantidad(),"importe_unitario",d.getImporteUnitario()));}
-            else if(sql.indexOf("FOR UPDATE")>=0)filas.add(fila("1",Integer.valueOf(40)));
+            else if(sql.indexOf("compras.orden_fechas_documento(") >= 0){for(RequerimientoCompraPresupuesto d:m.documentos)filas.add(fila("fecha_documento",d.getFechaDocumento()));}
+            else if(sql.indexOf("compras.listar_comparativas(")>=0){for(RequerimientoCompraComparativa c:m.comparativas)filas.add(fila("id_comparativa",Integer.valueOf(c.getIdComparativa()),"prestador_id",Integer.valueOf(c.getIdPrestador()),"fecha_presupuesto",c.getFechaPresupuesto(),"forma_pago",c.getFormaPago(),"plazo_entrega",c.getPlazoEntrega(),"validez_presupuesto",c.getValidezPresupuesto(),"envio",c.getEnvio(),"iva",c.getIva(),"iibb",c.getIibb()));}
+            else if(sql.indexOf("compras.listar_detalles_comparativa(")>=0){for(RequerimientoCompraComparativa c:m.comparativas)if(c.getIdComparativa()==((Integer)p.get(1)).intValue())for(RequerimientoCompraComparativaDetalle d:c.getDetalles())filas.add(fila("id_detalle",Integer.valueOf(d.getIdDetalle()),"id_prestacion",Integer.valueOf(d.getIdPrestacion()),"cantidad",d.getCantidad(),"importe_unitario",d.getImporteUnitario()));}
+            else if(sql.indexOf("compras.bloquear_filas_orden(")>=0)filas.add(fila("1",Integer.valueOf(40)));
             else throw new SQLException("Lectura inesperada en fixture OC: "+sql);
             final List<Map<String,Object>> datos=filas;
             return(ResultSet)Proxy.newProxyInstance(getClass().getClassLoader(),new Class[]{ResultSet.class},new InvocationHandler(){int indice=-1;boolean nulo;
@@ -1142,8 +1227,22 @@ public class ComprasOrdenHelperTest {
         private Map<String,Object> fila(Object... valores){Map<String,Object> f=new HashMap<String,Object>();for(int i=0;i<valores.length;i+=2)f.put((String)valores[i],valores[i+1]);return f;}
         private Object valorVacio(Class tipo){if(tipo==Boolean.TYPE)return Boolean.FALSE;if(tipo==Integer.TYPE)return Integer.valueOf(0);if(tipo==Long.TYPE)return Long.valueOf(0);return null;}
         protected void completarDatosConsulta(RequerimientoCompraOrden orden, RequerimientoCompra requerimiento) { consultasPadron++; }
-        protected RequerimientoCompra obtenerRequerimiento(int id) { return r; }
-        protected List<RequerimientoCompraDetalle> obtenerDetalles(int id) { return detalles; }
+        protected RequerimientoCompra obtenerRequerimiento(int id) {
+            if (r != null) r.setDetalles(detalles);
+            return r;
+        }
+        protected List<RequerimientoCompraDetalle> obtenerDetalles(int id) {
+            throw new AssertionError("El requerimiento ya contiene sus detalles.");
+        }
+        protected Map<Integer,String> obtenerDescripcionesOrden(int id) {
+            Map<Integer,String> resultado = new HashMap<Integer,String>();
+            for (RequerimientoCompraDetalle d : detalles) {
+                if (d.esNomenclador() && d.getIdPrestacionInt() > 0) {
+                    resultado.put(d.getId(), d.getDescripcionNomenclador());
+                }
+            }
+            return resultado;
+        }
         protected RequerimientoCompraOrden obtenerOrden(int id) { return guardada; }
         protected ar.com.ospim.compras.requerimientos.beans.RequerimientoCompraOrdenSuministro obtenerSuministro(int id) { return null; }
         protected RequerimientoCompraOrden guardarOrden(RequerimientoCompraOrden orden, String usuario) {

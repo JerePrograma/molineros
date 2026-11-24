@@ -9,6 +9,11 @@ BEGIN
     END IF;
 END;
 $test$;
+CREATE TABLE compras.requerimiento_comparativa (
+    id_comparativa SERIAL PRIMARY KEY,
+    id_requerimiento INTEGER NOT NULL, id_prestador INTEGER NOT NULL, plazo_entrega VARCHAR(5),
+    UNIQUE (id_requerimiento, id_prestador)
+);
 CREATE TABLE public.prestador (id_prestador INTEGER PRIMARY KEY, descripcion VARCHAR(250), cuit VARCHAR(20));
 INSERT INTO public.prestador VALUES (50, 'Prestador Fixture', '30700000001'), (51, 'Otro Prestador', '30700000002');
 ALTER TABLE compras.requerimiento_presupuesto
@@ -38,7 +43,7 @@ INSERT INTO compras.requerimiento_detalle (id_detalle,id_requerimiento,cantidad,
 VALUES (2053,53,1,'OBSERVACION','CELULAR PRUEBA'), (2054,54,1,'OBSERVACION','Rollback de prueba');
 INSERT INTO compras.requerimiento_presupuesto
     (id_requerimiento_presupuesto,id_requerimiento,tipo_documento,empresa_adjudicada,descripcion_empresa,empresa_cuit)
-VALUES (53,53,3,TRUE,'LA PRUEBA','30700000001'), (54,54,3,TRUE,'Proveedor rollback',NULL);
+VALUES (53,53,3,TRUE,'LA PRUEBA','30700000008'), (54,54,3,TRUE,'Proveedor rollback',NULL);
 \ir ../../docs/sql/compras/20261023_orden_compra_formulario.sql
 \ir ../../docs/sql/compras/20261026_orden_compra_edicion_condiciones.sql
 -- Reproducir el contrato instalado anterior, sin suponer aplicada la nulabilidad23.

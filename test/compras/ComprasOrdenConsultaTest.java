@@ -11,6 +11,9 @@ import ar.com.ospim.global.beans.Localidad;
 import ar.com.ospim.global.beans.Provincia;
 import ar.com.ospim.global.beans.Telefono;
 import ar.com.ospim.liquidaciones.beans.Prestador;
+import ar.com.ospim.liquidaciones.beans.PrestadorLugarAtencion;
+import ar.com.ospim.liquidaciones.beans.TelefonoPrestador;
+import ar.com.ospim.liquidaciones.beans.ContactoElectronicoPrestador;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -20,7 +23,7 @@ public class ComprasOrdenConsultaTest {
     private static int checks;
     public static void main(String[] args) throws Exception {
         ComprasOrdenHelperTest.instalarConfiguracionPrueba();
-        afiliado(); empresaOpcional(); fuentesAusentesYClaves(); telefonoFallback();
+        afiliado(); prestadorConLugares(); empresaOpcional(); fuentesAusentesYClaves(); telefonoFallback();
         System.out.println("COMPRAS_ORDEN_CONSULTA_OK checks=" + checks);
     }
     private static void afiliado() throws Exception {
@@ -77,6 +80,47 @@ public class ComprasOrdenConsultaTest {
         try { servicio.completarDatosConsulta(orden, ajeno); throw new AssertionError("Requerimiento ajeno aceptado"); }
         catch (IllegalArgumentException esperado) { checks++; }
     }
+    private static void prestadorConLugares() throws Exception {
+        Consulta servicio = new Consulta(); RequerimientoCompra r = requerimiento("Prestaciones Medicas");
+        servicio.origen.setIdPrestador(Integer.valueOf(30));
+        servicio.prestador.setContacto("Persona de contacto");
+        List<PrestadorLugarAtencion> lugares = new ArrayList<PrestadorLugarAtencion>();
+        lugares.add(null);
+        for (int i = 0; i < 3; i++) {
+            PrestadorLugarAtencion lugar = new PrestadorLugarAtencion();
+            lugar.setNombre(i == 0 ? "Proveedor de prueba" : "Sucursal de prueba");
+            Domicilio domicilio = new Domicilio(); domicilio.setCalle("Domicilio de prueba");
+            domicilio.setNumero("10"); lugar.setDomicilio(domicilio);
+            List<TelefonoPrestador> telefonos = new ArrayList<TelefonoPrestador>();
+            TelefonoPrestador telefono = new TelefonoPrestador();
+            telefono.setCodigoPais("54"); telefono.setCodigoArea("011");
+            telefono.setNumero(i == 2 ? "55549999" : "55540000"); telefono.setExtension("9");
+            telefonos.add(null); telefonos.add(telefono);
+            TelefonoPrestador telefonoBaja = new TelefonoPrestador();
+            telefonoBaja.setNumero("TELEFONO_BAJA"); telefonoBaja.setBajaFecha(new java.util.Date());
+            telefonos.add(telefonoBaja); lugar.setTelefonos(telefonos);
+            List<ContactoElectronicoPrestador> correos = new ArrayList<ContactoElectronicoPrestador>();
+            ContactoElectronicoPrestador correo = new ContactoElectronicoPrestador();
+            correo.setTipo(ContactoElectronico.Tipo.EMAIL);
+            correo.setContacto(i == 2 ? "lugar-baja@example.invalid" : "cobros@example.invalid");
+            correos.add(null); correos.add(correo);
+            ContactoElectronicoPrestador correoBaja = new ContactoElectronicoPrestador();
+            correoBaja.setTipo(ContactoElectronico.Tipo.EMAIL); correoBaja.setContacto("baja@example.invalid");
+            correoBaja.setBajaFecha(new java.util.Date()); correos.add(correoBaja);
+            ContactoElectronicoPrestador fax = new ContactoElectronicoPrestador();
+            fax.setTipo(ContactoElectronico.Tipo.FAX); fax.setContacto("FAX_NO_ES_CORREO"); correos.add(fax);
+            lugar.setContactosElectronicos(correos);
+            if (i == 2) lugar.setBajaFecha(new java.util.Date());
+            lugares.add(lugar);
+        }
+        servicio.prestador.setLugaresAtencion(lugares);
+        RequerimientoCompraOrden orden = orden(r);
+        servicio.completarDatosConsulta(orden, r);
+        igual("telefono lugares sin nombre ni duplicados", "54 011 55540000 Int. 9", orden.getProveedorTelefono());
+        igual("correo lugares sin nombre ni duplicados", "cobros@example.invalid", orden.getProveedorEmail());
+        igual("contacto prestador separado", "Persona de contacto", orden.getProveedorContacto());
+        contiene("domicilio conserva etiqueta", orden.getProveedorDomicilio(), "Proveedor de prueba: Domicilio de prueba 10");
+    }
     private static void empresaOpcional() throws Exception {
         Consulta servicio = new Consulta(); RequerimientoCompra r = requerimiento("Sistemas");
         RequerimientoCompraOrden orden = orden(r); servicio.completarDatosConsulta(orden, r);
@@ -98,8 +142,8 @@ public class ComprasOrdenConsultaTest {
         contiene("domicilio empresa cruzado", orden.getProveedorDomicilio(), "Domicilio empresa 10");
         igual("empresa excluye domicilio dado de baja", Boolean.FALSE, Boolean.valueOf(orden.getProveedorDomicilio().indexOf("DADO_BAJA") >= 0));
         igual("empresa excluye contacto dado de baja", "Compras Empresa", orden.getProveedorContacto());
-        contiene("empresa telefono cruzado", orden.getProveedorTelefono(), "54 11 77778888");
-        contiene("empresa email cruzado", orden.getProveedorEmail(), "empresa@example.invalid");
+        igual("empresa telefono sin nombre", "54 11 77778888", orden.getProveedorTelefono());
+        igual("empresa email sin nombre", "empresa@example.invalid", orden.getProveedorEmail());
     }
     private static void fuentesAusentesYClaves() throws Exception {
         Consulta servicio = new Consulta(); RequerimientoCompra r = requerimiento("Prestaciones Medicas");

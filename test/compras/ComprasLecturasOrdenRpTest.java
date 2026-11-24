@@ -20,12 +20,10 @@ public class ComprasLecturasOrdenRpTest {
         Connection conexion() { return (Connection)Proxy.newProxyInstance(getClass().getClassLoader(),new Class[]{Connection.class},this); }
         public Object invoke(Object proxy,Method metodo,Object[] args)throws Throwable {
             String nombreMetodo=metodo.getName();
-            if(nombreMetodo.equals("prepareCall"))throw new SQLException("Funcion propia de lectura todavia requerida");
-            if(nombreMetodo.equals("prepareStatement")) {
+            if(nombreMetodo.equals("prepareStatement") || nombreMetodo.equals("prepareCall")) {
                 final String sql=(String)args[0];consultas.add(sql);
-                if(sql.indexOf("_consulta")>=0)throw new SQLException("Vista propia de lectura todavia requerida");
                 final Map<Integer,Object> p=new HashMap<Integer,Object>();parametros.add(p);
-                return Proxy.newProxyInstance(getClass().getClassLoader(),new Class[]{PreparedStatement.class},new InvocationHandler(){public Object invoke(Object x,Method m,Object[] a)throws Throwable{
+                return Proxy.newProxyInstance(getClass().getClassLoader(),new Class[]{nombreMetodo.equals("prepareCall") ? CallableStatement.class : PreparedStatement.class},new InvocationHandler(){public Object invoke(Object x,Method m,Object[] a)throws Throwable{
                     if(m.getName().startsWith("set")&&a!=null&&a.length>=2)p.put((Integer)a[0],a[1]);
                     if(m.getName().equals("executeUpdate")||m.getName().equals("execute"))throw new SQLException("Una lectura intento escribir");
                     if(m.getName().equals("executeQuery"))return resultado(sql);
@@ -37,16 +35,20 @@ public class ComprasLecturasOrdenRpTest {
         ResultSet resultado(String sql)throws Exception {
             if(falla)throw new SQLException("Fallo JDBC sintetico");
             List<Map<String,Object>> filas=new ArrayList<Map<String,Object>>();
-            if(sql.indexOf("a.nombre AS afiliado_nombre")>=0) {
+            if(sql.indexOf("compras.buscar_ordenes_emitidas(")>=0) {
                 if(!sinOrden)filas.add(fila("id_orden_compra",Integer.valueOf(90),"id_requerimiento",Integer.valueOf(42),"alta_fecha",Timestamp.valueOf("2026-11-02 15:23:45"),"fecha_emision",java.sql.Date.valueOf("2026-10-31"),"alta_fecha_requerimiento",Timestamp.valueOf("2026-10-01 09:00:00"),"id_sector",Integer.valueOf(4),"sector_descripcion","Sistemas","afiliado_cuil_titular",sinAfiliado?null:"20000000001","afiliado_int",sinAfiliado?null:Integer.valueOf(0),"afiliado_nombre",sinAfiliado||afiliadoNoResuelto?null:"Nombre","afiliado_apellido",sinAfiliado||afiliadoNoResuelto?null:"Apellido","afiliado_no_resuelto",afiliadoNoResuelto?"[AFILIADO NO RESUELTO]":null,"id_reclamo_prestacional",sinReclamo?null:Integer.valueOf(3002),"tipo_documento",Integer.valueOf(empresa?3:1),"prestador_id_actual",sinProveedor?null:Integer.valueOf(33),"prestador_descripcion_actual",nombre,"prestador_cuit_actual","30000000001","empresa_cuit",empresaLibre?null:"30000000002","empresa_sucursal",empresaLibre?null:"1","empresa_cuit_actual",sinProveedor?null:"30000000002","empresa_razon_actual",nombre,"descripcion_empresa","Texto libre"));
-            } else if(sql.indexOf("FROM compras.requerimiento_orden_compra o ")>=0) {
+            } else if(sql.indexOf("compras.orden_por_requerimiento(")>=0) {
                 if(!sinOrden)filas.add(fila("id_orden_compra",Integer.valueOf(90),"id_requerimiento",Integer.valueOf(42),"alta_fecha",Timestamp.valueOf("2026-11-02 15:23:45"),"fecha_emision",java.sql.Date.valueOf("2026-11-02"),"alta_usr","auditor","solicitante","solicitante","version_edicion",Integer.valueOf(3),"tipo_documento",Integer.valueOf(empresa?3:1),"id_prestador",empresa?null:Integer.valueOf(33),"prestador_id_actual",sinProveedor?null:Integer.valueOf(33),"prestador_descripcion_actual",nombre,"prestador_cuit_actual","30000000001","empresa_cuit",empresaLibre?null:"30000000002","empresa_sucursal",empresaLibre?null:"1","empresa_cuit_actual",sinProveedor?null:"30000000002","empresa_razon_actual",nombre,"descripcion_empresa","Texto libre","iva",BigDecimal.ZERO,"iibb",BigDecimal.ZERO));
-            } else if(sql.indexOf("FROM compras.requerimiento_orden_compra_detalle od ")>=0) {
+            } else if(sql.indexOf("compras.orden_descripciones_prestaciones(")>=0) {
+                if ("NOMENCLADOR".equals(tipo) && !sinMaestro) {
+                    filas.add(fila("id_detalle",Integer.valueOf(7),"descripcion",descripcion));
+                }
+            } else if(sql.indexOf("compras.orden_detalles(")>=0) {
                 filas.add(fila("id_requerimiento_detalle",Integer.valueOf(7),"cantidad",Integer.valueOf(2),"precio_unitario",new BigDecimal("12.345"),"tipo_item",tipo,"id_prestacion",Integer.valueOf(501),"nomenclador_id_actual",sinMaestro?null:Integer.valueOf(501),"nomenclador_codigo_actual",codigo,"nomenclador_descripcion_actual",descripcion,"medicamento_id_actual",sinMaestro?null:Integer.valueOf(801),"medicamento_troquel_actual",new BigDecimal("789"),"medicamento_nombre_actual","Medicamento vigente","medicamento_presentacion_actual","20 comprimidos","observaciones","Aclaracion"));
-            } else if(sql.indexOf("SELECT fecha_documento FROM compras.requerimiento_presupuesto")>=0) {
+            } else if(sql.indexOf("compras.orden_fechas_documento(")>=0) {
                 filas.add(fila("fecha_documento",java.sql.Date.valueOf("2026-11-01")));
                 filas.add(fila("fecha_documento",java.sql.Date.valueOf(dosFechas?"2026-11-02":"2026-11-01")));
-            } else if(sql.indexOf("FROM compras.requerimiento_reclamo_prestacional relacion")>=0) {
+            } else if(sql.indexOf("compras.rp_vinculo_requerimiento(")>=0 || sql.indexOf("compras.rp_vinculos_requerimientos(")>=0 || sql.indexOf("compras.rp_vinculos_por_reclamo(")>=0) {
                 filas.add(fila("id_requerimiento",Integer.valueOf(42),"id_reclamo_prestacional",null,"estado","RESERVADO","token_reserva","token","alta_usr","auditor"));
             } else throw new SQLException("Consulta inesperada: "+sql);
             return rs(filas);
@@ -75,10 +77,7 @@ public class ComprasLecturasOrdenRpTest {
         ok("Nombre".equals(o.getRequerimiento().getAfiliadoNombre())&&"Apellido".equals(o.getRequerimiento().getAfiliadoApellido()),"Referencia de afiliado actual");
         ok(d.consultas.size()==1,"Listado no hidrata cada OC ni consulta detalles por fila");
         String sql=d.consultas.get(0);
-        ok(sql.indexOf("r.baja_fecha IS NULL AND r.estado=?")>=0,"Listado excluye requerimientos dados de baja y estados ajenos");
-        ok(sql.indexOf("o.id_orden_compra=?")>=0,"Filtro de numero apunta a la identidad OC");
-        ok(sql.indexOf("o.alta_fecha>=?")>=0&&sql.indexOf("o.alta_fecha<(CAST(? AS DATE) + INTERVAL '1 day')")>=0,"Rango incluye todo el dia final sobre alta OC");
-        ok(sql.indexOf("requerimiento_orden_compra_detalle")<0,"Listado no multiplica cabeceras mediante detalles");
+        ok("{call compras.buscar_ordenes_emitidas(?,?,?,?,?,?,?)}".equals(sql),"Listado usa la funcion de emitidas");
         Map<Integer,Object> p=d.parametros.get(0);
         ok(Integer.valueOf(45).equals(p.get(Integer.valueOf(1))),"Estado emitida parametrizado desde configuracion");
         ok(Integer.valueOf(90).equals(p.get(Integer.valueOf(2))),"Numero OC parametrizado sin sustituir por requerimiento");
@@ -104,7 +103,8 @@ public class ComprasLecturasOrdenRpTest {
         d=new Datos();d.sinAfiliado=true;ar.com.ospim.util.ConnectionHelper.lectura=d.conexion();
         ordenes=servicio.buscarEmitidas(null,null,null,null,45,0,11);
         ok(ordenes.size()==1&&ordenes.get(0).getRequerimiento().getAfiliadoCuilTitular()==null&&ordenes.get(0).getRequerimiento().getAfiliadoInt()==null,"Compra sin afiliado conserva cabecera y valores nulos");
-        ok(d.parametros.get(0).size()==3,"Busqueda sin filtros usa solo estado y paginacion");
+        p=d.parametros.get(0);
+        ok(p.size()==7 && p.get(2)==null && p.get(3)==null && p.get(4)==null && p.get(5)==null,"Busqueda sin filtros envia SQL NULL en los cuatro parametros opcionales");
         d=new Datos();d.afiliadoNoResuelto=true;ar.com.ospim.util.ConnectionHelper.lectura=d.conexion();
         ordenes=servicio.buscarEmitidas(null,null,null,null,45,0,11);
         ok("[AFILIADO NO RESUELTO]".equals(ordenes.get(0).getRequerimiento().getAfiliadoNombreApellido()),"Afiliado ausente no elimina OC ni inventa identidad");
@@ -136,7 +136,7 @@ public class ComprasLecturasOrdenRpTest {
         ok(rp.listarPorReclamoPrestacional(8,"VINCULADO").size()==1,"Lista RP directa");
         ok(rp.listarVinculadasPorRequerimientos(null,Arrays.asList(new Integer[]{Integer.valueOf(42)})).size()==1,"Batch RP directo");
         ok("{42}".equals(d.parametros.get(2).get(Integer.valueOf(2))),"Array parametrizado conserva contrato");
-        for(String sql:d.consultas)ok(sql.indexOf("{call")<0&&sql.indexOf("_consulta")<0,"Sin funciones/vistas propias de lectura");
+        for(String sql:d.consultas)ok(sql.indexOf("compras.rp_vinculo")>=0,"Lectura de vinculos mediante funcion SQL");
         System.out.println("COMPRAS_LECTURAS_OC_RP_OK checks="+checks);
     }
 }

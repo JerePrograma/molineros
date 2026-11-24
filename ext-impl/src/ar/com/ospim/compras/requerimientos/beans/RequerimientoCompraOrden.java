@@ -32,6 +32,7 @@ public class RequerimientoCompraOrden {
     private String formaPago;
     private String plazoPago;
     private String entrega;
+    private String plazoEntregaComparativa;
     private String observaciones;
     private String confeccionadoPor;
     private String telefonoCompras;
@@ -119,6 +120,25 @@ public class RequerimientoCompraOrden {
 
     public String getEntrega() { return entrega; }
     public void setEntrega(String entrega) { this.entrega = entrega; }
+
+    public void setPlazoEntregaComparativa(String plazo) {
+        plazoEntregaComparativa = plazo == null ? "" : plazo.trim();
+    }
+
+    /** El plazo de origen solo identifica el texto que quedo guardado en la OC. */
+    public String getPlazoEntrega() {
+        if (plazoEntregaComparativa == null || plazoEntregaComparativa.length() == 0 || entrega == null) {
+            return null;
+        }
+        return entrega.equals(plazoEntregaComparativa) || entrega.startsWith(plazoEntregaComparativa + " - ")
+                ? plazoEntregaComparativa : null;
+    }
+
+    public String getIndicacionesEntrega() {
+        String plazo = getPlazoEntrega();
+        if (plazo == null) return entrega;
+        return entrega.length() == plazo.length() ? "" : entrega.substring(plazo.length() + 3);
+    }
 
     public String getObservaciones() { return observaciones; }
     public void setObservaciones(String observaciones) { this.observaciones = observaciones; }

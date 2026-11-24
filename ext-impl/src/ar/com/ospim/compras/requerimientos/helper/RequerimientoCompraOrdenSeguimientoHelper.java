@@ -3,6 +3,7 @@ package ar.com.ospim.compras.requerimientos.helper;
 import ar.com.ospim.compras.requerimientos.beans.RequerimientoCompra;
 import ar.com.ospim.compras.requerimientos.beans.RequerimientoCompraOrden;
 import ar.com.ospim.compras.requerimientos.beans.RequerimientoCompraOrdenSeguimiento;
+import ar.com.ospim.compras.requerimientos.service.RequerimientoCompraOrdenServiceUtil;
 import ar.com.ospim.compras.requerimientos.service.RequerimientoCompraOrdenSeguimientoServiceUtil;
 import ar.com.ospim.compras.requerimientos.service.RequerimientoCompraOrdenSeguimientoServiceUtil.Transaccion;
 import com.liferay.portal.kernel.log.Log;
@@ -10,6 +11,8 @@ import com.liferay.portal.kernel.log.LogFactoryUtil;
 import java.text.ParseException;
 import java.text.SimpleDateFormat;
 import java.util.Date;
+import java.util.Collections;
+import java.util.List;
 import java.util.Map;
 
 /** Adapta cargarSuministro/guardarSuministro del helper de OC y su version propia. */
@@ -17,6 +20,13 @@ public class RequerimientoCompraOrdenSeguimientoHelper {
     private static final Log _log = LogFactoryUtil.getLog(RequerimientoCompraOrdenSeguimientoHelper.class);
 
     public RequerimientoCompraOrdenSeguimiento cargar(RequerimientoCompraOrden orden)
+            throws Exception {
+        RequerimientoCompraOrdenSeguimiento datos = cargarBase(orden);
+        completarContabilidad(datos, orden);
+        return datos;
+    }
+
+    public RequerimientoCompraOrdenSeguimiento cargarBase(RequerimientoCompraOrden orden)
             throws Exception {
         if (orden == null || orden.getIdOrdenCompra() <= 0
                 || orden.getRequerimiento() == null
@@ -37,6 +47,33 @@ public class RequerimientoCompraOrdenSeguimientoHelper {
         return datos;
     }
 
+    public RequerimientoCompraOrdenSeguimiento cargarContabilidad(int idRequerimiento, int idOrden)
+            throws Exception {
+        if (idRequerimiento <= 0 || idOrden <= 0) {
+            throw new IllegalArgumentException("Debe indicar la Orden de Compra y su requerimiento.");
+        }
+        List<RequerimientoCompraOrden> emitidas = buscarOrdenEmitida(idOrden);
+        if (emitidas.size() != 1 || emitidas.get(0).getIdRequerimientoCompra() != idRequerimiento
+                || emitidas.get(0).getIdOrdenCompra() != idOrden) {
+            throw new IllegalArgumentException("La Orden de Compra emitida ya no esta disponible.");
+        }
+        RequerimientoCompraOrdenSeguimiento datos = new RequerimientoCompraOrdenSeguimiento();
+        datos.setIdOrdenCompra(idOrden);
+        completarContabilidad(datos, emitidas.get(0));
+        return datos;
+    }
+
+    protected List<RequerimientoCompraOrden> buscarOrdenEmitida(int idOrden) throws Exception {
+        return RequerimientoCompraOrdenServiceUtil.buscarEmitidas(Integer.valueOf(idOrden),
+                null, null, null, ConfiguracionComprasHelper.getEstadoOrdenCompra(), 0, 2);
+    }
+
+    private void completarContabilidad(RequerimientoCompraOrdenSeguimiento datos, RequerimientoCompraOrden orden)
+            throws Exception {
+        String cuit = orden.getProveedorCuit() == null ? "" : orden.getProveedorCuit().replace("-", "").trim();
+        cargarComprobantes(datos, orden.getIdReclamoPrestacional(), cuit.matches("[0-9]{11}") ? cuit : null);
+    }
+
     public RequerimientoCompraOrdenSeguimiento guardar(int idRequerimiento,
             int idOrden, int version, Map<String, String> entrada, String usuario)
             throws Exception {
@@ -50,25 +87,7 @@ public class RequerimientoCompraOrdenSeguimientoHelper {
         cambio.setVersionEdicion(version);
         Transaccion tx = abrirTransaccion();
         try {
-            RequerimientoCompra requerimiento = tx.bloquearYObtenerRequerimiento(idRequerimiento);
-            if (requerimiento == null || !requerimiento.isActivo()
-                    || requerimiento.getIdRequerimientoCompra() != idRequerimiento) {
-                throw new IllegalArgumentException("El requerimiento ya no esta disponible.");
-            }
-            Map<String, Object> sector = requerimiento.getIdSector() == null ? null
-                    : tx.obtenerSector(requerimiento.getIdSector().intValue());
-            if (sector == null || !Boolean.TRUE.equals(sector.get("activo"))
-                    || sector.get("baja") != null) {
-                throw new IllegalArgumentException("El sector del requerimiento ya no esta disponible.");
-            }
-            int estadoOrden = ConfiguracionComprasHelper.resolverEstado("ORDEN_COMPRA",
-                    tx.getConfiguracionCompra(ConfiguracionComprasHelper.CONFIG_ESTADOS_IDS));
-            RequerimientoCompraOrden orden = tx.obtenerOrden(idRequerimiento);
-            if (requerimiento.getEstado() != estadoOrden || orden == null
-                    || orden.getIdOrdenCompra() != idOrden
-                    || orden.getIdRequerimientoCompra() != idRequerimiento) {
-                throw new IllegalArgumentException("La Orden de Compra emitida ya no esta disponible.");
-            }
+            obtenerOrdenVigente(tx, idRequerimiento, idOrden);
             RequerimientoCompraOrdenSeguimiento actual = tx.obtener(idOrden);
             if (actual != null) validarCargado(actual, idOrden);
             if (version != (actual == null ? 0 : actual.getVersionEdicion())) {
@@ -92,13 +111,82 @@ public class RequerimientoCompraOrdenSeguimientoHelper {
         } finally { tx.cerrar(); }
     }
 
+    public void guardarFechaEntrega(int idRequerimiento, int idOrden, int versionOrden,
+            String fecha, String usuario) throws Exception {
+        guardarDatosOrden(idRequerimiento, idOrden, versionOrden,
+                Collections.singletonMap("fecha_estimada_entrega", fecha), usuario);
+    }
+
+    public void guardarDatosOrden(int idRequerimiento, int idOrden, int versionOrden,
+            Map<String, String> entrada, String usuario) throws Exception {
+        String fecha = entrada == null ? null : entrada.get("fecha_estimada_entrega");
+        if (idRequerimiento <= 0 || idOrden <= 0 || versionOrden < 0
+                || versionOrden == Integer.MAX_VALUE || fecha == null) {
+            throw new IllegalArgumentException("Los datos de edicion de la Orden de Compra estan incompletos.");
+        }
+        String auditoria = texto(usuario, 100, true, "Usuario de auditoria");
+        Transaccion tx = abrirTransaccion();
+        try {
+            RequerimientoCompraOrden orden = obtenerOrdenVigente(tx, idRequerimiento, idOrden);
+            if (versionOrden != orden.getVersionEdicion()) throw conflictoOrden();
+            Map<Integer, String> cambios = Collections.emptyMap();
+            for (String campo : entrada.keySet()) {
+                if (campo != null && campo.startsWith("descripcion_")) {
+                    cambios = RequerimientoCompraOrdenHelper.descripcionesModificadas(
+                            tx.obtenerDescripcionesOrden(idRequerimiento, idOrden), entrada);
+                    break;
+                }
+            }
+            Date original = orden.getFechaEstimadaEntrega();
+            Date confirmada = RequerimientoCompraOrdenHelper.fechaEstimadaEntrega(fecha, original);
+            boolean cambioFecha = !java.util.Objects.equals(original, confirmada);
+            if (cambioFecha || !cambios.isEmpty()) {
+                if (tx.actualizarFechaEntrega(orden, confirmada, auditoria) != 1) throw conflictoOrden();
+                for (Map.Entry<Integer, String> cambio : cambios.entrySet()) {
+                    if (tx.actualizarDescripcionOrden(idOrden, cambio.getKey().intValue(),
+                            cambio.getValue(), auditoria) != 1) {
+                        throw conflictoOrden();
+                    }
+                }
+            }
+            tx.commit();
+        } catch (Exception e) {
+            try { tx.rollback(); }
+            catch (Exception rollback) { _log.error("No se pudo revertir la edicion de la Orden de Compra.", rollback); }
+            throw e;
+        } finally { tx.cerrar(); }
+    }
+
+    private RequerimientoCompraOrden obtenerOrdenVigente(Transaccion tx, int idRequerimiento,
+            int idOrden) throws Exception {
+        RequerimientoCompra requerimiento = tx.bloquearYObtenerRequerimiento(idRequerimiento);
+        if (requerimiento == null || !requerimiento.isActivo()
+                || requerimiento.getIdRequerimientoCompra() != idRequerimiento) {
+            throw new IllegalArgumentException("El requerimiento ya no esta disponible.");
+        }
+        Map<String, Object> sector = requerimiento.getIdSector() == null ? null
+                : tx.obtenerSector(requerimiento.getIdSector().intValue());
+        if (sector == null || !Boolean.TRUE.equals(sector.get("activo"))
+                || sector.get("baja") != null) {
+            throw new IllegalArgumentException("El sector del requerimiento ya no esta disponible.");
+        }
+        int estadoOrden = ConfiguracionComprasHelper.resolverEstado("ORDEN_COMPRA",
+                tx.getConfiguracionCompra(ConfiguracionComprasHelper.CONFIG_ESTADOS_IDS));
+        RequerimientoCompraOrden orden = tx.obtenerOrden(idRequerimiento);
+        if (requerimiento.getEstado() != estadoOrden || orden == null
+                || orden.getIdOrdenCompra() != idOrden
+                || orden.getIdRequerimientoCompra() != idRequerimiento) {
+            throw new IllegalArgumentException("La Orden de Compra emitida ya no esta disponible.");
+        }
+        return orden;
+    }
+
     protected RequerimientoCompraOrdenSeguimiento prepararEntrada(Map<String, String> entrada) {
         if (entrada == null) {
             throw new IllegalArgumentException("No se recibieron los datos del seguimiento de la OC.");
         }
         RequerimientoCompraOrdenSeguimiento datos = new RequerimientoCompraOrdenSeguimiento();
-        datos.setCalificacionProveedor(opcion(entrada.get("seg_calificacion"),
-                new String[] {"APTO", "PENDIENTE_ENTREGA", "NO_RESPONDE"}, "Calificacion del proveedor"));
+        datos.setCalificacionProveedor(calificacionProveedor(entrada.get("seg_calificacion")));
         datos.setObservacionesProveedor(texto(entrada.get("seg_observaciones"), 4000, false, "Observaciones del proveedor"));
         datos.setFacturaIngresada(opcion(entrada.get("seg_factura_ingresada"),
                 new String[] {"SI", "NO"}, "Factura ingresada"));
@@ -123,7 +211,7 @@ public class RequerimientoCompraOrdenSeguimientoHelper {
         if (datos.getIdOrdenCompra() != idOrden || datos.getVersionEdicion() <= 0) {
             throw new IllegalStateException("El seguimiento guardado no corresponde a la OC.");
         }
-        opcion(datos.getCalificacionProveedor(), new String[] {"APTO", "PENDIENTE_ENTREGA", "NO_RESPONDE"}, "Calificacion del proveedor");
+        calificacionProveedor(datos.getCalificacionProveedor());
         texto(datos.getObservacionesProveedor(), 4000, false, "Observaciones del proveedor");
         opcion(datos.getFacturaIngresada(), new String[] {"SI", "NO"}, "Factura ingresada");
         texto(datos.getNumeroFactura(), 100, false, "Numero de factura");
@@ -142,7 +230,7 @@ public class RequerimientoCompraOrdenSeguimientoHelper {
         }
     }
 
-    private String texto(String entrada, int maximo, boolean obligatorio, String etiqueta) {
+    private static String texto(String entrada, int maximo, boolean obligatorio, String etiqueta) {
         String valor = entrada == null ? "" : entrada.trim();
         if ((obligatorio && valor.length() == 0) || valor.length() > maximo) {
             throw new IllegalArgumentException(etiqueta + (valor.length() == 0
@@ -151,11 +239,20 @@ public class RequerimientoCompraOrdenSeguimientoHelper {
         return valor;
     }
 
-    private String opcion(String entrada, String[] permitidas, String etiqueta) {
+    static String calificacionProveedor(String entrada) {
+        return opcion(entrada, new String[] {"APTO", "PENDIENTE_ENTREGA", "NO_RESPONDE"},
+                "Calificacion del proveedor");
+    }
+
+    private static String opcion(String entrada, String[] permitidas, String etiqueta) {
         String valor = texto(entrada, 25, false, etiqueta);
         if (valor.length() == 0) return valor;
         for (String permitida : permitidas) if (permitida.equals(valor)) return valor;
         throw new IllegalArgumentException(etiqueta + " no es valido.");
+    }
+
+    private IllegalArgumentException conflictoOrden() {
+        return new IllegalArgumentException("La Orden de Compra fue modificada por otro usuario. Actualice la pantalla.");
     }
 
     private Integer identificador(String entrada, String etiqueta) {
@@ -186,6 +283,11 @@ public class RequerimientoCompraOrdenSeguimientoHelper {
 
     private IllegalArgumentException conflicto() {
         return new IllegalArgumentException("El seguimiento fue modificado por otro usuario. Actualice la pantalla.");
+    }
+
+    protected void cargarComprobantes(RequerimientoCompraOrdenSeguimiento datos, int idReclamo, String cuit)
+            throws Exception {
+        RequerimientoCompraOrdenSeguimientoServiceUtil.cargarComprobantes(datos, idReclamo, cuit);
     }
 
     protected RequerimientoCompraOrdenSeguimiento obtener(int idOrden) throws Exception {

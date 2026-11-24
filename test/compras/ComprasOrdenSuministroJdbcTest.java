@@ -42,8 +42,8 @@ public class ComprasOrdenSuministroJdbcTest {
         RequerimientoCompraOrden oc1=service.obtenerPorRequerimiento(1001),oc2=service.obtenerPorRequerimiento(1002);
         comprobar("dos OCs de fixture",oc1!=null&&oc2!=null&&oc1.getIdOrdenCompra()!=oc2.getIdOrdenCompra());
         int id1=oc1.getIdOrdenCompra(),id2=oc2.getIdOrdenCompra();
-        List<Map<String,String>> cabeceras=filas(pool,"SELECT * FROM compras.requerimiento_orden_compra ORDER BY id_orden_compra");
-        List<Map<String,String>> detalles=filas(pool,"SELECT * FROM compras.requerimiento_orden_compra_detalle ORDER BY id_orden_compra,orden");
+        List<Map<String,String>> cabeceras=filas(pool,"SELECT * FROM compras.orden_compra ORDER BY id_orden_compra");
+        List<Map<String,String>> detalles=filas(pool,"SELECT * FROM compras.orden_compra_detalle ORDER BY id_orden_compra,orden");
         List<Map<String,String>> requerimientos=filas(pool,"SELECT * FROM compras.requerimiento ORDER BY id_requerimiento");
         comprobar("primera OC aun sin gestion",service.obtenerSuministro(id1)==null);comprobar("segunda OC aun sin gestion",service.obtenerSuministro(id2)==null);
         Map<String,String> e=entrada("Primera persona");RequerimientoCompraOrdenSuministro guardada=helper.guardarSuministro(1001,id1,0,e,"gestor_jdbc");
@@ -51,32 +51,32 @@ public class ComprasOrdenSuministroJdbcTest {
         comprobar("lectura desde otra instancia",nuevaLectura!=null);igual("numero OC",Integer.valueOf(id1),Integer.valueOf(nuevaLectura.getIdOrdenCompra()));
         igual("version inicial uno",Integer.valueOf(1),Integer.valueOf(nuevaLectura.getVersionEdicion()));
         verificarCampos(e,nuevaLectura);igual("usuario alta","gestor_jdbc",nuevaLectura.getAltaUsr());comprobar("fecha alta",nuevaLectura.getAltaFecha()!=null);igual("sin modificacion inicial",null,nuevaLectura.getModiFecha());
-        Date alta=nuevaLectura.getAltaFecha();igual("una fila de gestion",Integer.valueOf(1),Integer.valueOf(filas(pool,"SELECT * FROM compras.requerimiento_orden_compra_suministro").size()));
+        Date alta=nuevaLectura.getAltaFecha();igual("una fila de gestion",Integer.valueOf(1),Integer.valueOf(filas(pool,"SELECT * FROM compras.orden_compra_suministro").size()));
         Map<String,String> segunda=new HashMap<String,String>();segunda.put("suministro_persona","Persona editada");segunda.put("suministro_pregunta_5","NO");
         guardada=helper.guardarSuministro(1001,id1,1,segunda,"editor_jdbc");nuevaLectura=new RequerimientoCompraOrdenServiceImpl().obtenerSuministro(id1);
         igual("edicion version dos",Integer.valueOf(2),Integer.valueOf(nuevaLectura.getVersionEdicion()));igual("persona editada","Persona editada",nuevaLectura.getPersonaContactada());
         comprobar("fecha borrada persiste null",nuevaLectura.getFechaContacto()==null);comprobar("medio borrado",vacio(nuevaLectura.getMedioContacto()));comprobar("detalle borrado",vacio(nuevaLectura.getDetalle()));comprobar("primera respuesta borrada",vacio(nuevaLectura.getRespuesta1()));igual("respuesta editada","NO",nuevaLectura.getRespuesta5());
         igual("alta fecha preservada",alta,nuevaLectura.getAltaFecha());igual("alta usuario preservado","gestor_jdbc",nuevaLectura.getAltaUsr());igual("usuario modificacion","editor_jdbc",nuevaLectura.getModiUsr());comprobar("fecha modificacion",nuevaLectura.getModiFecha()!=null);
-        List<Map<String,String>> antes=filas(pool,"SELECT * FROM compras.requerimiento_orden_compra_suministro ORDER BY id_orden_compra");
-        boolean fallo=false;try{helper.guardarSuministro(1001,id1,1,entrada("No persistir obsoleta"),"obsoleto");}catch(IllegalArgumentException ex){fallo=true;}comprobar("rechazo version obsoleta",fallo);igual("obsoleta no sobrescribe",antes,filas(pool,"SELECT * FROM compras.requerimiento_orden_compra_suministro ORDER BY id_orden_compra"));
-        fallo=false;try{helper.guardarSuministro(1001,id2,0,entrada("Otra OC no debe guardar"),"ajeno");}catch(IllegalArgumentException ex){fallo=true;}comprobar("rechazo OC de otro requerimiento",fallo);igual("identidad incorrecta sin cambios",antes,filas(pool,"SELECT * FROM compras.requerimiento_orden_compra_suministro ORDER BY id_orden_compra"));
+        List<Map<String,String>> antes=filas(pool,"SELECT * FROM compras.orden_compra_suministro ORDER BY id_orden_compra");
+        boolean fallo=false;try{helper.guardarSuministro(1001,id1,1,entrada("No persistir obsoleta"),"obsoleto");}catch(IllegalArgumentException ex){fallo=true;}comprobar("rechazo version obsoleta",fallo);igual("obsoleta no sobrescribe",antes,filas(pool,"SELECT * FROM compras.orden_compra_suministro ORDER BY id_orden_compra"));
+        fallo=false;try{helper.guardarSuministro(1001,id2,0,entrada("Otra OC no debe guardar"),"ajeno");}catch(IllegalArgumentException ex){fallo=true;}comprobar("rechazo OC de otro requerimiento",fallo);igual("identidad incorrecta sin cambios",antes,filas(pool,"SELECT * FROM compras.orden_compra_suministro ORDER BY id_orden_compra"));
         rollbackSql(service,pool,nuevaLectura,antes);
         concurrentes(helper,pool,1002,id2,0);
-        igual("otra OC no altera primera",antes.get(0),filas(pool,"SELECT * FROM compras.requerimiento_orden_compra_suministro WHERE id_orden_compra="+id1).get(0));
-        igual("dos OCs, dos gestiones",Integer.valueOf(2),Integer.valueOf(filas(pool,"SELECT * FROM compras.requerimiento_orden_compra_suministro").size()));
+        igual("otra OC no altera primera",antes.get(0),filas(pool,"SELECT * FROM compras.orden_compra_suministro WHERE id_orden_compra="+id1).get(0));
+        igual("dos OCs, dos gestiones",Integer.valueOf(2),Integer.valueOf(filas(pool,"SELECT * FROM compras.orden_compra_suministro").size()));
         concurrentes(helper,pool,1001,id1,2);
-        igual("gestiones no duplicadas tras actualizar",Integer.valueOf(2),Integer.valueOf(filas(pool,"SELECT * FROM compras.requerimiento_orden_compra_suministro").size()));
-        igual("cabeceras comerciales intactas",cabeceras,filas(pool,"SELECT * FROM compras.requerimiento_orden_compra ORDER BY id_orden_compra"));
-        igual("detalle comprado intacto",detalles,filas(pool,"SELECT * FROM compras.requerimiento_orden_compra_detalle ORDER BY id_orden_compra,orden"));
+        igual("gestiones no duplicadas tras actualizar",Integer.valueOf(2),Integer.valueOf(filas(pool,"SELECT * FROM compras.orden_compra_suministro").size()));
+        igual("cabeceras comerciales intactas",cabeceras,filas(pool,"SELECT * FROM compras.orden_compra ORDER BY id_orden_compra"));
+        igual("detalle comprado intacto",detalles,filas(pool,"SELECT * FROM compras.orden_compra_detalle ORDER BY id_orden_compra,orden"));
         igual("requerimientos intactos",requerimientos,filas(pool,"SELECT * FROM compras.requerimiento ORDER BY id_requerimiento"));
         encuesta(helper, service, pool, id1);
-        igual("encuesta no altera cabeceras comerciales",cabeceras,filas(pool,"SELECT * FROM compras.requerimiento_orden_compra ORDER BY id_orden_compra"));
-        igual("encuesta no altera detalle comprado",detalles,filas(pool,"SELECT * FROM compras.requerimiento_orden_compra_detalle ORDER BY id_orden_compra,orden"));
+        igual("encuesta no altera cabeceras comerciales",cabeceras,filas(pool,"SELECT * FROM compras.orden_compra ORDER BY id_orden_compra"));
+        igual("encuesta no altera detalle comprado",detalles,filas(pool,"SELECT * FROM compras.orden_compra_detalle ORDER BY id_orden_compra,orden"));
     }
     private static void encuesta(RequerimientoCompraOrdenHelper helper,
             RequerimientoCompraOrdenServiceImpl service, ComboPooledDataSource pool, int id) throws Exception {
         String historicoSql = "SELECT respuesta_1,respuesta_2,respuesta_3,respuesta_4,respuesta_5 "
-                + "FROM compras.requerimiento_orden_compra_suministro WHERE id_orden_compra=" + id;
+                + "FROM compras.orden_compra_suministro WHERE id_orden_compra=" + id;
         List<Map<String,String>> historico = filas(pool, historicoSql);
         Map<String,String> e = new HashMap<String,String>();
         e.put("suministro_recepcion", "PARCIALMENTE");
@@ -95,7 +95,7 @@ public class ComprasOrdenSuministroJdbcTest {
         s = service.obtenerSuministro(id);
         igual("concurrentes conservan recepcion nueva", "PARCIALMENTE", s.getRecepcionSuministro());
         igual("concurrentes conservan satisfaccion nueva", "MUY_INSATISFECHO", s.getSatisfaccionEntrega());
-        List<Map<String,String>> antes = filas(pool, "SELECT * FROM compras.requerimiento_orden_compra_suministro ORDER BY id_orden_compra");
+        List<Map<String,String>> antes = filas(pool, "SELECT * FROM compras.orden_compra_suministro ORDER BY id_orden_compra");
         e.put("suministro_recepcion", "NEUTRAL");
         boolean fallo = false;
         try { helper.guardarSuministro(1001, id, 6, e, "invalido_jdbc"); }
@@ -106,7 +106,7 @@ public class ComprasOrdenSuministroJdbcTest {
         catch (IllegalArgumentException ex) { fallo = true; }
         comprobar("JDBC rechaza dominio cruzado satisfaccion", fallo);
         igual("rechazos encuesta sin escritura JDBC", antes,
-                filas(pool, "SELECT * FROM compras.requerimiento_orden_compra_suministro ORDER BY id_orden_compra"));
+                filas(pool, "SELECT * FROM compras.orden_compra_suministro ORDER BY id_orden_compra"));
         historico = filas(pool, historicoSql);
         e.put("suministro_recepcion", ""); e.put("suministro_satisfaccion", "");
         helper.guardarSuministro(1001, id, 6, e, "borrado_encuesta_jdbc");
@@ -119,7 +119,7 @@ public class ComprasOrdenSuministroJdbcTest {
     private static void rollbackSql(RequerimientoCompraOrdenServiceImpl service,ComboPooledDataSource pool,RequerimientoCompraOrdenSuministro actual,List<Map<String,String>> antes)throws Exception {
         RequerimientoCompraOrdenServiceImpl.Transaccion tx=service.abrirTransaccion();boolean fallo=false;
         try{actual.setRespuesta1("VALOR_INVALIDO");tx.actualizarSuministro(actual,"sql_invalido");tx.commit();}catch(SQLException ex){fallo=true;tx.rollback();}finally{tx.cerrar();}
-        comprobar("constraint SQL rechaza respuesta",fallo);igual("fallo SQL no cambia gestion ni version",antes,filas(pool,"SELECT * FROM compras.requerimiento_orden_compra_suministro ORDER BY id_orden_compra"));
+        comprobar("constraint SQL rechaza respuesta",fallo);igual("fallo SQL no cambia gestion ni version",antes,filas(pool,"SELECT * FROM compras.orden_compra_suministro ORDER BY id_orden_compra"));
     }
     private static void concurrentes(RequerimientoCompraOrdenHelper helper,ComboPooledDataSource pool,int req,int oc,int version)throws Exception {
         CountDownLatch listos=new CountDownLatch(2),inicio=new CountDownLatch(1),fin=new CountDownLatch(2);Editor uno=new Editor(helper,req,oc,version,"concurrente_uno",listos,inicio,fin),dos=new Editor(helper,req,oc,version,"concurrente_dos",listos,inicio,fin);uno.start();dos.start();boolean preparados=listos.await(10,TimeUnit.SECONDS);inicio.countDown();if(!preparados||!fin.await(30,TimeUnit.SECONDS))throw new AssertionError("Timeout de suministro concurrente.");

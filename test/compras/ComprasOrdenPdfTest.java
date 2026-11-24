@@ -35,6 +35,14 @@ public class ComprasOrdenPdfTest {
             comprobarFinalesLargos(pdf, caso);
             comprobarIdentidadYFirmas(pdf);
             if (caso == 1) {
+                if (ocurrencias(emitida, "24/48") != 1 || emitida.indexOf("45 dias") < 0
+                        || emitida.indexOf("Envio registrado") < 0 || emitida.indexOf("Plazo registrado") < 0) {
+                    throw new Exception("El PDF debe distinguir forma de pago, plazo de entrega e indicaciones.");
+                }
+                if (ocurrencias(emitida, "OC-DESCRIPCION-EDITADA") != 1
+                        || ocurrencias(emitida, "OC-NOTA-TECNICA") != 1) {
+                    throw new Exception("La descripcion editada y la nota tecnica deben figurar una sola vez en el PDF.");
+                }
                 String afiliado = texto(pdf);
                 String[] datos = { "DOMICILIO_AFILIADO", "PROVINCIA_AFILIADO", "TELEFONO_AFILIADO", "CELULAR_AFILIADO", "EMAIL_AFILIADO@example.invalid", "Plan de prueba", "Documento de prueba", "Localidad de prueba", "1234" };
                 for (int i = 0; i < datos.length; i++) if (afiliado.indexOf(datos[i]) < 0) {
@@ -230,7 +238,7 @@ public class ComprasOrdenPdfTest {
         }
         if (caso == 4 || caso == 8) {
             String[] etiquetas = { "DOMICILIO", "CONTACTO", "CORREO",
-                    "FORMA DE PAGO", "PLAZO DE PAGO", "INSTRUCCIONES" };
+                    "FORMA DE PAGO", "PLAZO DE ENTREGA", "INSTRUCCIONES" };
             for (int i = 0; i < etiquetas.length; i++) {
                 if (contenido.toUpperCase(new java.util.Locale("es", "AR")).indexOf(etiquetas[i]) < 0) {
                     throw new Exception("Falta la etiqueta del campo vacio: " + etiquetas[i]);
@@ -290,6 +298,11 @@ public class ComprasOrdenPdfTest {
         o.setProveedorEmail("compras@example.invalid"); o.setProveedorTelefono("Telefono de prueba");
         o.setCondicion("Condicion registrada"); o.setFormaPago("Forma de pago registrada"); o.setPlazoPago("Plazo registrado");
         o.setEntrega("Entrega registrada en el requerimiento"); o.setSolicitante("Sector solicitante");
+        if (caso == 1) {
+            o.setFormaPago("45 dias");
+            o.setPlazoEntregaComparativa("24/48");
+            o.setEntrega("24/48 - Envio registrado");
+        }
         o.setConfeccionadoPor("Usuario de prueba"); o.setTelefonoCompras("Telefono interno de prueba");
         o.setPlan("Plan de prueba"); o.setIdReclamoPrestacional(456);
         o.setFechaOrdenMedica(new Date(1792713600000L)); o.setFechaRecepcion(new Date(1792713600000L));
@@ -301,6 +314,12 @@ public class ComprasOrdenPdfTest {
             d.setCantidad(Integer.valueOf(i + 1)); d.setPrecioUnitarioEstimado(new BigDecimal("1234.56"));
             d.setDescripcionItem(caso == 0 || caso == 4 || caso == 6 ? "Equipo y servicios de prueba" : "Prestacion medica de prueba con descripcion extensa para verificar la lectura completa y el crecimiento de la fila de detalle.");
             d.setObservaciones(caso == 2 ? "Observacion extensa para asegurar que el texto continua dentro de la columna, mantiene los valores unitarios y no pierde la separacion visual entre renglones." : "Observacion de prueba");
+            if (caso == 1 && i == 0) {
+                d.setTipoItem("NOMENCLADOR");
+                d.setDescripcionItem("OC-DESCRIPCION-EDITADA");
+                d.setDescripcionNomenclador("OC-DESCRIPCION-EDITADA");
+                d.setObservaciones("OC-NOTA-TECNICA");
+            }
             detalles.add(d);
         }
         if (caso == 3) {

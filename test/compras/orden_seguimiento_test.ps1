@@ -1,4 +1,4 @@
-param([string]$EvidencePath = '', [string]$TestDatabase = '', [ValidateRange(1,65535)][int]$TestPort = 55451)
+param([string]$EvidencePath = '', [string]$TestDatabase = '', [ValidateRange(1,65535)][int]$TestPort = 55451, [string]$TestDatabaseContable = '')
 $ErrorActionPreference = 'Stop'
 $repoPath = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..\..'))
 Set-Location -LiteralPath $repoPath
@@ -6,6 +6,7 @@ $root = (git rev-parse --show-toplevel).Trim()
 $origin = (git remote get-url origin).Trim()
 if ($LASTEXITCODE -ne 0 -or $root -ne 'C:/wsmolineros/ext' -or $origin -ne 'https://github.com/JerePrograma/molineros.git') { throw 'Repositorio o ruta incorrectos.' }
 if ($TestDatabase.Length -gt 0 -and ($TestDatabase -notmatch '^compras_orden_test_edicion_[a-z0-9_]+$' -or $TestPort -eq 5432)) { throw 'Se requiere base y puerto exclusivos de pruebas aisladas.' }
+if ($TestDatabaseContable -and ($TestDatabaseContable -cnotmatch '^compras_orden_test_contable_[a-z0-9_]+$' -or $TestPort -eq 5432)) { throw 'Se requiere una base contable de pruebas local en un puerto exclusivo.' }
 if ($EvidencePath -eq '') { $EvidencePath = Join-Path $repoPath '.codex\artifacts\orden-seguimiento-20261106' }
 $classOutput = Join-Path $EvidencePath 'classes'
 New-Item -ItemType Directory -Path $classOutput -Force | Out-Null
@@ -36,6 +37,7 @@ $sources = @(
  'test\compras\fixtures\datos\ComprasFuenteDatosFixture.java',
  'test\compras\ComprasOrdenSeguimientoTest.java',
  'test\compras\ComprasOrdenSeguimientoActionTest.java',
+ 'test\compras\ComprasOrdenContableJdbcTest.java',
  'test\compras\ComprasOrdenSeguimientoJdbcTest.java'
 ) | ForEach-Object { Join-Path $repoPath $_ }
 $sourcepath = @('ext-impl\src','ext-service\src','ext-web\docroot\WEB-INF\src') | ForEach-Object { Join-Path $repoPath $_ }
@@ -45,9 +47,11 @@ $compileExit = $LASTEXITCODE
 if ($compileExit -ne 0) { $compiled | Write-Output; throw ('javac fallo: ' + $compileExit) }
 $tests = @('ComprasOrdenSeguimientoTest','ComprasOrdenSeguimientoActionTest')
 if ($TestDatabase.Length -gt 0) { $tests += 'ComprasOrdenSeguimientoJdbcTest' }
+if ($TestDatabaseContable) { $tests += 'ComprasOrdenContableJdbcTest' }
 foreach ($test in $tests) {
     $runArgs = @('-Djava.awt.headless=true', ('-Dcompras.test.port=' + $TestPort), '-cp', $classpath, $test)
     if ($test -eq 'ComprasOrdenSeguimientoJdbcTest') { $runArgs += $TestDatabase }
+    if ($test -eq 'ComprasOrdenContableJdbcTest') { $runArgs += @($TestDatabaseContable, (Join-Path $PSScriptRoot 'fixtures\datos\orden_contable.sql')) }
     $result = @(& 'C:\Program Files\Java\jdk1.8.0_251\bin\java.exe' @runArgs 2>&1 | ForEach-Object { $_.ToString() })
     $runExit = $LASTEXITCODE
     [IO.File]::WriteAllLines((Join-Path $EvidencePath ($test + '.log')), ($result + ('java_exit=' + $runExit)), $latin)

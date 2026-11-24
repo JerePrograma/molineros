@@ -129,8 +129,11 @@ public class RequerimientoCompraOrdenPdfHelper {
         parametros.put("PROVEEDOR_TELEFONO", texto(orden.getProveedorTelefono()));
         parametros.put("PROVEEDOR_EMAIL", texto(orden.getProveedorEmail()));
         parametros.put("PROVEEDOR_DOMICILIO", texto(orden.getProveedorDomicilio()));
-        parametros.put("FORMA_PAGO", texto(orden.getFormaPago()));
-        parametros.put("PLAZO_PAGO", texto(orden.getPlazoPago()));
+        String formaPago = texto(orden.getFormaPago());
+        String plazoPago = texto(orden.getPlazoPago());
+        parametros.put("FORMA_PAGO", formaPago);
+        parametros.put("PLAZO_ENTREGA", texto(orden.getPlazoEntrega()));
+        parametros.put("PLAZO_PAGO", plazoPago.equals(formaPago) ? "" : plazoPago);
         parametros.put("CONTACTO_EMISOR", texto(orden.getTelefonoCompras()));
         parametros.put("CONDICION", texto(orden.getCondicion()));
         parametros.put("SOLICITANTE_NOMBRE", texto(orden.getSolicitante()));
@@ -158,7 +161,7 @@ public class RequerimientoCompraOrdenPdfHelper {
         parametros.put("FECHA_ENTREGA", paraAutorizacion ? "Pendiente de confirmacion"
                 : orden.getFechaEstimadaEntrega() == null ? ""
                         : fechas.format(orden.getFechaEstimadaEntrega()));
-        parametros.put("ENTREGA_TEXTO", texto(orden.getEntrega()));
+        parametros.put("ENTREGA_TEXTO", texto(orden.getIndicacionesEntrega()));
         parametros.put("OBSERVACIONES_TEXTO", texto(orden.getObservaciones()));
         List<Map<String, Object>> filas = new ArrayList<Map<String, Object>>();
         BigDecimal subtotal = BigDecimal.ZERO;

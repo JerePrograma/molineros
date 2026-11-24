@@ -37,7 +37,7 @@ public class ComprasOrdenSuministroTest {
     private static int checks;
     public static void main(String[] args) throws Exception {
         ComprasFuenteDatosFixture configuracion=new ComprasFuenteDatosFixture();configuracion.cargarConfiguracionPrueba();configuracion.instalar();
-        carga(); validaciones(); guardado(); encuesta(); action();
+        carga(); validaciones(); guardado(); encuesta(); calificacion(); action();
         System.out.println("COMPRAS_ORDEN_SUMINISTRO_OFFLINE_OK checks=" + checks);
         System.out.println("Sin base, portal ni datos reales; validaciones y coordinacion productivas.");
     }
@@ -175,6 +175,34 @@ public class ComprasOrdenSuministroTest {
         comprobar("carga rechaza satisfaccion corrupta", fallo);
     }
 
+    private static void calificacion() throws Exception {
+        Modelo m = new Modelo();
+        Map<String,String> e = entradaEncuesta("SI", "SATISFECHO");
+        e.put("suministro_calificacion", "APTO");
+        rechazo("calificacion sin version", m, 40, 900, 0, e);
+        e.put("version_seguimiento", "0");
+        e.put("suministro_calificacion", "DESCONOCIDO");
+        rechazo("calificacion fuera de catalogo", m, 40, 900, 0, e);
+        e.put("suministro_calificacion", "PENDIENTE_ENTREGA");
+        m.guardarSuministro(40, 900, 0, e, "indicom");
+        igual("alta de calificacion", "PENDIENTE_ENTREGA", m.calificacion);
+        e.put("version_seguimiento", "1");
+        e.put("suministro_calificacion", "APTO");
+        m.guardarSuministro(40, 900, 1, e, "indicom");
+        igual("edicion de calificacion", "APTO", m.calificacion);
+        Map<String,Object> antes = new HashMap<String,Object>(m.fila);
+        e.put("suministro_calificacion", "NO_RESPONDE");
+        e.put("suministro_recepcion", "NO");
+        boolean conflicto = false;
+        try { m.guardarSuministro(40, 900, 2, e, "indicom"); }
+        catch (IllegalArgumentException ex) { conflicto = true; }
+        comprobar("calificacion obsoleta rechazada", conflicto);
+        igual("conflicto revierte la encuesta", antes, m.fila);
+        igual("conflicto conserva calificacion", "APTO", m.calificacion);
+        m.guardarSuministro(40, 900, 2, entrada(), "indicom");
+        igual("formulario anterior conserva calificacion", "APTO", m.calificacion);
+    }
+
     static Map<String, String> entradaEncuesta(String recepcion, String satisfaccion) {
         Map<String, String> e = new HashMap<String, String>();
         e.put("suministro_recepcion", recepcion); e.put("suministro_satisfaccion", satisfaccion);
@@ -196,9 +224,19 @@ public class ComprasOrdenSuministroTest {
         }
         Accion encuestaAction = new Accion(new String[]{"GESTION_COMPRAS"});
         Peticion encuestaPeticion = peticion();
+        encuestaPeticion.parametros.put("suministro_calificacion", "APTO");
+        encuestaPeticion.parametros.put("version_seguimiento", "3");
         encuestaPeticion.parametros.put("suministro_recepcion", "PARCIALMENTE");
         encuestaPeticion.parametros.put("suministro_satisfaccion", "MUY_INSATISFECHO");
         token(encuestaPeticion); encuestaAction.ejecutar(encuestaPeticion);
+        igual("Action calificacion", "APTO", encuestaAction.modelo.entrada.get("suministro_calificacion"));
+        igual("Action version de la calificacion", "3", encuestaAction.modelo.entrada.get("version_seguimiento"));
+        comprobar("Gestion puede gestionar suministro sin editar la fecha",
+                RequerimientoCompraOrdenAction.puedeGestionarSuministro(encuestaAction.usuario)
+                && !RequerimientoCompraOrdenAction.puedeEditar(encuestaAction.usuario));
+        User lector = new Accion(new String[]{"INDICOM_COMPRAS"}).usuario;
+        comprobar("Indicom conserva la consulta", RequerimientoCompraOrdenAction.puedeConsultar(lector));
+        comprobar("Indicom no puede guardar el suministro", !RequerimientoCompraOrdenAction.puedeGestionarSuministro(lector));
         igual("Action nueva recepcion", "PARCIALMENTE", encuestaAction.modelo.entrada.get("suministro_recepcion"));
         igual("Action nueva satisfaccion", "MUY_INSATISFECHO", encuestaAction.modelo.entrada.get("suministro_satisfaccion"));
         encuestaAction = new Accion(new String[]{"GESTION_COMPRAS"}); encuestaPeticion = peticion();
@@ -206,7 +244,8 @@ public class ComprasOrdenSuministroTest {
         encuestaAction.ejecutar(encuestaPeticion);
         comprobar("Action distingue parametro presente vacio", encuestaAction.modelo.entrada.containsKey("suministro_recepcion"));
         comprobar("Action conserva parametro ausente", !encuestaAction.modelo.entrada.containsKey("suministro_satisfaccion"));
-        String[][] rechazados={{"ABM_COMPRAS"},{"VIEW_COMPRAS"},{"GESTION_COMPRAS_OTRO"},{}};
+        String[][] rechazados={{"INDICOM_COMPRAS"},{"ABM_COMPRAS"},{"ABM_COMPRAS","INDICOM_COMPRAS"},
+                {"VIEW_COMPRAS"},{"GESTION_COMPRAS_OTRO"},{}};
         for(int i=0;i<rechazados.length;i++){Accion a=new Accion(rechazados[i]);Peticion p=peticion();token(p);a.ejecutar(p);igual("Action rol rechazado "+i,Integer.valueOf(0),Integer.valueOf(a.modelo.guardados));comprobar("Action informa error permiso "+i,p.atributos.get("ordenSuministroError")!=null||p.atributos.get("ordenCompraError")!=null);}
         Accion a=new Accion(new String[]{"GESTION_COMPRAS"});Peticion p=peticion();a.ejecutar(p);igual("Action token omitido",Integer.valueOf(0),Integer.valueOf(a.modelo.guardados));
         p=peticion();p.parametros.put(RequerimientoCompraGuardadoToken.PARAMETRO,"desconocido");a.ejecutar(p);igual("Action token desconocido",Integer.valueOf(0),Integer.valueOf(a.modelo.guardados));
@@ -229,6 +268,8 @@ public class ComprasOrdenSuministroTest {
 
     private static class Modelo extends RequerimientoCompraOrdenHelper {
         RequerimientoCompra r=new RequerimientoCompra();RequerimientoCompraOrden orden=new RequerimientoCompraOrden();
+        String calificacion;
+        int versionCalificacion;
         Map<String,Object> fila;boolean sectorActivo=true;boolean falloEscritura;int escrituras;int commits;int rollbacks;int cierres;
         Modelo()throws Exception{r.setIdRequerimientoCompra(40);r.setSectorId(Integer.valueOf(1));r.setEstado(45);orden.setIdOrdenCompra(900);orden.setIdRequerimientoCompra(40);orden.setRequerimiento(r);ComprasFuenteDatosFixture f=new ComprasFuenteDatosFixture();f.cargarConfiguracionPrueba();f.instalar();}
         protected RequerimientoCompraOrdenSuministro obtenerSuministro(int id)throws Exception{return convertir(fila);}
@@ -241,24 +282,34 @@ public class ComprasOrdenSuministroTest {
         private Object sentencia(final String sql,boolean call){return Proxy.newProxyInstance(getClass().getClassLoader(),new Class[]{call?CallableStatement.class:PreparedStatement.class},new InvocationHandler(){final Map<Integer,Object> p=new HashMap<Integer,Object>();public Object invoke(Object x,Method m,Object[] a)throws Throwable{String n=m.getName();if(n.startsWith("set")&&a!=null&&a.length>1)p.put((Integer)a[0],n.equals("setNull")?null:a[1]);if(n.equals("execute"))return Boolean.TRUE;if(n.equals("executeQuery"))return leer(sql,p);if(n.equals("executeUpdate"))return Integer.valueOf(escribir(sql,p));return vacioTipo(m.getReturnType());}});}
         private ResultSet leer(String sql,Map<Integer,Object> p)throws Exception{
             List<Map<String,Object>> rows=new ArrayList<Map<String,Object>>();
-            if(sql.indexOf("FROM compras.requerimiento_orden_compra_suministro")>=0){if(fila!=null)rows.add(new HashMap<String,Object>(fila));}
-            else if(sql.startsWith("SELECT activo,baja_fecha"))rows.add(fila("activo",Boolean.valueOf(sectorActivo)));
-            else if(sql.startsWith("SELECT o.id_orden_compra,o.id_requerimiento")){if(orden.getIdOrdenCompra()>0)rows.add(fila("id_orden_compra",Integer.valueOf(orden.getIdOrdenCompra()),"id_requerimiento",Integer.valueOf(orden.getIdRequerimientoCompra()),"version_edicion",Integer.valueOf(0),"tipo_documento",Integer.valueOf(3)));}
-            else if(sql.startsWith("SELECT od.id_requerimiento_detalle")){}
-            else if(sql.startsWith("SELECT fecha_documento FROM compras.requerimiento_presupuesto")){}
-            else if(sql.indexOf("FOR UPDATE")>=0)rows.add(fila("1",Integer.valueOf(40)));
+            if (sql.indexOf("compras.insertar_orden_")>=0 || sql.indexOf("compras.actualizar_orden_")>=0) rows.add(fila("1", Integer.valueOf(escribir(sql,p))));
+            else if(sql.indexOf("compras.orden_suministro(")>=0){if(fila!=null)rows.add(new HashMap<String,Object>(fila));}
+            else if(sql.indexOf("compras.orden_bloquear_sector(") >= 0)rows.add(fila("activo",Boolean.valueOf(sectorActivo)));
+            else if(sql.indexOf("compras.orden_por_requerimiento(") >= 0){if(orden.getIdOrdenCompra()>0)rows.add(fila("id_orden_compra",Integer.valueOf(orden.getIdOrdenCompra()),"id_requerimiento",Integer.valueOf(orden.getIdRequerimientoCompra()),"version_edicion",Integer.valueOf(0),"tipo_documento",Integer.valueOf(3)));}
+            else if(sql.indexOf("compras.orden_detalles(") >= 0
+                    || sql.indexOf("compras.orden_descripciones_prestaciones(") >= 0){}
+            else if(sql.indexOf("compras.orden_fechas_documento(") >= 0){}
+            else if(sql.indexOf("compras.bloquear_filas_orden(")>=0)rows.add(fila("1",Integer.valueOf(40)));
             else throw new SQLException("Lectura inesperada de fixture suministro: "+sql);
             final List<Map<String,Object>> datos=rows;
             return(ResultSet)Proxy.newProxyInstance(getClass().getClassLoader(),new Class[]{ResultSet.class},new InvocationHandler(){int i=-1;boolean nulo;public Object invoke(Object p,Method m,Object[] a)throws Throwable{String n=m.getName();if(n.equals("next"))return Boolean.valueOf(++i<datos.size());if(n.equals("wasNull"))return Boolean.valueOf(nulo);if(n.startsWith("get")){Object v=datos.get(i).get(String.valueOf(a[0]));nulo=v==null;if(n.equals("getInt"))return Integer.valueOf(v==null?0:((Number)v).intValue());if(n.equals("getBoolean"))return Boolean.valueOf(Boolean.TRUE.equals(v));if(n.equals("getDate")&&v!=null)return new java.sql.Date(((Date)v).getTime());if(n.equals("getTimestamp")&&v!=null)return new Timestamp(((Date)v).getTime());return v;}return vacioTipo(m.getReturnType());}});
         }
         private int escribir(String sql,Map<Integer,Object> p)throws Exception{
             if(falloEscritura)throw new SQLException("Fallo SQL sintetico suministro","22001");
-            if(sql.startsWith("INSERT INTO compras.requerimiento_orden_compra_suministro")){
+            if(sql.indexOf("compras.insertar_orden_suministro(") >= 0){
                 escrituras++;fila=fila("id_orden_compra",p.get(Integer.valueOf(1)),"alta_fecha",new Date(),"alta_usr",p.get(Integer.valueOf(13)),"version_edicion",Integer.valueOf(1));asignar(p,2);return 1;
             }
-            if(sql.startsWith("UPDATE compras.requerimiento_orden_compra_suministro")){
+            if(sql.indexOf("compras.actualizar_orden_suministro(") >= 0){
                 if(fila==null||!fila.get("version_edicion").equals(p.get(Integer.valueOf(14))))return 0;
                 escrituras++;asignar(p,1);fila.put("modi_usr",p.get(Integer.valueOf(12)));fila.put("modi_fecha",new Date());fila.put("version_edicion",Integer.valueOf(((Integer)fila.get("version_edicion")).intValue()+1));return 1;
+            }
+            if (sql.indexOf("compras.insertar_orden_calificacion(") >= 0
+                    || sql.indexOf("compras.actualizar_orden_calificacion(") >= 0) {
+                int version = p.containsKey(Integer.valueOf(4)) ? ((Integer)p.get(Integer.valueOf(4))).intValue() : 0;
+                if (version != versionCalificacion) return 0;
+                calificacion = (String)p.get(Integer.valueOf(1));
+                versionCalificacion++;
+                return 1;
             }
             throw new SQLException("Escritura inesperada de fixture suministro.");
         }

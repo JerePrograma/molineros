@@ -1,7 +1,10 @@
-param([string]$EvidenceName = 'offline', [string]$TestDatabase = '', [ValidateRange(1, 65535)][int]$TestPort = 5432, [switch]$TestSuministro)
+param([string]$EvidenceName = 'offline', [string]$TestDatabase = '', [ValidateRange(1, 65535)][int]$TestPort = 5432, [switch]$TestSuministro, [string]$EvidencePath = '')
 $ErrorActionPreference = 'Stop'
 $repoPath = [System.IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..\..'))
-$artifactPath = Join-Path $repoPath ('output\orden-compra-qa\' + $EvidenceName)
+$artifactPath = $EvidencePath
+if ($artifactPath -eq '') {
+    $artifactPath = Join-Path $repoPath ('output\orden-compra-qa\' + $EvidenceName)
+}
 $classOutput = Join-Path $artifactPath 'classes'
 $latinEncoding = [System.Text.Encoding]::GetEncoding(28591)
 $initialHead = (& git -C $repoPath rev-parse HEAD).Trim()
@@ -25,6 +28,10 @@ $sources = @(
     'ext-impl\src\ar\com\ospim\compras\requerimientos\action\RequerimientoCompraRenderActionUtil.java',
     'ext-impl\src\ar\com\ospim\compras\requerimientos\beans\RequerimientoCompraOrden.java',
     'ext-impl\src\ar\com\ospim\compras\requerimientos\helper\RequerimientoCompraOrdenHelper.java',
+    'ext-impl\src\ar\com\ospim\compras\requerimientos\beans\RequerimientoCompraOrdenSeguimiento.java',
+    'ext-impl\src\ar\com\ospim\compras\requerimientos\helper\RequerimientoCompraOrdenSeguimientoHelper.java',
+    'ext-impl\src\ar\com\ospim\compras\requerimientos\service\RequerimientoCompraOrdenSeguimientoServiceUtil.java',
+    'ext-impl\src\ar\com\ospim\compras\requerimientos\service\RequerimientoCompraOrdenSeguimientoServiceImpl.java',
     'ext-impl\src\ar\com\ospim\compras\requerimientos\helper\RequerimientoCompraOrdenPdfHelper.java',
     'ext-impl\src\ar\com\ospim\compras\requerimientos\service\RequerimientoCompraOrdenServiceImpl.java',
     'ext-impl\src\ar\com\ospim\compras\requerimientos\service\RequerimientoCompraOrdenServiceUtil.java',
