@@ -3,6 +3,7 @@ package ar.com.ospim.farmaciaOspim.services;
 import java.math.BigDecimal;
 import java.sql.CallableStatement;
 import java.sql.Connection;
+import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Timestamp;
@@ -12,15 +13,95 @@ import java.util.List;
 
 import ar.com.ospim.farmaciaOspim.beans.ImportacionVademecumAdmifarm;
 import ar.com.ospim.farmaciaOspim.beans.ImportacionVademecumAdmifarm.Registro;
+import ar.com.ospim.farmaciaOspim.beans.ImportacionVademecumAdmifarm.Resumen;
 import ar.com.ospim.util.ConnectionHelper;
 
 import com.liferay.portal.kernel.log.Log;
 import com.liferay.portal.kernel.log.LogFactoryUtil;
+import com.liferay.portal.kernel.util.StringUtil;
 
 public class VademecumAdmifarmServiceImpl implements VademecumAdmifarmService {
 
     private static final Log log =
             LogFactoryUtil.getLog(VademecumAdmifarmServiceImpl.class);
+
+    private String tablaVigente(String tipo) {
+        if ("ampliado".equals(tipo)) {
+            return "public.vademecum_admifarm_ampliado";
+        }
+        if ("pmo".equals(tipo)) {
+            return "public.vademecum_admifarm_pmo";
+        }
+        throw new IllegalArgumentException("El tipo de Vademecum no es valido.");
+    }
+
+    public List<Registro> getRegistrosVigentes(String tipo) throws Exception {
+        String[] columnas = ImportacionVademecumAdmifarm.getColumnas(tipo);
+        String campos = StringUtil.merge(columnas);
+        String sql = "SELECT " + campos + " FROM " + tablaVigente(tipo)
+                + " ORDER BY " + campos + " LIMIT 65536";
+        Connection con = null;
+        PreparedStatement stmt = null;
+        try {
+            con = ConnectionHelper.getConnection();
+            if (con == null) {
+                throw new SQLException("No se obtuvo conexion a la base de datos.");
+            }
+            stmt = con.prepareStatement(sql);
+            ResultSet rs = stmt.executeQuery();
+            List<Registro> registros = new ArrayList<Registro>();
+            while (rs.next()) {
+                if (registros.size() == 65535) {
+                    throw new IllegalArgumentException("El vigente excede el limite de filas del formato .xls.");
+                }
+                registros.add(leerRegistro(rs, columnas));
+            }
+            return registros;
+        } finally {
+            ConnectionHelper.cerrar(stmt, con);
+        }
+    }
+
+    public List<Resumen> getListado(String tipo) throws Exception {
+        String columnas = StringUtil.merge(ImportacionVademecumAdmifarm.getColumnas(tipo));
+        String tabla = tablaVigente(tipo);
+        String historico = tabla + "_historico";
+
+        // El vigente no tiene fecha propia. Con igual cantidad, EXCEPT ALL comprueba
+        // que la ultima carga contiene todas sus filas, incluidos nulos y repetidos.
+        String sql = "WITH cargas AS ("
+                + " SELECT alta_fecha AS fecha, count(*) AS cantidad FROM " + historico
+                + " WHERE alta_fecha IS NOT NULL GROUP BY alta_fecha"
+                + "), ultima AS (SELECT fecha, cantidad FROM cargas ORDER BY fecha DESC LIMIT 1),"
+                + " actual AS ("
+                + " SELECT v.cantidad, CASE WHEN v.cantidad = u.cantidad AND NOT EXISTS ("
+                + " SELECT " + columnas + " FROM " + tabla
+                + " EXCEPT ALL SELECT " + columnas + " FROM " + historico + " WHERE alta_fecha = u.fecha"
+                + " ) THEN u.fecha END AS fecha"
+                + " FROM (SELECT count(*) AS cantidad FROM " + tabla + ") v LEFT JOIN ultima u ON true"
+                + ") SELECT true AS es_actual, fecha, cantidad FROM actual"
+                + " UNION ALL SELECT false, c.fecha, c.cantidad FROM cargas c CROSS JOIN actual a"
+                + " WHERE c.fecha IS DISTINCT FROM a.fecha ORDER BY es_actual DESC, fecha DESC";
+
+        Connection con = null;
+        PreparedStatement stmt = null;
+        try {
+            con = ConnectionHelper.getConnection();
+            if (con == null) {
+                throw new SQLException("No se obtuvo conexion a la base de datos.");
+            }
+            stmt = con.prepareStatement(sql);
+            ResultSet rs = stmt.executeQuery();
+            List<Resumen> listado = new ArrayList<Resumen>();
+            while (rs.next()) {
+                listado.add(new Resumen(rs.getBoolean("es_actual"),
+                        rs.getTimestamp("fecha"), rs.getLong("cantidad")));
+            }
+            return listado;
+        } finally {
+            ConnectionHelper.cerrar(stmt, con);
+        }
+    }
 
     public List<Object[]> getImportaciones(String tipo) throws Exception {
         Connection con = null;
@@ -224,31 +305,13 @@ public class VademecumAdmifarmServiceImpl implements VademecumAdmifarmService {
             String tipo) throws SQLException {
         ImportacionVademecumAdmifarm importacion =
                 new ImportacionVademecumAdmifarm();
-        boolean ampliado = "ampliado".equals(tipo);
+        String[] columnas = ImportacionVademecumAdmifarm.getColumnas(tipo);
 
         while (rs.next()) {
             importacion.setFecha(rs.getTimestamp("fecha"));
             importacion.setFechaAnterior(rs.getTimestamp("fecha_anterior"));
 
-            String[] valores;
-            if (ampliado) {
-                valores = new String[] {
-                        rs.getString("nombre"),
-                        rs.getString("presentacion"),
-                        rs.getString("accion"),
-                        rs.getString("monodroga"),
-                        rs.getString("laboratorio"),
-                        rs.getString("tipo_venta") };
-            } else {
-                valores = new String[] {
-                        rs.getString("nombre"),
-                        rs.getString("monodroga"),
-                        rs.getString("presentacion"),
-                        rs.getString("accion"),
-                        rs.getString("laboratorio") };
-            }
-
-            Registro registro = new Registro(rs.getBigDecimal("registro"), valores);
+            Registro registro = leerRegistro(rs, columnas);
             if (rs.getBoolean("anterior")) {
                 importacion.getAnteriores().add(registro);
             } else {
@@ -260,6 +323,14 @@ public class VademecumAdmifarmServiceImpl implements VademecumAdmifarmService {
             throw new SQLException("La consulta no devolvio la importacion solicitada.");
         }
         return importacion;
+    }
+
+    private Registro leerRegistro(ResultSet rs, String[] columnas) throws SQLException {
+        String[] valores = new String[columnas.length - 1];
+        for (int i = 1; i < columnas.length; i++) {
+            valores[i - 1] = rs.getString(columnas[i]);
+        }
+        return new Registro(rs.getBigDecimal("registro"), valores);
     }
 
     private void cerrar(Connection con, CallableStatement stmt, ResultSet rs,

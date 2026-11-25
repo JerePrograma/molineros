@@ -57,6 +57,31 @@ public class ImportacionVademecumAdmifarm {
         throw new IllegalArgumentException("El tipo de Vademecum no es valido.");
     }
 
+    public static class Resumen {
+
+        private final boolean actual;
+        private final Timestamp fecha;
+        private final long cantidad;
+
+        public Resumen(boolean actual, Timestamp fecha, long cantidad) {
+            this.actual = actual;
+            this.fecha = fecha;
+            this.cantidad = cantidad;
+        }
+
+        public boolean isActual() {
+            return actual;
+        }
+
+        public Timestamp getFecha() {
+            return fecha;
+        }
+
+        public long getCantidad() {
+            return cantidad;
+        }
+    }
+
     public static class Registro {
 
         private BigDecimal registro;

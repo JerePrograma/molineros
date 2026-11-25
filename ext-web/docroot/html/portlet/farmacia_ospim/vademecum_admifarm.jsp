@@ -4,6 +4,7 @@
 <%@ page import="java.sql.Timestamp" %>
 <%@ page import="java.util.Collections" %>
 <%@ page import="java.util.List" %>
+<%@ page import="ar.com.ospim.farmaciaOspim.beans.ImportacionVademecumAdmifarm.Resumen" %>
 <%@ page import="ar.com.ospim.farmaciaOspim.helper.VademecumAdmifarmHelper" %>
 <%@ page import="ar.com.ospim.farmaciaOspim.services.VademecumAdmifarmServiceUtil" %>
 <%@ page import="com.liferay.portal.kernel.util.HtmlUtil" %>
@@ -24,19 +25,19 @@ String exitoVademecum = (String) SessionMessages.get(renderRequest, "vademecum-i
 <div id="<portlet:namespace />vademecumAdmifarm">
 <%
 String[] tiposVademecum = { "ampliado", "pmo" };
-SimpleDateFormat formatoFecha = new SimpleDateFormat("dd/MM/yyyy");
+SimpleDateFormat formatoFecha = new SimpleDateFormat("dd/MM/yyyy HH:mm");
 
 for (String tipoVademecum : tiposVademecum) {
     String tituloVademecum = "ampliado".equals(tipoVademecum) ? "Ampliado" : "PMO";
-    List<Object[]> importaciones = Collections.emptyList();
+    List<Resumen> listado = Collections.emptyList();
     boolean errorConsulta = false;
 
     try {
-        importaciones = VademecumAdmifarmServiceUtil.getImportaciones(tipoVademecum);
+        listado = VademecumAdmifarmServiceUtil.getListado(tipoVademecum);
     } catch (Exception e) {
         errorConsulta = true;
         LogFactoryUtil.getLog("farmacia.vademecum_admifarm").error(
-                "Error consultando historico " + tipoVademecum, e);
+                "Error consultando Vademecum actual e historico " + tipoVademecum, e);
     }
 
     String tokenVademecum = VademecumAdmifarmHelper.obtenerToken(
@@ -69,7 +70,7 @@ for (String tipoVademecum : tiposVademecum) {
                                     </label>
                                 </td>
                                 <td>
-                                    <input type="file" name="archivo" accept=".xls,.xlsx"
+                                    <input type="file" name="archivo" accept=".xlsx"
                                         id="<portlet:namespace />archivo_<%= tipoVademecum %>" />
                                 </td>
                                 <td>
@@ -93,64 +94,74 @@ for (String tipoVademecum : tiposVademecum) {
                         </div>
                     </td>
                     <td style="vertical-align: top; width: 55%;">
-                        <table style="width: 100%;">
-                            <tr>
-                                <td><label>Listado de Vademecum <%= tituloVademecum %> importados:</label></td>
-                            </tr>
-                            <tr><td>&nbsp;</td></tr>
-                            <% if (errorConsulta) { %>
-                                <tr><td>No se pudo consultar el historico. Vuelva a intentar.</td></tr>
-                            <% } else if (importaciones.isEmpty()) { %>
-                                <tr><td>No hay archivos subidos.</td></tr>
-                            <% } else { %>
-                                <tr><td>Mostrando <%= importaciones.size() %> resultados.</td></tr>
-                                <tr><td>&nbsp;</td></tr>
-                                <tr>
-                                    <td>
-                                        <table class="vademecum-tabla">
-                                            <thead>
-                                                <tr>
-                                                    <th>Fecha Importaci&oacute;n</th>
-                                                    <th>Cantidad de registros</th>
-                                                    <th>Descargar</th>
-                                                </tr>
-                                            </thead>
-                                            <tbody>
-                                            <%
-                                            int numeroFila = 0;
-                                            for (Object[] importacion : importaciones) {
-                                                Timestamp fechaImportacion = (Timestamp) importacion[0];
-                                                String claseFila = numeroFila++ % 2 == 0
-                                                        ? "vademecum-fila-par" : "vademecum-fila-impar";
-                                            %>
+                        <% if (errorConsulta) { %>
+                            No se pudo consultar el Vadem&eacute;cum <%= tituloVademecum %>.
+                        <% } else { %>
+                            <% if (listado.size() > 1) { %>
+                                <input type="checkbox" class="vademecum-ver-historico"
+                                    id="<portlet:namespace />historial_<%= tipoVademecum %>"
+                                    aria-controls="<portlet:namespace />listado_<%= tipoVademecum %>" />
+                                <label for="<portlet:namespace />historial_<%= tipoVademecum %>">Ver hist&oacute;rico</label>
+                            <% } %>
+                            <table class="vademecum-tabla" id="<portlet:namespace />listado_<%= tipoVademecum %>">
+                                <thead>
+                                    <tr>
+                                        <th scope="col">Versi&oacute;n</th>
+                                        <th scope="col">Fecha de carga</th>
+                                        <th scope="col">Cantidad de registros</th>
+                                        <th scope="col">Descarga</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                <%
+                                int numeroFila = 0;
+                                for (Resumen fila : listado) {
+                                    Timestamp fecha = fila.getFecha();
+                                    String claseFila = numeroFila++ % 2 == 0
+                                            ? "vademecum-fila-par" : "vademecum-fila-impar";
+                                %>
+                                    <tr class="<%= claseFila %><%= fila.isActual() ? "" : " vademecum-historico" %>">
+                                        <td>
+                                            <% if (fila.isActual()) { %>
+                                                <strong>Actual</strong>
+                                            <% } else { %>
+                                                Hist&oacute;rico
+                                            <% } %>
+                                        </td>
+                                        <td title="<%= fecha == null ? "" : fecha.toString() %>">
+                                            <%= fecha == null ? "Sin fecha registrada" : formatoFecha.format(fecha) %>
+                                        </td>
+                                        <td><%= fila.getCantidad() %></td>
+                                        <td>
+                                            <% if (fila.isActual()) { %>
+                                                <portlet:actionURL var="descargarActualURL"
+                                                    windowState="<%= LiferayWindowState.MAXIMIZED.toString() %>">
+                                                    <portlet:param name="struts_action"
+                                                        value="/farmaciaospim/vademecum_admifarm" />
+                                                    <portlet:param name="operacion" value="descargarActual" />
+                                                    <portlet:param name="tipo" value="<%= tipoVademecum %>" />
+                                                </portlet:actionURL>
+                                                <a href="<%= descargarActualURL %>">Descargar actual</a>
+                                            <% } %>
+                                            <% if (fecha != null) { %>
                                                 <portlet:actionURL var="descargarVademecumURL"
                                                     windowState="<%= LiferayWindowState.MAXIMIZED.toString() %>">
                                                     <portlet:param name="struts_action"
                                                         value="/farmaciaospim/vademecum_admifarm" />
                                                     <portlet:param name="operacion" value="descargar" />
                                                     <portlet:param name="tipo" value="<%= tipoVademecum %>" />
-                                                    <portlet:param name="fecha"
-                                                        value="<%= fechaImportacion.toString() %>" />
+                                                    <portlet:param name="fecha" value="<%= fecha.toString() %>" />
                                                 </portlet:actionURL>
-                                                <tr class="<%= claseFila %>">
-                                                    <td title="<%= fechaImportacion.toString() %>">
-                                                        <%= formatoFecha.format(fechaImportacion) %>
-                                                    </td>
-                                                    <td><%= importacion[1] %></td>
-                                                    <td>
-                                                        <a href="<%= descargarVademecumURL %>"
-                                                            title="Descargar contenido, altas, bajas y modificaciones">
-                                                            Descargar
-                                                        </a>
-                                                    </td>
-                                                </tr>
+                                                <a href="<%= descargarVademecumURL %>"
+                                                    title="Descargar contenido, altas, bajas y modificaciones"><%=
+                                                    fila.isActual() ? "Ver cambios de la carga" : "Descargar hist&oacute;rico" %></a>
                                             <% } %>
-                                            </tbody>
-                                        </table>
-                                    </td>
-                                </tr>
-                            <% } %>
-                        </table>
+                                        </td>
+                                    </tr>
+                                <% } %>
+                                </tbody>
+                            </table>
+                        <% } %>
                     </td>
                 </tr>
             </table>
@@ -160,16 +171,43 @@ for (String tipoVademecum : tiposVademecum) {
     <div id="<portlet:namespace />helpVademecum_<%= tipoVademecum %>"
         class="containerPlus draggable {buttons:'c', skin:'default', width:'700', title:'Ayuda', closed:'true'}"
         style="top: 100px; left: 250px">
-        Importe un archivo .xls o .xlsx de Vademecum <%= tituloVademecum %>. Se lee la primera hoja.
+        Use un archivo <strong>.xlsx</strong> de Vademecum <%= tituloVademecum %>.
+        En la primera hoja, coloque los encabezados en la fila 1 y los medicamentos desde la fila 2.
         <br /><br />
-        El registro identifica cada medicamento y debe estar informado, sin repetirse.
-        El archivo debe contener datos; las filas completamente vac&iacute;as no se importan.
+        <strong>Orden de las columnas</strong>
+        <table class="lfr-table">
+            <thead>
+                <tr>
+                    <th scope="col">A</th><th scope="col">B</th><th scope="col">C</th>
+                    <th scope="col">D</th><th scope="col">E</th><th scope="col">F</th>
+                    <% if ("ampliado".equals(tipoVademecum)) { %><th scope="col">G</th><% } %>
+                </tr>
+            </thead>
+            <tbody>
+                <tr>
+                    <td>Registro</td><td>Nombre</td>
+                    <% if ("ampliado".equals(tipoVademecum)) { %>
+                        <td>Monodroga</td><td>Presentaci&oacute;n</td><td>Acci&oacute;n</td>
+                        <td>Laboratorio</td><td>Tipo de venta</td>
+                    <% } else { %>
+                        <td>Presentaci&oacute;n</td><td>Acci&oacute;n</td><td>Monodroga</td>
+                        <td>Laboratorio</td>
+                    <% } %>
+                </tr>
+            </tbody>
+        </table>
+        El orden es fijo aunque cambien los t&iacute;tulos. Deje vac&iacute;as las columnas adicionales.
+        <br /><br />
+        Cada n&uacute;mero de registro debe ser &uacute;nico. Si falta o es inv&aacute;lido, el medicamento
+        se importa sin n&uacute;mero. Las filas completamente vac&iacute;as se omiten.
+        L&iacute;mite por archivo: 20 MB y 65.535 registros.
         <br /><br />
         Se conserva cada carga completa y se compara con el &uacute;ltimo hist&oacute;rico del mismo tipo.
         Si no existe hist&oacute;rico, se respalda primero el vigente con la fecha de ese respaldo.
         <br /><br />
-        Descargar incluye el contenido importado, altas, bajas, modificaciones (antes y ahora) y un resumen.
-        La primera hoja descargada puede volver a importarse. L&iacute;mite: 20 MB y 65.535 registros.
+        Descargar actual incluye los medicamentos vigentes. Las descargas por fecha incluyen
+        el contenido importado, altas, bajas, modificaciones y un resumen.
+        Para reutilizar la primera hoja, ordene sus columnas como indica la tabla y guarde el archivo como .xlsx.
     </div>
 <% } %>
 </div>
@@ -192,6 +230,12 @@ function <portlet:namespace />importarVademecum(tipo) {
 </script>
 
 <style type="text/css">
+    #<portlet:namespace />vademecumAdmifarm .vademecum-historico {
+        display: none;
+    }
+    #<portlet:namespace />vademecumAdmifarm .vademecum-ver-historico:checked ~ .vademecum-tabla .vademecum-historico {
+        display: table-row;
+    }
     #<portlet:namespace />vademecumAdmifarm .vademecum-tabla {
         width: 100%;
         border-collapse: collapse;

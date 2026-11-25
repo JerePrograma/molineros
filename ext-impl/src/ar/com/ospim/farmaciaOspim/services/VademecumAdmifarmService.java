@@ -5,8 +5,13 @@ import java.util.List;
 
 import ar.com.ospim.farmaciaOspim.beans.ImportacionVademecumAdmifarm;
 import ar.com.ospim.farmaciaOspim.beans.ImportacionVademecumAdmifarm.Registro;
+import ar.com.ospim.farmaciaOspim.beans.ImportacionVademecumAdmifarm.Resumen;
 
 public interface VademecumAdmifarmService {
+
+    public List<Registro> getRegistrosVigentes(String tipo) throws Exception;
+
+    public List<Resumen> getListado(String tipo) throws Exception;
 
     // Cada elemento contiene Timestamp fecha y Long cantidad, en ese orden.
     public List<Object[]> getImportaciones(String tipo) throws Exception;

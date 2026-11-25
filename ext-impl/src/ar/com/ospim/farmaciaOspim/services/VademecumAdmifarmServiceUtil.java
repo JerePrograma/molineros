@@ -5,6 +5,7 @@ import java.util.List;
 
 import ar.com.ospim.farmaciaOspim.beans.ImportacionVademecumAdmifarm;
 import ar.com.ospim.farmaciaOspim.beans.ImportacionVademecumAdmifarm.Registro;
+import ar.com.ospim.farmaciaOspim.beans.ImportacionVademecumAdmifarm.Resumen;
 
 public class VademecumAdmifarmServiceUtil {
 
@@ -12,6 +13,14 @@ public class VademecumAdmifarmServiceUtil {
             new VademecumAdmifarmServiceImpl();
 
     private VademecumAdmifarmServiceUtil() {
+    }
+
+    public static List<Registro> getRegistrosVigentes(String tipo) throws Exception {
+        return service.getRegistrosVigentes(tipo);
+    }
+
+    public static List<Resumen> getListado(String tipo) throws Exception {
+        return service.getListado(tipo);
     }
 
     public static List<Object[]> getImportaciones(String tipo) throws Exception {

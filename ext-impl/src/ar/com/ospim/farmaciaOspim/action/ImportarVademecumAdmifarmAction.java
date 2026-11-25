@@ -1,6 +1,5 @@
 package ar.com.ospim.farmaciaOspim.action;
 
-import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.sql.Timestamp;
 import java.text.SimpleDateFormat;
@@ -58,8 +57,9 @@ public class ImportarVademecumAdmifarmAction extends PortletAction {
             VademecumAdmifarmHelper.validarPermiso(usuario);
             String operacion = ParamUtil.getString(request, "operacion");
 
-            if ("descargar".equals(operacion)) {
-                descargar(request, response);
+            boolean actual = "descargarActual".equals(operacion);
+            if (actual || "descargar".equals(operacion)) {
+                descargar(request, response, actual);
                 return;
             }
             if (operacion.length() > 0 && !"importar".equals(operacion)) {
@@ -125,21 +125,29 @@ public class ImportarVademecumAdmifarmAction extends PortletAction {
                 + ". Sin cambios: " + cambios.getSinCambios() + "." + advertencia);
     }
 
-    private void descargar(ActionRequest request, ActionResponse response)
+    private void descargar(ActionRequest request, ActionResponse response, boolean actual)
             throws Exception {
         String tipo = ParamUtil.getString(request, "tipo");
         ImportacionVademecumAdmifarm.getColumnas(tipo);
-        Timestamp fecha;
-        try {
-            fecha = Timestamp.valueOf(ParamUtil.getString(request, "fecha"));
-        } catch (IllegalArgumentException e) {
-            throw new IllegalArgumentException("La fecha de importacion no es valida.");
+        HSSFWorkbook libro;
+        String version;
+        if (actual) {
+            List<Registro> registros = VademecumAdmifarmServiceUtil.getRegistrosVigentes(tipo);
+            libro = GeneraVademecumAdmifarmXLS.generarVigente(tipo, registros);
+            version = "actual";
+        } else {
+            Timestamp fecha;
+            try {
+                fecha = Timestamp.valueOf(ParamUtil.getString(request, "fecha"));
+            } catch (IllegalArgumentException e) {
+                throw new IllegalArgumentException("La fecha de importacion no es valida.");
+            }
+            ImportacionVademecumAdmifarm importacion =
+                    VademecumAdmifarmServiceUtil.getImportacion(tipo, fecha);
+            libro = GeneraVademecumAdmifarmXLS.generar(tipo, importacion);
+            version = new SimpleDateFormat("yyyyMMdd_HHmmss").format(fecha);
         }
-
-        ImportacionVademecumAdmifarm importacion =
-                VademecumAdmifarmServiceUtil.getImportacion(tipo, fecha);
         ByteArrayOutputStream salida = new ByteArrayOutputStream();
-        HSSFWorkbook libro = GeneraVademecumAdmifarmXLS.generar(tipo, importacion);
         try {
             libro.write(salida);
         } finally {
@@ -151,12 +159,11 @@ public class ImportarVademecumAdmifarmAction extends PortletAction {
         if (httpResponse == null) {
             throw new IllegalStateException("No se pudo preparar la descarga.");
         }
+        String nombre = "vademecum_" + tipo + "_" + version + ".xls";
+        httpResponse.setContentType("application/vnd.ms-excel");
+        httpResponse.setHeader("Content-Disposition", "attachment; filename=\"" + nombre + "\"");
         httpResponse.setHeader("Cache-Control", "no-store");
-        String nombre = "vademecum_" + tipo + "_"
-                + new SimpleDateFormat("yyyyMMdd_HHmmss").format(fecha) + ".xls";
-        ServletResponseUtil.sendFile(httpResponse, nombre,
-                new ByteArrayInputStream(contenido), contenido.length,
-                "application/vnd.ms-excel");
+        ServletResponseUtil.write(httpResponse, contenido);
         setForward(request, ActionConstants.COMMON_NULL);
     }
 

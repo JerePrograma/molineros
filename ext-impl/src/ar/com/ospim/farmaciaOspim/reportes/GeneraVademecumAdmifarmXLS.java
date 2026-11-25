@@ -22,15 +22,21 @@ public class GeneraVademecumAdmifarmXLS {
     private static final Log log =
             LogFactoryUtil.getLog(GeneraVademecumAdmifarmXLS.class);
 
+    public static HSSFWorkbook generarVigente(String tipo, List<Registro> registros) {
+        return generarLibro(tipo, registros, null);
+    }
+
     public static HSSFWorkbook generar(String tipo,
             ImportacionVademecumAdmifarm importacion) {
-        String[] columnas = ImportacionVademecumAdmifarm.getColumnas(tipo);
         if (importacion == null || importacion.getFecha() == null) {
             throw new IllegalArgumentException("No se informo la importacion a descargar.");
         }
-        Comparacion cambios = VademecumAdmifarmHelper.comparar(
-                importacion.getAnteriores(), importacion.getRegistros());
+        return generarLibro(tipo, importacion.getRegistros(), importacion);
+    }
 
+    private static HSSFWorkbook generarLibro(String tipo, List<Registro> registros,
+            ImportacionVademecumAdmifarm importacion) {
+        String[] columnas = ImportacionVademecumAdmifarm.getColumnas(tipo);
         HSSFWorkbook libro = new HSSFWorkbook();
         try {
             HSSFFont fuente = libro.createFont();
@@ -38,8 +44,12 @@ public class GeneraVademecumAdmifarmXLS {
             HSSFCellStyle encabezado = libro.createCellStyle();
             encabezado.setFont(fuente);
 
-            agregarHoja(libro, "Vademecum", columnas,
-                    importacion.getRegistros(), encabezado);
+            agregarHoja(libro, "Vademecum", columnas, registros, encabezado);
+            if (importacion == null) {
+                return libro;
+            }
+            Comparacion cambios = VademecumAdmifarmHelper.comparar(
+                    importacion.getAnteriores(), registros);
             agregarHoja(libro, "Altas", columnas, cambios.getAltas(), encabezado);
             agregarHoja(libro, "Bajas", columnas, cambios.getBajas(), encabezado);
             agregarHoja(libro, "Modificaciones antes", columnas,
