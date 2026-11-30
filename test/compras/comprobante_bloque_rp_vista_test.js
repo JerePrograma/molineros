@@ -88,8 +88,9 @@ function verificarEnvioCompras(acepta, nuevoCuit) {
     if (nuevoCuit) e.campos.cuit_entidad_edicion = nuevoCuit;
     e.guardar();
     assert.strictEqual(e.avisos.length, 1);
-    assert.ok(e.avisos[0].indexOf('CUIT ' + e.campos.cuit_entidad_edicion) >= 0);
-    assert.ok(e.avisos[0].indexOf('sucursal 002') >= 0);
+    assert.strictEqual(e.avisos[0],
+        '\u00bfDeseas replicar el mismo CUIT, tipo, letra,  sucursal, n\u00famero y fecha de emisi\u00f3n del comprobante a todas las prestaciones activas?\n\n' +
+        'Cancelar guarda solo la prestaci\u00f3n editada.');
     assert.strictEqual(e.envios.length, 1);
     var solicitud = e.envios[0];
     assert.strictEqual(solicitud.data.aplicarComprobanteCompras, acepta);

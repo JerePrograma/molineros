@@ -488,9 +488,7 @@ function <portlet:namespace />confirmarDatosComprobanteCompras(params) {
         return false;
     }
     params.aplicarComprobanteCompras = confirm(
-        '¿Aplicar el emisor con CUIT ' + params.cpbte_cuit + ' (sucursal ' + params.cpbte_cuit_sucursal +
-        ') y los datos del comprobante a todas las prestaciones activas de este reclamo?\n\n' +
-        'Aceptar copia el emisor, el tipo de comprobante, la letra, el punto de venta, el número y la fecha de emisión. ' +
+        '¿Deseas replicar el mismo CUIT, tipo, letra,  sucursal, número y fecha de emisión del comprobante a todas las prestaciones activas?\n\n' +
         'Cancelar guarda solo la prestación editada.');
     return true;
 }
