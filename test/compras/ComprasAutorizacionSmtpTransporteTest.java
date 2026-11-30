@@ -21,6 +21,7 @@ import javax.mail.URLName;
 /** JavaMail Provider de captura en JVM aislada: helper/MIME/catch reales, sin sockets. */
 public class ComprasAutorizacionSmtpTransporteTest {
     private static int checks;
+    private static int transportesCreados;
     private static int conexiones;
     private static int envios;
     private static int cierres;
@@ -60,6 +61,7 @@ public class ComprasAutorizacionSmtpTransporteTest {
             probarConfiguracionInvalida("CONFIG_NULL", "configuraci");
             probarConfiguracionInvalida("CLAVE_VACIA", "contrase");
             probarConfiguracionInvalida("REMITENTE_INVALIDO", "remitente");
+            probarPreparacionSinTransporte();
             verificar(solicitudesRed == 0, "El Provider no intento ninguna conexion de red");
             System.out.println("COMPRAS_AUTORIZACION_SMTP_TRANSPORTE_OK checks=" + checks
                     + " provider_captura=true sockets=0 transport_real_red=false configuracion_sintetica=true");
@@ -83,6 +85,40 @@ public class ComprasAutorizacionSmtpTransporteTest {
         System.out.println("SCENARIO=" + escenario + " connect=" + conexiones + " sendMessage=" + envios
                 + " close=" + cierres + " exception=" + (error == null ? "none" : error.getClass().getSimpleName()) + " sockets=0");
         return error;
+    }
+
+    private static void probarPreparacionSinTransporte() throws Exception {
+        ReportesServiceUtil.modo = "VALIDO";
+        modo = "ACEPTADO";
+        int consultasAntes = ReportesServiceUtil.consultas;
+        int transportesAntes = transportesCreados;
+        conexiones = 0;
+        envios = 0;
+        cierres = 0;
+        List<AdjuntoOrdenMedica> adjuntos = new ArrayList<AdjuntoOrdenMedica>();
+        adjuntos.add(new AdjuntoOrdenMedica(pdf("Original externo sintetico"), "original.pdf", "application/pdf"));
+        java.lang.reflect.Method preparar = CotizacionPrestadorMailHelper.class.getDeclaredMethod("prepararEnvio",
+                String[].class, String[].class, String.class, String.class, byte[].class, String.class, List.class);
+        preparar.setAccessible(true);
+        CotizacionPrestadorMailHelper.EnvioPreparado aviso = (CotizacionPrestadorMailHelper.EnvioPreparado)
+                preparar.invoke(new CotizacionPrestadorMailHelper(), DESTINOS, new String[0], "Autorizacion sintetica",
+                        "Documentos sinteticos", pdf("Pedido sintetico"), "pedido_actual.pdf", adjuntos);
+        verificar(ReportesServiceUtil.consultas == consultasAntes + 1, "La preparacion lee la configuracion una vez");
+        verificar(transportesCreados == transportesAntes && conexiones == 0 && envios == 0 && solicitudesRed == 0,
+                "Preparar el MIME completo no crea transporte ni consulta DNS");
+
+        // El Provider debe recibir el MIME ya armado aun si cambia la lista fuente y falla el servicio de configuracion.
+        adjuntos.clear();
+        ReportesServiceUtil.modo = "CONFIG_NULL";
+        try {
+            aviso.enviar();
+        } finally {
+            ReportesServiceUtil.modo = "VALIDO";
+        }
+        verificar(ReportesServiceUtil.consultas == consultasAntes + 1, "Transmitir no vuelve a leer la configuracion");
+        verificar(transportesCreados == transportesAntes + 1 && conexiones == 1 && envios == 1 && cierres == 1,
+                "Solo transmitir crea y usa el transporte de captura");
+        System.out.println("SCENARIO=PREPARACION_ANTES_DE_TRANSPORTE config=1 connect=1 sendMessage=1 close=1 sockets=0");
     }
 
     private static void probarConfiguracionInvalida(String configuracion, String causaEsperada) throws Exception {
@@ -122,7 +158,10 @@ public class ComprasAutorizacionSmtpTransporteTest {
     }
 
     public static class TransporteCaptura extends Transport {
-        public TransporteCaptura(Session session, URLName url) { super(session, url); }
+        public TransporteCaptura(Session session, URLName url) {
+            super(session, url);
+            transportesCreados++;
+        }
         public void connect(String usuario, String clave) throws MessagingException {
             // JavaMail Service intenta DNS para pedir nuevas credenciales al fallar AUTH.
             // La captura de rechazo se inyecta en connect para no accionar ese fallback.

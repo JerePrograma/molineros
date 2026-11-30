@@ -4,7 +4,7 @@
 
 1. Identificar servidor, puerto, base y versión con la primera consulta de abajo. Contrastar el resultado con el pool de Compras y Autorizaciones de la instancia.
 2. Verificar que la base de negocio ya tiene instalados Compras, Autorizaciones y el circuito de baja del vínculo de octubre. La reapertura usa el vínculo operativo con su auditoría de baja, el bloqueo por requerimiento, el catálogo de estados, las prestaciones del RP, las órdenes de compra y las asociaciones de Liquidaciones y Reintegros. La conciliación masiva del instalador histórico de octubre queda fuera de esta instalación.
-3. Ejecutar completo [20261119_reapertura_rp.sql](20261119_reapertura_rp.sql) en esa base. Es el único archivo SQL de esta entrega, tanto para una primera instalación como para actualizar una reapertura existente. En pgAdmin, abrir el archivo y ejecutar todo el texto hasta `COMMIT;`. El archivo instala en una transacción el registro de notificaciones con su resultado SMTP, el historial de vínculos y las funciones de reapertura, incluida la validación de OTR/AUT. Si la instalación falla, revisar el primer error del servidor antes de reintentar el archivo completo.
+3. En una base con el esquema vigente de Compras y las migraciones de OC del 20/11 y de cantidades del 26/11 instaladas, ejecutar completo [20261128_reapertura_rp_estados.sql](20261128_reapertura_rp_estados.sql). El script requiere el historial y las funciones de reapertura creadas por la migración histórica del 19/11. El instalador de Compras y el pase consolidado ya incluyen la actualización en orden.
 4. Después del `COMMIT`, ejecutar la segunda consulta en una sesión nueva. Deben estar presentes las dos tablas y la función. En la instalación inicial de la funcionalidad, desplegar después el Java y los JSP que utilizan este contrato. Probar el ciclo del portal con una cuenta autorizada y el editor abierto de nuevo para que tome los datos vigentes.
 
 ```sql
@@ -35,7 +35,7 @@ LEFT JOIN compras.requerimiento_reclamo_prestacional actual ON actual.id_requeri
 WHERE rp.id = 58272;
 ```
 
-Reintentar desde Autorizaciones si siguen activos el RP y la compra, el estado es **RECLAMO (RP)**, el vínculo actual está **VINCULADO** al mismo RP, su baja es nula y el RP carece de archivo histórico. Una baja que se completa debe dejar fechas en `baja_rp` y `archivado`, liberar el vínculo y devolver la compra a cotización. Ante otro resultado o una dependencia informada, conservar los datos y revisar el caso.
+Reintentar desde Autorizaciones si siguen activos el RP y la compra, el vínculo actual está **VINCULADO** al mismo RP, su baja es nula y el RP carece de archivo histórico. Una baja que se completa debe dejar fechas en `baja_rp` y `archivado`, liberar el vínculo y devolver la compra a cotización. Ante otro resultado o una dependencia informada, conservar los datos y revisar el caso.
 
 El guardado normal de Autorizaciones pide fecha de emisión y admite OTR/AUT sin número. Esa fecha por sí sola permite continuar la reapertura. Las facturas FCP/FCE, un número significativo de cualquier tipo o una fecha con tipo diferente de OTR/AUT (incluido un tipo nulo) impiden la baja. También se verifican los renglones históricos y las dependencias de OC, notificación e imputación financiera.
 
@@ -43,7 +43,7 @@ El guardado normal de Autorizaciones pide fecha de emisión y admite OTR/AUT sin 
 
 En Autorizaciones, usar **Eliminar** sobre el RP vigente. Al confirmarse la operación, el RP conserva su ID y la fecha de baja. Compras archiva ese vínculo, registra el usuario y la selección adjudicada anterior y devuelve la cabecera a **ENVIADO A COTIZAR**. Los detalles vuelven a quedar disponibles para adjudicar. Las comparativas, los presupuestos, los anexos y las cantidades originales del requerimiento se conservan.
 
-El cierre automático se admite desde **RECLAMO (RP)**. Compras rechaza la reapertura si encuentra una OC, una notificación de autorización, datos de factura o una asociación financiera vigente de la cabecera o de una prestación. Los estados de autorización, orden de compra y anulación requieren revisión por su propio circuito. Estas validaciones se ejecutan en la transacción de la baja del RP.
+La baja desde el botón admite cualquier estado de catálogo de un requerimiento activo con el vínculo vigente al RP. Si ya está **ENVIADO A COTIZAR**, se archiva igualmente el vínculo. La operación conserva la baja propia de un requerimiento anulado y las bajas manuales de renglones. Los avisos de autorización confirmados pasan al historial. Un envío abierto o incierto, una OC activa, una referencia de comprobante bloqueante o una imputación de liquidación o reintegro impiden confirmar la baja del RP.
 
 En Compras, revisar los presupuestos y guardar la nueva adjudicación. Una vez en **COTIZADO**, abrir **Crear Reclamo Prestacional**, revisar la nueva precarga y grabar. El nuevo ID se asigna al guardar. La consulta del RP vigente y sus permisos siguen el flujo habitual. El historial de Compras se consulta por el par requerimiento/RP. Cada baja conserva su auditoría y su anterior adjudicación.
 
@@ -70,7 +70,7 @@ WHERE id_requerimiento = :req
 ORDER BY reapertura_fecha, id_reclamo_prestacional;
 ```
 
-Si el par ya figura en el historial, verificar la cabecera y el vínculo actual antes de repetir cualquier acción. Para una baja pendiente, comprobar que el vínculo operativo corresponde al RP esperado, que ambas bajas coinciden, que su fecha ya se cumplió y que la compra sigue activa. La recuperación admite RECLAMO (RP) y ENVIADO A COTIZAR. En este último caso, conserva detalles ya liberados y exige evidencia de que la selección que deba retirar precede a la baja. Una adjudicación posterior o de antigüedad dudosa requiere conciliación. También se detiene el procedimiento si el caso histórico figura en COTIZADO, porque esos datos pueden corresponder a una adjudicación posterior que debe preservarse. Ejecutar el siguiente bloque en **una misma sesión**.
+Si el par ya figura en el historial, verificar la cabecera y el vínculo actual antes de repetir cualquier acción. Para una baja pendiente, comprobar que el vínculo operativo corresponde al RP esperado, que ambas bajas coinciden, que su fecha ya se cumplió y que la compra sigue activa. La recuperación admite RECLAMO (RP), PARA AUTORIZAR, AUTORIZADO y ENVIADO A COTIZAR. En este último estado, conserva detalles ya liberados y exige evidencia de que la selección que deba retirar precede a la baja. Una adjudicación posterior o de antigüedad dudosa requiere conciliación. También se detiene el procedimiento si el caso histórico figura en COTIZADO, porque esos datos pueden corresponder a una adjudicación posterior que debe preservarse. Ejecutar el siguiente bloque en **una misma sesión**.
 
 ```sql
 BEGIN;

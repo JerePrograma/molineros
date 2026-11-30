@@ -287,6 +287,7 @@ public class CargarIntegranteEntryAction extends PortletAction {
 //		String censo2013 = ParamUtil.getString(actionRequest, "censo2013");
 		int id_correspondencia = ParamUtil.getInteger(actionRequest, "numero_correspondencia");
 		String tieneAntecJudiciales = ParamUtil.getString(actionRequest, "tiene_antecedentes_judiciales","0");
+		int tipoAntecedenteJudicial = ParamUtil.getInteger(actionRequest, "tipo_antecedente_judicial", 0);
 		String proyecto = ParamUtil.getString(actionRequest, "proyecto",null);
 		if(StringUtils.checkEmpty(proyecto)){
 			proyecto = null;
@@ -328,6 +329,7 @@ public class CargarIntegranteEntryAction extends PortletAction {
 //		afi.setCenso2013(Integer.parseInt(censo2013));
 		afi.setIdCorrespondencia(id_correspondencia);
 		afi.setTieneAntecedentesJudiciales(Integer.valueOf(tieneAntecJudiciales));
+		afi.setTipoAntecedenteJudicial("1".equals(tieneAntecJudiciales) && tipoAntecedenteJudicial > 0 ? Integer.valueOf(tipoAntecedenteJudicial): null);
 		afi.setProyecto(proyecto);
 		
 		return afi;

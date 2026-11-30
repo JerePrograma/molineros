@@ -23,6 +23,7 @@ $sources = @(
     'ext-impl\src\ar\com\ospim\compras\requerimientos\documentos\DocumentoLibraryComprasHelper.java',
     'ext-impl\src\ar\com\ospim\compras\requerimientos\helper\RequerimientoCompraComparativaHelper.java',
     'ext-impl\src\ar\com\ospim\compras\requerimientos\action\EditarRequerimientoCompraAction.java',
+    'test\compras\fixtures\configuracion\ConfiguracionComprasDatosFixture.java',
     'test\compras\ComprasFechasRequerimientoTest.java'
 ) | ForEach-Object { Join-Path $repoPath $_ }
 [System.IO.File]::WriteAllLines((Join-Path $artifactPath 'context.txt'), @(

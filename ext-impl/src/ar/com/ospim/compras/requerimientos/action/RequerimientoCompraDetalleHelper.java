@@ -362,6 +362,7 @@ public class RequerimientoCompraDetalleHelper {
                 idDetalle,
                 usuario
         );
+        response.setRenderParameter("compras_detalle_baja", String.valueOf(idDetalle));
 
         setIdRequerimientoEnRequest(
                 request,

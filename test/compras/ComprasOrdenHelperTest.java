@@ -1040,6 +1040,28 @@ public class ComprasOrdenHelperTest {
         decimal("IVA fuente ausente es cero", "0", resultado.getIva()); decimal("total medico con IVA ausente", "155", resultado.getTotal());
         h = medicinaFixture(); h.comparativas.get(0).getDetalles().get(0).setImporteUnitario(BigDecimal.ZERO);
         decimal("precio medico cero conocido", "0", h.crear(40, entradaFecha(), "auditoria").getDetalles().get(0).getPrecioUnitarioEstimado());
+        h = medicinaFixture();
+        RequerimientoCompraComparativaDetalle envioRetirado = new RequerimientoCompraComparativaDetalle();
+        envioRetirado.setIdDetalle(80);
+        envioRetirado.setIdPrestacion(10609);
+        envioRetirado.setImporteUnitario(new BigDecimal("2500"));
+        envioRetirado.setBajaReal(true);
+        h.comparativas.get(0).getDetalles().add(envioRetirado);
+        h.comparativas.get(0).setIncompleto(true);
+        RequerimientoCompraOrden sinEnvio = h.prepararParaGuardar(40, "Compras");
+        igual("OC solo muestra el renglon vigente", Integer.valueOf(1), Integer.valueOf(sinEnvio.getDetalles().size()));
+        decimal("Envio retirado no modifica el total vigente", "165", sinEnvio.getTotal());
+        decimal("OC conserva las condiciones del envio en la oferta original", "2500", envioRetirado.getImporteUnitario());
+        igual("Guardado de OC con baja comprobada", Integer.valueOf(1),
+                Integer.valueOf(h.crear(40, entradaFecha(), "auditoria").getDetalles().size()));
+        h = medicinaFixture();
+        envioRetirado.setBajaReal(false);
+        h.comparativas.get(0).getDetalles().add(envioRetirado);
+        rechaza(h, "prestacion ajena sin baja comprobada");
+        h = medicinaFixture();
+        h.comparativas.get(0).getDetalles().get(0).setBajaReal(true);
+        igual("Una baja antigua de la misma prestacion conserva su fila activa", Integer.valueOf(1),
+                Integer.valueOf(h.crear(40, entradaFecha(), "auditoria").getDetalles().size()));
         h = medicinaFixture(); h.relacion = null; rechaza(h, "sin RP");
         h = medicinaFixture(); h.relacion.setIdRequerimientoCompra(99); rechaza(h, "RP ajeno");
         h = medicinaFixture(); h.comparativas.clear(); rechaza(h, "sin comparativa guardada");
@@ -1216,7 +1238,7 @@ public class ComprasOrdenHelperTest {
             }
             else if(sql.indexOf("compras.orden_fechas_documento(") >= 0){for(RequerimientoCompraPresupuesto d:m.documentos)filas.add(fila("fecha_documento",d.getFechaDocumento()));}
             else if(sql.indexOf("compras.listar_comparativas(")>=0){for(RequerimientoCompraComparativa c:m.comparativas)filas.add(fila("id_comparativa",Integer.valueOf(c.getIdComparativa()),"prestador_id",Integer.valueOf(c.getIdPrestador()),"fecha_presupuesto",c.getFechaPresupuesto(),"forma_pago",c.getFormaPago(),"plazo_entrega",c.getPlazoEntrega(),"validez_presupuesto",c.getValidezPresupuesto(),"envio",c.getEnvio(),"iva",c.getIva(),"iibb",c.getIibb()));}
-            else if(sql.indexOf("compras.listar_detalles_comparativa(")>=0){for(RequerimientoCompraComparativa c:m.comparativas)if(c.getIdComparativa()==((Integer)p.get(1)).intValue())for(RequerimientoCompraComparativaDetalle d:c.getDetalles())filas.add(fila("id_detalle",Integer.valueOf(d.getIdDetalle()),"id_prestacion",Integer.valueOf(d.getIdPrestacion()),"cantidad",d.getCantidad(),"importe_unitario",d.getImporteUnitario()));}
+            else if(sql.indexOf("compras.listar_detalles_comparativa(")>=0){for(RequerimientoCompraComparativa c:m.comparativas)if(c.getIdComparativa()==((Integer)p.get(1)).intValue())for(RequerimientoCompraComparativaDetalle d:c.getDetalles())filas.add(fila("id_detalle",Integer.valueOf(d.getIdDetalle()),"id_prestacion",Integer.valueOf(d.getIdPrestacion()),"cantidad",d.getCantidad(),"importe_unitario",d.getImporteUnitario(),"baja_real",Boolean.valueOf(Integer.valueOf(40).equals(p.get(2)) && d.isBajaReal())));}
             else if(sql.indexOf("compras.bloquear_filas_orden(")>=0)filas.add(fila("1",Integer.valueOf(40)));
             else throw new SQLException("Lectura inesperada en fixture OC: "+sql);
             final List<Map<String,Object>> datos=filas;

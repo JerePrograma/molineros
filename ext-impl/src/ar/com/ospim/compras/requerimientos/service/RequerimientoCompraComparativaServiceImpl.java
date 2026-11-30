@@ -1,5 +1,6 @@
 package ar.com.ospim.compras.requerimientos.service;
 
+import ar.com.ospim.compras.requerimientos.beans.RequerimientoCompraDetalle;
 import ar.com.ospim.compras.requerimientos.beans.RequerimientoCompraComparativa;
 import ar.com.ospim.compras.requerimientos.beans.RequerimientoCompraComparativaDetalle;
 import ar.com.ospim.util.ConnectionHelper;
@@ -31,6 +32,37 @@ public class RequerimientoCompraComparativaServiceImpl {
     public List<RequerimientoCompraComparativa> listar(Connection con, int idRequerimiento,
             int idPrestador) throws Exception {
         return listar(con, idRequerimiento, idPrestador, false);
+    }
+
+    public List<RequerimientoCompraDetalle> listarOmitidosOfertados(int idRequerimiento, int ganador)
+            throws Exception {
+        List<RequerimientoCompraDetalle> detalles = new ArrayList<RequerimientoCompraDetalle>();
+        Connection con = ConnectionHelper.getConnection();
+        PreparedStatement stmt = null;
+        try {
+            stmt = con.prepareStatement("SELECT * FROM compras.listar_omitidos_ofertados_comparativa(?, ?)");
+            stmt.setInt(1, idRequerimiento);
+            stmt.setInt(2, ganador);
+            ResultSet rs = stmt.executeQuery();
+            try {
+                while (rs.next()) {
+                    RequerimientoCompraDetalle d = new RequerimientoCompraDetalle(Integer.valueOf(rs.getInt("id_detalle")));
+                    d.setIdRequerimientoCompra(idRequerimiento);
+                    d.setIdPrestacion(Integer.valueOf(rs.getInt("id_prestacion")));
+                    d.setIdPrestador(Integer.valueOf(ganador));
+                    d.setCodigoItem(rs.getString("codigo"));
+                    d.setDescripcionItem(rs.getString("descripcion"));
+                    d.setCantidad(Integer.valueOf(0));
+                    d.setPrecioUnitarioEstimado(java.math.BigDecimal.ZERO);
+                    detalles.add(d);
+                }
+            } finally {
+                rs.close();
+            }
+            return detalles;
+        } finally {
+            ConnectionHelper.cerrar(stmt, con);
+        }
     }
 
     public List<RequerimientoCompraComparativa> listarParaRecuperacion(int idRequerimiento)
@@ -82,13 +114,15 @@ public class RequerimientoCompraComparativaServiceImpl {
                 rs.close();
             }
             stmt.close();
-            stmt = con.prepareStatement("SELECT * FROM compras.listar_detalles_comparativa(?, ?)");
+            stmt = con.prepareStatement(recuperacion
+                    ? "SELECT * FROM compras.listar_detalles_comparativa_reparables(?, ?)"
+                    : "SELECT * FROM compras.listar_detalles_comparativa(?, ?)");
             for (RequerimientoCompraComparativa c : resultado) {
                 if (c.getIdComparativa() == 0) {
                     continue;
                 }
                 stmt.setInt(1, c.getIdComparativa());
-                if (recuperacion) {
+                if (recuperacion || idPrestador > 0) {
                     stmt.setInt(2, idRequerimiento);
                 } else {
                     stmt.setNull(2, Types.INTEGER);
@@ -103,10 +137,10 @@ public class RequerimientoCompraComparativaServiceImpl {
                         int cantidad = rs.getInt("cantidad");
                         d.setCantidad(rs.wasNull() ? null : Integer.valueOf(cantidad));
                         d.setImporteUnitario(rs.getBigDecimal("importe_unitario"));
+                        d.setBajaReal(rs.getBoolean("baja_real"));
                         if (recuperacion) {
                             d.setCodigo(rs.getString("codigo"));
                             d.setPrestacion(rs.getString("descripcion"));
-                            d.setBajaReal(rs.getBoolean("baja_real"));
                         }
                         c.getDetalles().add(d);
                     }

@@ -3,6 +3,7 @@ package ar.com.ospim.compras.requerimientos.action;
 import ar.com.ospim.compras.requerimientos.helper.ConfiguracionComprasHelper;
 
 import ar.com.ospim.compras.WebKeysCompras;
+import ar.com.ospim.util.PermissionUtil;
 import ar.com.ospim.compras.requerimientos.beans.RequerimientoCompra;
 import ar.com.ospim.compras.requerimientos.beans.RequerimientoCompraFiltro;
 import ar.com.ospim.compras.requerimientos.beans.RequerimientoCompraReclamoPrestacional;
@@ -39,6 +40,8 @@ public class BuscarRequerimientosComprasAction extends PortletAction {
     private static final String[] SEARCH_PARAMS = new String[] {
             "pagina",
             "id_requerimiento_compra",
+            "id_reclamo_prestacional",
+            "tabs1",
             "id_estado",
             "estado",
             "id_sector",
@@ -95,6 +98,16 @@ public class BuscarRequerimientosComprasAction extends PortletAction {
                             renderRequest
                     );
 
+            boolean paraAutorizar = "para-autorizar".equals(getParametro(renderRequest, "tabs1"));
+            if (paraAutorizar) {
+                if (!PermissionUtil.userContainsRole(user,
+                        ConfiguracionComprasHelper.getRolAutorizarCompras())) {
+                    throw new SecurityException("No posee permisos para autorizar requerimientos de compras.");
+                }
+                filtro.setIdEstado(Integer.valueOf(ConfiguracionComprasHelper.getEstadoParaAutorizar()));
+                filtro.setOrdenarPorRp(true);
+            }
+
             boolean cotizadosIncluyeReclamoRp =
                     ParamUtil.getBoolean(
                             renderRequest,
@@ -103,7 +116,7 @@ public class BuscarRequerimientosComprasAction extends PortletAction {
                     );
 
             boolean incluirReclamoRpEnCotizados =
-                    cotizadosIncluyeReclamoRp
+                    !paraAutorizar && cotizadosIncluyeReclamoRp
                             && filtro.getIdEstado() != null
                             && filtro.getIdEstado().intValue()
                             == ConfiguracionComprasHelper.getEstadoCotizado();
@@ -347,19 +360,10 @@ public class BuscarRequerimientosComprasAction extends PortletAction {
 
         validarParametrosFiltro(request);
 
-        String idRequerimientoCompraRaw =
-                WebKeysCompras.trimToNull(
-                        getParametro(
-                                request,
-                                "id_requerimiento_compra"
-                        )
-                );
-
-        if (idRequerimientoCompraRaw != null) {
-            filtro.setIdRequerimientoCompra(
-                    Integer.valueOf(idRequerimientoCompraRaw)
-            );
-        }
+        filtro.setIdRequerimientoCompra(leerIdPositivo(request, "id_requerimiento_compra",
+                "ID del requerimiento"));
+        filtro.setIdReclamoPrestacional(leerIdPositivo(request, "id_reclamo_prestacional",
+                "número de RP"));
 
         int idEstado = ParamUtil.getInteger(request, "id_estado", 0);
 
@@ -432,30 +436,21 @@ public class BuscarRequerimientosComprasAction extends PortletAction {
         return filtro;
     }
 
-    private void validarParametrosFiltro(RenderRequest request) {
-        String idRequerimientoCompraRaw =
-                WebKeysCompras.trimToNull(
-                        getParametro(
-                                request,
-                                "id_requerimiento_compra"
-                        )
-                );
-
-        if (idRequerimientoCompraRaw != null) {
-            try {
-                if (!idRequerimientoCompraRaw.matches("^[0-9]+$")
-                        || Integer.parseInt(idRequerimientoCompraRaw) <= 0) {
-
-                    throw new NumberFormatException();
-                }
-            } catch (NumberFormatException e) {
-                throw new IllegalArgumentException(
-                        "El ID del requerimiento debe ser un numero entero "
-                                + "entre 1 y 2147483647."
-                );
-            }
+    private Integer leerIdPositivo(RenderRequest request, String parametro, String descripcion) {
+        String valor = WebKeysCompras.trimToNull(getParametro(request, parametro));
+        if (valor == null) return null;
+        try {
+            if (!valor.matches("[0-9]+")) throw new NumberFormatException();
+            Integer id = Integer.valueOf(valor);
+            if (id.intValue() <= 0) throw new NumberFormatException();
+            return id;
+        } catch (NumberFormatException e) {
+            throw new IllegalArgumentException("El " + descripcion
+                    + " debe ser un numero entero entre 1 y 2147483647.");
         }
+    }
 
+    private void validarParametrosFiltro(RenderRequest request) {
         String[] enteros = {
                 "id_estado",
                 "estado",

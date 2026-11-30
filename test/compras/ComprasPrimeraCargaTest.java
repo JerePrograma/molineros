@@ -126,7 +126,7 @@ public class ComprasPrimeraCargaTest {
     }
 
     private static void testFilterRouting() throws Exception {
-        for (int i = 0; i < 17; i++) {
+        for (int i = 0; i < 19; i++) {
             RequerimientoCompraFiltro value = new RequerimientoCompraFiltro();
             switch (i) {
                 case 0: value.setIdEstado(Integer.valueOf(3)); break;
@@ -146,13 +146,15 @@ public class ComprasPrimeraCargaTest {
                 case 14: value.setIdRequerimientoCompra(Integer.valueOf(0)); break;
                 case 15: value.setRecupero(Boolean.TRUE); break;
                 case 16: value.setSurge(Boolean.TRUE); break;
+                case 17: value.setIdReclamoPrestacional(Integer.valueOf(777)); break;
+                case 18: value.setOrdenarPorRp(true); break;
                 default: throw new AssertionError("unknown filter case");
             }
             reset(rows(900, 1, 1)); paginated(value, false, 2);
-            verifyQuery(false, 2); verifyFilter(jdbc.queries.get(0), value, 0, value.getIdEstado()); verifyClosed(1, 1, 1);
+            verifyQuery(false, 2, value); verifyFilter(jdbc.queries.get(0), value, 0, value.getIdEstado()); verifyClosed(1, 1, 1);
         }
         reset(rows(900, 1, 1)); paginated(null, true, 1);
-        verifyQuery(true, 1); verifyClosed(1, 1, 1);
+        verifyQuery(true, 1, null); verifyClosed(1, 1, 1);
     }
 
     private static void testInitialFailures() throws Exception {
@@ -170,7 +172,7 @@ public class ComprasPrimeraCargaTest {
         List<RequerimientoCompra> actual = paginated(filtro, false, 2);
         eq("filters page result", Integer.valueOf(4), Integer.valueOf(actual.size()));
         verifyFilter(jdbc.queries.get(0), filtro, 0, filtro.getIdEstado());
-        verifyQuery(false, 2); verifyClosed(1, 1, 1);
+        verifyQuery(false, 2, filtro); verifyClosed(1, 1, 1);
 
         List<Map<String, Object>> mixed = rows(999, 6, 83);
         for (int i = 0; i < mixed.size(); i++) mixed.get(i).put("id_estado", Integer.valueOf(i % 2 == 0 ? 3 : ConfiguracionComprasHelper.getEstadoReclamoRP()));
@@ -184,7 +186,7 @@ public class ComprasPrimeraCargaTest {
             eq("RP state mapped " + i, mixed.get(i).get("id_estado"), actual.get(i).getIdEstado());
         }
         verifyFilter(jdbc.queries.get(0), filtro, 0, Integer.valueOf(3));
-        verifyQuery(true, 2); verifyClosed(1, 1, 1);
+        verifyQuery(true, 2, filtro); verifyClosed(1, 1, 1);
 
         reset(rows(500, 1, 1));
         filtro.setFechaAltaHasta(filtro.getFechaAltaDesde());
@@ -225,7 +227,7 @@ public class ComprasPrimeraCargaTest {
             List<RequerimientoCompra> initial = BusquedaRequerimientoCompraServiceUtil.buscarRequerimientosListado(empty, false);
             eq("unfiltered export retains all rows " + i, Integer.valueOf(123), Integer.valueOf(initial.size()));
             eq("unfiltered export retains last row " + i, Integer.valueOf(878), initial.get(122).getId());
-            verifyUnlimited(jdbc.queries.get(0));
+            verifyQuery(false, null, empty);
             verifyFilter(jdbc.queries.get(0), new RequerimientoCompraFiltro(), 0, null);
             verifyClosed(1, 1, 1);
         }
@@ -234,19 +236,26 @@ public class ComprasPrimeraCargaTest {
         List<RequerimientoCompra> actual = BusquedaRequerimientoCompraServiceUtil.buscarRequerimientosListado(filtro, false);
         eq("export retains more than 50", Integer.valueOf(123), Integer.valueOf(actual.size()));
         eq("export retains last row", Integer.valueOf(878), Integer.valueOf(actual.get(122).getIdRequerimientoCompra()));
-        verifyUnlimited(jdbc.queries.get(0));
+        verifyQuery(false, null, filtro);
         verifyFilter(jdbc.queries.get(0), filtro, 0, filtro.getIdEstado()); verifyClosed(1, 1, 1);
 
-        reset(rows(1000, 80, 120)); jdbc.results.add(rows(2000, 40, 120));
+        Integer estadoRp = Integer.valueOf(ConfiguracionComprasHelper.getEstadoReclamoRP());
+        List<Map<String, Object>> combinados = rows(2000, 40, 120);
+        for (Map<String, Object> row : combinados) { row.put("id_estado", estadoRp); }
+        combinados.addAll(rows(1000, 80, 120));
+        reset(combinados);
         actual = BusquedaRequerimientoCompraServiceUtil.buscarRequerimientosListado(filtro, true);
         eq("export combined all rows", Integer.valueOf(120), Integer.valueOf(actual.size()));
         eq("export combined global first", Integer.valueOf(2000), Integer.valueOf(actual.get(0).getIdRequerimientoCompra()));
         eq("export combined global last", Integer.valueOf(921), Integer.valueOf(actual.get(119).getIdRequerimientoCompra()));
         eq("export caller state restored", Integer.valueOf(3), filtro.getIdEstado());
-        eq("export two calls", Integer.valueOf(2), Integer.valueOf(jdbc.queries.size()));
-        verifyUnlimited(jdbc.queries.get(0)); verifyUnlimited(jdbc.queries.get(1));
-        verifyFilter(jdbc.queries.get(1), filtro, 0, Integer.valueOf(ConfiguracionComprasHelper.getEstadoReclamoRP()));
-        verifyClosed(2, 2, 2);
+        for (int i = 0; i < actual.size(); i++) {
+            eq("export combined row " + i, combinados.get(i).get("id"), actual.get(i).getId());
+            eq("export combined state " + i, combinados.get(i).get("id_estado"), actual.get(i).getIdEstado());
+        }
+        verifyQuery(true, null, filtro);
+        verifyFilter(jdbc.queries.get(0), filtro, 0, filtro.getIdEstado());
+        verifyClosed(1, 1, 1);
     }
 
     private static List<RequerimientoCompra> paginated(RequerimientoCompraFiltro value, boolean rp, int page) throws Exception {
@@ -289,24 +298,19 @@ public class ComprasPrimeraCargaTest {
         Bound bound = query.binds.get(Integer.valueOf(index)); check(bound != null, "parameter " + index + " bound");
         eq("parameter " + index + " type", method, bound.method); eq("parameter " + index + " value", value, bound.value);
     }
-    private static void verifyQuery(boolean rp, int page) {
+    private static void verifyQuery(boolean rp, Integer page, RequerimientoCompraFiltro filtro) {
         eq("one paginated query", Integer.valueOf(1), Integer.valueOf(jdbc.queries.size()));
         Query query = jdbc.queries.get(0); String sql = normalized(query.sql);
         eq("uses prepareStatement", "prepareStatement", query.preparation);
         check(sql.startsWith("select * from compras.consulta_requerimientos_paginados("), "uses paginated function");
-        eq("SQL placeholder count", Integer.valueOf(15), Integer.valueOf(occurrences(sql, "?")));
-        eq("bound parameter count", Integer.valueOf(15), Integer.valueOf(query.binds.size()));
+        eq("SQL placeholder count", Integer.valueOf(17), Integer.valueOf(occurrences(sql, "?")));
+        eq("bound parameter count", Integer.valueOf(17), Integer.valueOf(query.binds.size()));
         verifyInteger(query, 13, rp ? Integer.valueOf(ConfiguracionComprasHelper.getEstadoReclamoRP()) : null);
-        verifyBound(query, 14, "setInt", Integer.valueOf(50));
-        verifyBound(query, 15, "setLong", Long.valueOf(((long) page - 1L) * 50L));
+        verifyInteger(query, 14, page == null ? null : Integer.valueOf(50));
+        verifyBound(query, 15, "setLong", Long.valueOf(page == null ? 0L : (page.longValue() - 1L) * 50L));
+        verifyInteger(query, 16, filtro == null ? null : filtro.getIdReclamoPrestacional());
+        verifyBound(query, 17, "setBoolean", Boolean.valueOf(filtro != null && filtro.isOrdenarPorRp()));
         check(sql.indexOf("prueba") < 0 && sql.indexOf("20000000001") < 0, "filters are not interpolated into SQL");
-    }
-    private static void verifyUnlimited(Query query) {
-        String sql = normalized(query.sql);
-        eq("export retains prepared query", "prepareStatement", query.preparation);
-        check(sql.startsWith("select * from compras.consulta_requerimientos("), "export uses unbounded function");
-        eq("export function args", Integer.valueOf(12), Integer.valueOf(occurrences(sql, "?")));
-        eq("export binds", Integer.valueOf(12), Integer.valueOf(query.binds.size()));
     }
     private static void verifyClosed(int connections, int statements, int results) {
         eq("connections closed", Integer.valueOf(connections), Integer.valueOf(jdbc.closedConnections));

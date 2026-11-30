@@ -47,7 +47,7 @@ import javax.mail.BodyPart;
 import javax.mail.Multipart;
 import javax.mail.internet.MimeUtility;
 
-/** Reglas productivas con fronteras simuladas; el correo no impide la transicion confirmada. */
+/** Reglas productivas con fronteras simuladas; se prepara en origen y se envia tras confirmar estado y reserva. */
 public class ComprasAutorizacionEmailTest {
     private static int checks;
     private static final int ID = 1376;
@@ -70,7 +70,8 @@ public class ComprasAutorizacionEmailTest {
             probarSeparadoresFinales();
             probarMime();
             probarOrdenMedicaCifrada();
-            probarClaveVaciaNoBloquea();
+            probarOrdenMedicaJpegConSef();
+            probarClaveVacia();
             probarEnvio();
             probarConfiguracion();
             probarLimite();
@@ -79,12 +80,14 @@ public class ComprasAutorizacionEmailTest {
             probarFallos();
             probarPresupuestos();
             probarPedidoExterno();
+            probarEstadoCopiaActual();
             probarRecuperacion();
             probarOriginalesRecuperacion();
             probarDatosVigentes();
             probarPrestacionNoCotizadaEnCero();
             probarAdjuntosReconstruibles();
             probarSnapshotConcurrente();
+            probarTransaccionReservaJdbc();
             probarResultadosSmtp();
             probarPedidoHistoricoYAusencias();
             System.out.println("COMPRAS_AUTORIZACION_EMAIL_OK checks=" + checks);
@@ -131,27 +134,62 @@ public class ComprasAutorizacionEmailTest {
     }
 
     private static void probarOrdenMedicaCifrada() throws Exception {
-        for (int caso = 0; caso < 3; caso++) {
-            Fixture f = new Fixture();
-            f.prepararAdjuntosProductivos();
-            f.requerimiento.setEstado(6); f.estadoPersistido = 6;
-            DocumentoSimulado orden = f.documentos.get(Long.valueOf(802));
-            byte[] original = pdf("Orden de prueba", caso == 1 ? "lectura" : "");
-            orden.contenido = caso == 2 ? Arrays.copyOf(original, original.length / 2)
-                    : (byte[]) original.clone();
-            f.reintentarNotificacion(ID, "usuario-prueba", contexto());
-            if (caso < 2) {
-                verificar(f.envios == 1 && f.reservas == 1 && f.cambios == 0,
-                        "Una orden AES completa permite reintentar el aviso con o sin clave de apertura.");
-                Multipart mime = new Correo().multipart(f.cuerpo, f.pedidoEnviado, f.adjuntosEnviados);
-                comprobarParte(mime.getBodyPart(4),
-                        new AdjuntoOrdenMedica(original, orden.nombreOriginal, "application/pdf"));
-            } else {
-                verificar(f.envios == 0 && f.reservas == 0 && f.cambios == 0,
-                        "Una orden truncada impide reservar y enviar el aviso.");
+        for (int modo = 0; modo < 2; modo++) {
+            for (int caso = 0; caso < 3; caso++) {
+                Fixture f = new Fixture();
+                f.prepararAdjuntosProductivos();
+                DocumentoSimulado orden = f.documentos.get(Long.valueOf(802));
+                byte[] original = pdf("Orden de prueba", caso == 1 ? "lectura" : "");
+                orden.contenido = caso == 2 ? Arrays.copyOf(original, original.length / 2)
+                        : (byte[]) original.clone();
+                if (modo == 1) {
+                    f.requerimiento.setEstado(6); f.estadoPersistido = 6;
+                    f.reintentarNotificacion(ID, "usuario-prueba", contexto());
+                } else if (caso == 2) {
+                    rechazoPreparacion(f, contexto(), null);
+                } else {
+                    f.enviarAAutorizar(ID, "usuario-prueba", contexto());
+                }
+                if (caso < 2) {
+                    verificar(f.envios == 1 && f.reservas == 1 && f.cambios == (modo == 0 ? 1 : 0),
+                            "Orden AES completa con o sin clave de apertura en envio inicial y recuperacion.");
+                    Multipart mime = new Correo().multipart(f.cuerpo, f.pedidoEnviado, f.adjuntosEnviados);
+                    comprobarParte(mime.getBodyPart(4),
+                            new AdjuntoOrdenMedica(original, orden.nombreOriginal, "application/pdf"));
+                } else {
+                    verificar(f.envios == 0 && f.reservas == 0 && f.cambios == 0,
+                            "Una orden AES truncada impide reservar y enviar el aviso.");
+                }
             }
         }
         aprobado("ORDEN_AES_CON_O_SIN_CLAVE_CONSERVA_BYTES_MIME_Y_RECHAZA_TRUNCADO");
+    }
+
+    private static void probarOrdenMedicaJpegConSef() throws Exception {
+        byte[] original = ComprasImagenSefFixture.agregarSef(ComprasImagenSefFixture.jpeg());
+        for (int intento = 0; intento < 2; intento++) {
+            Fixture f = new Fixture();
+            f.prepararAdjuntosProductivos();
+            RequerimientoCompraPresupuesto registro = f.ordenesDocumentos.get(0);
+            registro.setNombreOriginal("orden_escaneada.jpg");
+            registro.setNombrePersistido("orden-802.jpg");
+            DocumentoSimulado orden = new DocumentoSimulado(registro, (byte[]) original.clone());
+            orden.titulo = WebKeysCompras.TITULO_ORDEN_MEDICA + " " + ID + " original";
+            f.documentos.put(Long.valueOf(orden.id), orden);
+            if (intento == 0) {
+                f.enviarAAutorizar(ID, "usuario-prueba", contexto());
+            } else {
+                f.requerimiento.setEstado(6);
+                f.estadoPersistido = 6;
+                f.reintentarNotificacion(ID, "usuario-prueba", contexto());
+            }
+            verificar(f.envios == 1 && f.reservas == 1 && f.cambios == (intento == 0 ? 1 : 0),
+                    "El aviso con JPEG y SEF reserva y envia una vez en el envio inicial y en la recuperacion.");
+            verificar(Arrays.equals(original, orden.contenido), "La orden escaneada en DL conserva los metadatos.");
+            Multipart mime = new Correo().multipart(f.cuerpo, f.pedidoEnviado, f.adjuntosEnviados);
+            comprobarParte(mime.getBodyPart(4), new AdjuntoOrdenMedica(original, registro.getNombreOriginal(), "image/jpeg"));
+        }
+        aprobado("ORDEN_JPEG_SEF_CONSERVA_BYTES_EN_ENVIO_Y_REINTENTO");
     }
 
     private static void comprobarParte(BodyPart parte, AdjuntoOrdenMedica esperado) throws Exception {
@@ -167,20 +205,21 @@ public class ComprasAutorizacionEmailTest {
         verificar(Arrays.equals(esperado.getContenido(), salida.toByteArray()), "Bytes MIME " + esperado.getNombre());
     }
 
-    private static void probarClaveVaciaNoBloquea() throws Exception {
+    private static void probarClaveVacia() throws Exception {
         Fixture f = new Fixture();
         f.configuracion.put(DESTINO, "");
-        incidencia(f, contexto(), null);
+        rechazoPreparacion(f, contexto(), null);
         verificar(f.envios == 0, "La clave vacia no envia a destinos alternativos.");
-        verificar(f.eventos.equals(Arrays.asList(new String[] {"cambiar"})), "La clave vacia confirma el estado sin recuperar documentos.");
-        aprobado("CLAVE_VACIA_NO_BLOQUEA_PARA_AUTORIZAR");
+        verificar(f.eventos.isEmpty(), "La clave vacia se rechaza antes de recuperar documentos.");
+        aprobado("CLAVE_VACIA_CONSERVA_EL_ESTADO_DE_ORIGEN");
     }
 
     private static void probarEnvio() throws Exception {
         Fixture f = new Fixture();
         f.enviarAAutorizar(ID, "usuario-prueba", contexto());
-        verificar(f.cambios == 1 && f.envios == 1 && f.estadoPersistido == 6, "Confirma el estado y envia una sola vez.");
-        verificar(f.eventos.equals(Arrays.asList(new String[] {"cambiar", "presupuestos", "ordenes", "pedido", "adjuntos", "correo"})), "Confirma la transicion antes de preparar o enviar el correo.");
+        verificar(f.preparacionesMime == 1 && f.cambios == 1 && f.envios == 1 && f.estadoPersistido == 6,
+                "Prepara el MIME una vez en origen y envia despues de confirmar.");
+        verificar(f.eventos.equals(Arrays.asList(new String[] {"presupuestos", "ordenes", "pedido", "adjuntos", "commit", "correo"})), "Confirma estado y reserva entre la preparacion y SMTP.");
         verificar(Arrays.equals(f.destinos, new String[] {"autorizacion@example.invalid", "suplente@example.invalid", "tercera@example.invalid"}), "Resuelve ambos separadores configurables.");
         verificar("RP:68180-APELLIDO NOMBRE-DU:12345678-LOCALIDAD-PROVINCIA-ID:1376-COMPARATIVA".equals(f.asunto), "Asunto respeta el formato RP y los datos del afiliado en mayusculas.");
         verificar(f.pedidoEnviado == f.pedido, "Conserva el pedido de presupuesto original.");
@@ -200,10 +239,9 @@ public class ComprasAutorizacionEmailTest {
         aprobado("ENVIO_UNICO_DESPUES_DE_CAMBIO_CONFIRMADO");
         f.configuracion.clear();
         LOGS.registros.clear();
-        Exception error = fallo(f, null, "La transicion ya fue procesada.");
-        verificar(LOGS.registros.isEmpty(), "El rechazo de doble peticion no intenta ni registra fallo de notificacion.");
-        verificar(error == f.errorDuplicado, "La doble peticion conserva el error original de transicion.");
-        verificar(f.cambios == 1 && f.envios == 1 && f.eventos.size() == 7 && "cambiar".equals(f.eventos.get(6)) && f.listados == 1, "Segundo intento no prepara ni reenvia el correo.");
+        fallo(f, null, null);
+        verificar(f.cambios == 1 && f.envios == 1 && f.reservas == 1 && f.listados == 1,
+                "Segundo intento no prepara, reserva ni reenvia el correo.");
         aprobado("DOBLE_PETICION_RECHAZADA_ANTES_DE_PREPARAR_CORREO");
 
         f = new Fixture();
@@ -218,6 +256,15 @@ public class ComprasAutorizacionEmailTest {
         verificar(LOGS.registros.isEmpty(), "Empresa sin RP conserva exito sin incidencia de correo.");
         verificar(f.cambios == 1 && f.envios == 0 && f.listados == 0, "Empresa confirma sin contexto documental, RP ni consultas de presupuestos.");
         verificar(f.eventos.equals(Arrays.asList(new String[] {"cambiar"})), "Sector empresa no recupera documentos de RP.");
+        f = new Fixture();
+        f.requerimiento.setSectorDescripcion("RRHH");
+        f.requerimiento.setRequiereAfiliado(false);
+        f.requerimiento.setEstado(1); f.estadoPersistido = 1;
+        f.configuracion.clear();
+        f.relacion = null;
+        f.enviarAAutorizar(ID, "usuario-prueba", null);
+        verificar(f.cambios == 1 && f.reservas == 0 && f.envios == 0 && f.listados == 0,
+                "RRHH conserva su transicion sin preparar un aviso de RP.");
         aprobado("EMPRESA_SIN_RP_NI_CONTEXTO_CONSERVA_FLUJO");
     }
 
@@ -229,9 +276,11 @@ public class ComprasAutorizacionEmailTest {
                 Fixture f = new Fixture();
                 f.configuracion.put(REDIRECCION, qa == 1 ? "true" : "false");
                 f.configuracion.put(qa == 1 ? QA : DESTINO, invalidas[i]);
-                incidencia(f, contexto(), null);
-                verificar(f.envios == 0 && f.listados == 0 && f.eventos.equals(Arrays.asList(new String[] {"cambiar"})),
+                rechazoPreparacion(f, contexto(), null);
+                verificar(f.envios == 0 && f.listados == 0 && f.eventos.isEmpty(),
                         "Destino invalido no prepara ni envia ni cae en destino real: QA=" + qa + " caso=" + i);
+                verificar(f.getAdvertenciaNotificacion().indexOf("destinatarios") >= 0,
+                        "El rechazo indica revisar los destinatarios.");
             }
         }
         aprobado("CONFIGURACION_INVALIDA_Y_SOLO_SEPARADORES_NO_ENVIA_EN_DESTINO_NI_QA");
@@ -249,26 +298,27 @@ public class ComprasAutorizacionEmailTest {
         for (int i = 0; i < invalidos.length; i++) {
             Fixture f = new Fixture();
             f.configuracion.put("GMAIL_SIZE_VALIDO_ADJUNTOS", invalidos[i]);
-            incidencia(f, contexto(), null);
+            rechazoPreparacion(f, contexto(), null);
             verificar(f.envios == 0, "Limite invalido no envia: " + invalidos[i]);
         }
         Fixture f = new Fixture();
         f.configuracion.put("GMAIL_SIZE_VALIDO_ADJUNTOS", "1");
-        incidencia(f, contexto(), null);
-        verificar(f.envios == 0, "Documentos que exceden el limite no se envian.");
+        rechazoPreparacion(f, contexto(), null);
+        verificar(f.envios == 0 && f.getAdvertenciaNotificacion().indexOf("limite") >= 0,
+                "Documentos que exceden el limite indican la causa y no se envian.");
         f = new Fixture();
         long total = f.pedido.getContenido().length;
         for (int i = 0; i < f.adjuntos.size(); i++) total += f.adjuntos.get(i).getContenido().length;
         for (int i = 0; i < f.ordenesAdjuntos.size(); i++) total += f.ordenesAdjuntos.get(i).getContenido().length;
         for (DocumentoSimulado documento : f.documentos.values()) total += documento.contenido.length;
         f.configuracion.put("GMAIL_SIZE_VALIDO_ADJUNTOS", String.valueOf(total));
-        incidencia(f, contexto(), null);
+        rechazoPreparacion(f, contexto(), null);
         verificar(f.envios == 0, "El total exacto del limite no se envia.");
         f = new Fixture();
         f.configuracion.put("GMAIL_SIZE_VALIDO_ADJUNTOS", String.valueOf(total + 1));
         f.enviarAAutorizar(ID, "usuario-prueba", contexto());
         verificar(f.cambios == 1 && f.envios == 1, "Limite suficiente permite todos los documentos.");
-        aprobado("LIMITE_DOCUMENTAL_SE_REGISTRA_SIN_BLOQUEAR_ESTADO");
+        aprobado("LIMITE_DOCUMENTAL_SE_VALIDA_EN_ORIGEN");
     }
 
     private static void probarContexto() throws Exception {
@@ -279,69 +329,77 @@ public class ComprasAutorizacionEmailTest {
         ThemeDisplay[] invalidos = {null, sinUsuario, sinChecker, contexto(0L, 10136L, 501L, 501L), contexto(1L, 0L, 501L, 501L), contexto(1L, 10136L, 501L, 999L)};
         for (int i = 0; i < invalidos.length; i++) {
             Fixture f = new Fixture();
-            incidencia(f, invalidos[i], null);
-            verificar(f.envios == 0 && f.eventos.equals(Arrays.asList(new String[] {"cambiar"})), "Contexto documental incompleto o ajeno no envia: caso " + i);
+            rechazoPreparacion(f, invalidos[i], null);
+            verificar(f.envios == 0 && f.eventos.isEmpty(), "Contexto documental incompleto o ajeno no envia: caso " + i);
         }
-        aprobado("CONTEXTO_DOCUMENTAL_INVALIDO_NO_REVIERTE_TRANSICION");
-        // Estas lecturas ocurren despues del commit; la validacion central ya fue ejecutada por cambiarEstado.
+        aprobado("CONTEXTO_DOCUMENTAL_INVALIDO_RECHAZADO_EN_ORIGEN");
         Fixture f = new Fixture();
         f.requerimiento.setBajaFecha(new Date());
-        incidencia(f, contexto(), null);
-        verificar(f.envios == 0, "Lectura postcommit inactiva no envia correo.");
+        rechazoPreparacion(f, contexto(), null);
+        verificar(f.envios == 0, "Lectura inicial inactiva no envia correo.");
         f = new Fixture();
         f.requerimiento.setId(Integer.valueOf(ID + 1));
-        incidencia(f, contexto(), null);
-        verificar(f.envios == 0, "Lectura postcommit de otro requerimiento no envia correo.");
-        aprobado("LECTURA_POSTCOMMIT_INCONSISTENTE_SE_REGISTRA");
+        rechazoPreparacion(f, contexto(), null);
+        verificar(f.envios == 0, "Lectura inicial de otro requerimiento no envia correo.");
+        aprobado("LECTURA_INICIAL_INCONSISTENTE_NO_CAMBIA_ESTADO");
     }
 
     private static void probarRelacion() throws Exception {
         Fixture f = new Fixture();
         f.relacion = null;
-        incidencia(f, contexto(), null);
+        rechazoPreparacion(f, contexto(), null);
         verificar(f.envios == 0, "No envia sin relacion de RP vigente.");
         f = new Fixture();
         f.relacion.setEstado(WebKeysCompras.VINCULO_RECLAMO_RESERVADO);
-        incidencia(f, contexto(), null);
+        rechazoPreparacion(f, contexto(), null);
         verificar(f.envios == 0, "No envia con RP reservado.");
         f = new Fixture();
         f.relacion.setIdRequerimientoCompra(ID + 1);
-        incidencia(f, contexto(), null);
+        rechazoPreparacion(f, contexto(), null);
         verificar(f.envios == 0, "No envia con relacion de otro requerimiento.");
         f = new Fixture();
         f.relacion.setBajaFecha(new Date());
-        incidencia(f, contexto(), null);
+        rechazoPreparacion(f, contexto(), null);
         verificar(f.envios == 0, "No envia con relacion de baja.");
-        aprobado("RELACION_DOCUMENTAL_INVALIDA_NO_REVIERTE_TRANSICION");
+        aprobado("RELACION_DOCUMENTAL_INVALIDA_NO_CAMBIA_ESTADO");
     }
 
     private static void probarFallos() throws Exception {
         Fixture f = new Fixture();
         f.fallaPedido = true;
-        incidencia(f, contexto(), "Fallo DL pedido simulado.");
+        rechazoPreparacion(f, contexto(), "Fallo DL pedido simulado.");
         verificar(f.envios == 0, "Pedido faltante no envia correo incompleto.");
         f = new Fixture();
         f.fallaAdjuntos = true;
-        incidencia(f, contexto(), "Fallo DL adjuntos simulado.");
+        rechazoPreparacion(f, contexto(), "Fallo DL adjuntos simulado.");
         verificar(f.envios == 0, "Fallo DL no envia correo incompleto.");
-        aprobado("FALLOS_DOCUMENTALES_SE_REGISTRAN_SIN_REVERTIR_ESTADO");
+        aprobado("FALLOS_DOCUMENTALES_CONSERVAN_EL_ESTADO_DE_ORIGEN");
         f = new Fixture();
         f.adjuntos.set(0, new AdjuntoOrdenMedica(new byte[] {1, 2, 3}, "comparativa.pdf", "application/pdf"));
-        incidencia(f, contexto(), null);
-        verificar(f.envios == 0, "MIME invalido no se envia aunque el estado este confirmado.");
-        aprobado("MIME_INVALIDO_NO_ENVIA_NI_REVIERTE_ESTADO");
+        rechazoPreparacion(f, contexto(), null);
+        verificar(f.envios == 0, "MIME invalido no se envia y conserva el estado de origen.");
+        aprobado("MIME_INVALIDO_NO_ENVIA_NI_CAMBIA_ESTADO");
         f = new Fixture();
         f.fallaCambio = true;
-        f.configuracion.clear();
-        LOGS.registros.clear();
-        Exception error = fallo(f, null, "Fallo de persistencia simulado.");
-        verificar(LOGS.registros.isEmpty(), "Fallo central de persistencia no se confunde con fallo de correo.");
-        verificar(error == f.errorCambio, "El fallo de transicion conserva la excepcion original.");
-        verificar(f.cambios == 0 && f.envios == 0 && f.estadoPersistido == 4 && f.listados == 0 && f.eventos.equals(Arrays.asList(new String[] {"cambiar"})), "Fallo transaccional no prepara ni envia.");
-        aprobado("FALLO_PERSISTENCIA_PROPAGA_ERROR_Y_NO_PREPARA_CORREO");
+        Exception error = fallo(f, contexto(), null);
+        verificar(!(error instanceof NotificarAutorizacionCompraHelper.PreparacionAutorizacionException),
+                "Una escritura o commit fallido exige releer estado antes de intentar nuevamente.");
+        verificar(f.cambios == 0 && f.envios == 0 && f.estadoPersistido == 4 && f.listados == 1 && f.reservas == 0,
+                "Un fallo transaccional despues de preparar no inicia SMTP.");
+        f = new Fixture();
+        f.confirmacionCommitPerdida = true;
+        error = fallo(f, contexto(), null);
+        verificar(!(error instanceof NotificarAutorizacionCompraHelper.PreparacionAutorizacionException)
+                && f.cambios == 1 && f.estadoPersistido == 6 && f.reservas == 1
+                && "ENVIANDO".equals(f.reservaEstado) && f.envios == 0,
+                "Si la base confirmo y la respuesta se perdio, el resultado exige consulta y se conserva la reserva.");
+        f.confirmacionCommitPerdida = false;
+        f.reintentarNotificacion(ID, "usuario-prueba", contexto());
+        verificar(f.cambios == 1 && f.reservas == 1 && f.envios == 0, "La reserva incierta bloquea el reenvio.");
+        aprobado("FALLO_TRANSACCIONAL_Y_RESPUESTA_COMMIT_PERDIDA_NO_INICIAN_SMTP");
         f = new Fixture();
         f.fallaSmtp = true;
-        LogRecord registro = incidencia(f, contexto(), "detalle interno SMTP que no debe mostrarse");
+        LogRecord registro = incidenciaSmtp(f, contexto(), "detalle interno SMTP que no debe mostrarse");
         verificar(f.envios == 1, "SMTP se intento una vez despues del estado confirmado.");
         verificar(registro.getMessage().indexOf("detalle interno") < 0, "El texto del log identifica la incidencia sin incorporar el mensaje de la causa.");
         aprobado("FALLO_SMTP_LOGUEADO_CON_RETORNO_NORMAL_Y_ESTADO_CONFIRMADO");
@@ -358,7 +416,7 @@ public class ComprasAutorizacionEmailTest {
         rechazarPresupuesto(f);
         f = new Fixture();
         f.fallaListado = true;
-        incidencia(f, contexto(), "Listado de presupuestos simulado.");
+        rechazoPreparacion(f, contexto(), "Listado de presupuestos simulado.");
         verificar(f.envios == 0, "Un fallo de listado no se interpreta como lista vacia.");
         for (int caso = 0; caso < 17; caso++) {
             f = new Fixture();
@@ -387,17 +445,17 @@ public class ComprasAutorizacionEmailTest {
         }
         f = new Fixture();
         f.documentos.get(Long.valueOf(702)).fallaLectura = true;
-        incidencia(f, contexto(), "Fallo DL segundo presupuesto simulado.");
-        verificar(f.envios == 0 && f.estadoPersistido == 6
+        rechazoPreparacion(f, contexto(), "Fallo DL segundo presupuesto simulado.");
+        verificar(f.envios == 0 && f.estadoPersistido == 4
                 && f.documentos.get(Long.valueOf(701)).leido,
-                "El fallo del segundo presupuesto no envia el primero parcialmente ni revierte el estado.");
+                "El fallo del segundo presupuesto no envia el primero parcialmente ni cambia el estado.");
         aprobado("PRESUPUESTOS_REALES_IDENTIDAD_COMPRA_ACTIVO_VIEW_VERSION_CONTENIDO_Y_FALLOS");
     }
 
     private static void rechazarPresupuesto(Fixture f) throws Exception {
-        incidencia(f, contexto(), null);
-        verificar(f.envios == 0 && f.listados == 1 && f.estadoPersistido == 6,
-                "Un presupuesto inconsistente evita el correo completo y conserva el estado confirmado.");
+        rechazoPreparacion(f, contexto(), null);
+        verificar(f.envios == 0 && f.listados == 1 && f.estadoPersistido == 4,
+                "Un presupuesto inconsistente evita el correo completo y conserva el estado de origen.");
     }
 
     private static void probarPedidoExterno() throws Exception {
@@ -435,16 +493,37 @@ public class ComprasAutorizacionEmailTest {
             if (caso == 0) f.fallaGeneracion = true;
             if (caso == 1) f.pdfGenerado = new byte[] {1, 2, 3};
             if (caso == 2) f.fallaConsultaPedido = true;
-            f.enviarAAutorizar(ID, "usuario-prueba", contexto());
+            rechazoPreparacion(f, contexto(), null);
             verificar(f.envios == 0 && f.reservas == 0 && f.getAdvertenciaNotificacion() != null,
                     "Error de generador, contenido o JDBC no llega a reserva ni SMTP: " + caso);
             if (caso == 2) verificar(f.generaciones == 0, "No genera para ocultar un fallo JDBC.");
         }
         f = externo();
         f.pedidoConsultado = new ar.com.ospim.compras.requerimientos.beans.RequerimientoCompraPedidoCotizacion();
-        f.enviarAAutorizar(ID, "usuario-prueba", contexto());
+        rechazoPreparacion(f, contexto(), null);
         verificar(f.envios == 0 && f.generaciones == 0, "Asociacion existente incompleta no se oculta con copia actual.");
         aprobado("COPIA_ACTUAL_INDEPENDIENTE_DE_INTENTOS_ESTADO_NOTIFICACION_E_HISTORIA");
+    }
+
+    private static void probarEstadoCopiaActual() throws Exception {
+        Fixture f = externo();
+        f.filasJasper = new ArrayList<Map<String, Object>>();
+        Map<String, Object> fila = new HashMap<String, Object>();
+        fila.put("id_requerimiento", Integer.valueOf(ID));
+        fila.put("id_estado", Integer.valueOf(4));
+        fila.put("estado_descripcion", "RECLAMO (RP)");
+        f.filasJasper.add(fila);
+        f.enviarAAutorizar(ID, "usuario-prueba", contexto());
+        org.pdfbox.pdmodel.PDDocument pdf = org.pdfbox.pdmodel.PDDocument.load(
+                new ByteArrayInputStream(f.pedidoEnviado.getContenido()));
+        try {
+            String contenido = new org.pdfbox.util.PDFTextStripper().getText(pdf);
+            verificar(contenido.indexOf("PARA AUTORIZAR") >= 0 && contenido.indexOf("RECLAMO (RP)") < 0,
+                    "La copia adjunta contiene el estado confirmado al enviarse.");
+        } finally {
+            pdf.close();
+        }
+        aprobado("COPIA_JASPER_REAL_PREPARADA_EN_ORIGEN_MUESTRA_ESTADO_CONFIRMADO");
     }
 
     private static Fixture externo() throws Exception {
@@ -461,18 +540,20 @@ public class ComprasAutorizacionEmailTest {
 
     private static void probarRecuperacion() throws Exception {
         Fixture f = new Fixture();
-        f.fallaPedido = true;
+        f.prepararAdjuntosProductivos();
+        DocumentoSimulado orden = f.documentos.get(Long.valueOf(802));
+        byte[] original = orden.contenido;
+        orden.contenido = Arrays.copyOf(original, original.length / 2);
+        rechazoPreparacion(f, contexto(), null);
+        verificar(!f.isCorreoConfirmado() && f.getAdvertenciaNotificacion().indexOf("802") >= 0,
+                "La orden truncada se identifica y queda disponible para corregir en origen.");
+        orden.contenido = original;
         f.enviarAAutorizar(ID, "usuario-prueba", contexto());
-        verificar(f.getAdvertenciaNotificacion() != null && !f.isCorreoConfirmado() && f.reservas == 0,
-                "Error documental comunica pendiente real y no consume reserva.");
-        f.fallaPedido = false;
-        f.requerimiento.setEstado(6);
-        f.reintentarNotificacion(ID, "usuario-prueba", contexto());
         verificar(f.cambios == 1 && f.estadoPersistido == 6 && f.envios == 1 && f.isCorreoConfirmado(),
-                "Recupera sin repetir transicion ni modificar estado.");
+                "Con el original corregido la transicion normal envia una vez.");
         f.reintentarNotificacion(ID, "usuario-prueba", contexto());
-        verificar(f.envios == 1 && f.cambios == 1 && f.getAdvertenciaNotificacion() != null,
-                "Segundo reintento no duplica SMTP.");
+        verificar(f.envios == 1 && f.reservas == 1 && f.cambios == 1 && f.getAdvertenciaNotificacion() != null,
+                "Reintento explicito posterior no duplica SMTP.");
         f = new Fixture();
         f.requerimiento.setEstado(6); f.estadoPersistido = 6; f.fallaSmtp = true;
         f.reintentarNotificacion(ID, "usuario-prueba", contexto());
@@ -642,11 +723,35 @@ public class ComprasAutorizacionEmailTest {
 
     private static void probarSnapshotConcurrente() throws Exception {
         Fixture f = new Fixture();
+        f.cambioDurantePreparacion = true;
+        Exception error = fallo(f, contexto(), null);
+        verificar(!(error instanceof NotificarAutorizacionCompraHelper.PreparacionAutorizacionException)
+                && f.estadoPersistido == 4 && f.cambios == 0 && f.envios == 0 && f.reservas == 0,
+                "El cambio de huella bajo lock impide confirmar estado y reserva y requiere relectura.");
+        f = new Fixture();
         f.requerimiento.setEstado(6); f.estadoPersistido = 6; f.cambioDurantePreparacion = true;
         f.reintentarNotificacion(ID, "usuario-prueba", contexto());
         verificar(f.cambios == 0 && f.envios == 0 && f.reservas == 0 && f.getAdvertenciaNotificacion() != null,
                 "Cambio de snapshot entre preparacion y reserva no usa el MIME anterior.");
         aprobado("REVALIDACION_REAL_DEL_SNAPSHOT_ANTES_DE_RESERVA_SIMULADA");
+    }
+
+    private static void probarTransaccionReservaJdbc() throws Exception {
+        for (int caso = 0; caso < 3; caso++) {
+            Fixture f = new Fixture();
+            f.requerimiento.setIdSector(Integer.valueOf(2));
+            f.casoJdbc = caso;
+            if (caso == 0) {
+                f.enviarAAutorizar(ID, "usuario-prueba", contexto());
+                verificar(f.envios == 1 && f.isCorreoConfirmado(), "Reserva y cambio confirmados habilitan el SMTP.");
+            } else {
+                Exception error = fallo(f, contexto(), null);
+                verificar(!(error instanceof NotificarAutorizacionCompraHelper.PreparacionAutorizacionException)
+                        && f.requerimiento.getEstado() == 4 && f.envios == 0,
+                        "Fallo al insertar o confirmar la reserva deja el estado de origen y no inicia SMTP: " + caso);
+            }
+        }
+        aprobado("COORDINACION_REAL_CAS_RESERVA_COMMIT_Y_ROLLBACK_EN_UNA_CONEXION_JDBC");
     }
 
     private static void probarResultadosSmtp() throws Exception {
@@ -719,7 +824,21 @@ public class ComprasAutorizacionEmailTest {
         public void close() { }
     }
 
-    private static LogRecord incidencia(Fixture f, ThemeDisplay contexto, String causa) throws Exception {
+    private static void rechazoPreparacion(Fixture f, ThemeDisplay contexto, String causa) throws Exception {
+        LOGS.registros.clear();
+        Exception error = fallo(f, contexto, null);
+        verificar(error instanceof NotificarAutorizacionCompraHelper.PreparacionAutorizacionException,
+                "El rechazo anterior a iniciar la transaccion es identificable: " + error);
+        verificar(f.cambios == 0 && f.estadoPersistido == 4 && f.reservas == 0 && f.envios == 0,
+                "La preparacion fallida conserva RECLAMO_RP, sin reservar ni iniciar SMTP.");
+        if (causa != null) {
+            Throwable actual = error;
+            while (actual != null && !causa.equals(actual.getMessage())) actual = actual.getCause();
+            verificar(actual != null, "La excepcion conserva la causa original: " + causa);
+        }
+    }
+
+    private static LogRecord incidenciaSmtp(Fixture f, ThemeDisplay contexto, String causa) throws Exception {
         LOGS.registros.clear();
         f.enviarAAutorizar(ID, "usuario-prueba", contexto);
         verificar(f.cambios == 1 && f.estadoPersistido == 6, "El correo no debe impedir ni revertir la transicion a PARA AUTORIZAR.");
@@ -747,7 +866,7 @@ public class ComprasAutorizacionEmailTest {
         }
         throw new IllegalStateException("Debia rechazar el caso.");
     }
-    private static Contexto contexto() { return contexto(1L, 10136L, 501L, 501L); }
+    static Contexto contexto() { return contexto(1L, 10136L, 501L, 501L); }
     private static Contexto contexto(long empresa, long grupo, long usuario, long checkerUsuario) {
         return new Contexto(empresa, grupo,
                 (User) modelo(User.class, "getUserId", usuario),
@@ -832,7 +951,7 @@ public class ComprasAutorizacionEmailTest {
     }
 
     /** Patron de ComprasComparativaRecuperacionTest y ComprasDocumentosPermisoAltaTest. */
-    private static final class Fronteras implements InvocationHandler {
+    static final class Fronteras implements InvocationHandler {
         private final ClassLoader portalAnterior = PortalClassLoaderUtil.getClassLoader();
         private final Field consultas = BusquedaRequerimientoCompraServiceUtil.class.getDeclaredField("instance");
         private final Field entradas = DLFileEntryLocalServiceUtil.class.getDeclaredField("_service");
@@ -869,7 +988,7 @@ public class ComprasAutorizacionEmailTest {
                 }
             } else throw new UnsupportedOperationException("Frontera DL inesperada: " + nombre);
             if (documento == null) throw new com.liferay.portal.SystemException("Documento DL simulado no encontrado.");
-            verificar(activo.estadoPersistido == 6, "La recuperacion documental ocurre despues de confirmar PARA AUTORIZAR.");
+            activo.validarEstadoLectura();
             if ("getFileAsStream".equals(nombre)) {
                 verificar(argumentos.length == 4 && Long.valueOf(documento.empresa).equals(argumentos[0])
                         && Long.valueOf(documento.carpeta).equals(argumentos[1])
@@ -886,7 +1005,8 @@ public class ComprasAutorizacionEmailTest {
 
     private static final class Lecturas extends ConfiguracionComprasDatosFixture {
         public List<RequerimientoCompraPresupuesto> listarPresupuestos(int id) throws Exception {
-            verificar(id == ID && activo.estadoPersistido == 6, "Lista cotizaciones de la misma compra despues del cambio de estado.");
+            activo.validarEstadoLectura();
+            verificar(id == ID, "Lista cotizaciones del mismo requerimiento.");
             activo.listados++;
             activo.eventos.add("presupuestos");
             if (activo.fallaListado) throw new Exception("Listado de presupuestos simulado.");
@@ -932,7 +1052,7 @@ public class ComprasAutorizacionEmailTest {
         }
     }
 
-    private static final class Fixture extends NotificarAutorizacionCompraHelper {
+    static final class Fixture extends NotificarAutorizacionCompraHelper {
         RequerimientoCompra requerimiento = new RequerimientoCompra();
         RequerimientoCompraReclamoPrestacional relacion = new RequerimientoCompraReclamoPrestacional();
         Map<String, String> configuracion = new HashMap<String, String>();
@@ -947,6 +1067,7 @@ public class ComprasAutorizacionEmailTest {
         String cuerpo;
         boolean pedidoProductivo;
         boolean fallaGeneracion;
+        List<Map<String, Object>> filasJasper;
         boolean adjuntosProductivos;
         boolean ordenesProductivas;
         boolean fallaComparativaConsulta;
@@ -964,6 +1085,8 @@ public class ComprasAutorizacionEmailTest {
         boolean fallaRegistro;
         int generaciones;
         int reservas;
+        int casoJdbc = -1;
+        String tokenEsperado = "token-prueba";
         String reservaEstado;
         String reservaResultado;
         String huella = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
@@ -974,10 +1097,25 @@ public class ComprasAutorizacionEmailTest {
         ar.com.ospim.compras.requerimientos.beans.RequerimientoCompraPedidoCotizacion pedidoConsultado;
         int cambios;
         int envios;
+        int preparacionesMime;
         int estadoPersistido = 4;
+        int estadoLectura;
+        void validarEstadoLectura() {
+            verificar(estadoPersistido == estadoLectura,
+                    "Toda lectura documental corresponde al estado persistido al iniciar la operacion.");
+        }
+        public void enviarAAutorizar(int id, String usuario, ThemeDisplay contexto) throws Exception {
+            estadoLectura = estadoPersistido;
+            super.enviarAAutorizar(id, usuario, contexto);
+        }
+        public void reintentarNotificacion(int id, String usuario, ThemeDisplay contexto) throws Exception {
+            estadoLectura = estadoPersistido;
+            super.reintentarNotificacion(id, usuario, contexto);
+        }
         boolean fallaPedido;
         boolean fallaAdjuntos;
         boolean fallaCambio;
+        boolean confirmacionCommitPerdida;
         boolean fallaSmtp;
         Exception errorSmtp;
         boolean fallaListado;
@@ -1049,8 +1187,18 @@ public class ComprasAutorizacionEmailTest {
         protected List<Map<String, Object>> obtenerRelacionesRp(int id) { return relacionesRp; }
         protected List<RequerimientoCompraComparativa> obtenerCotizaciones(int id) { return cotizaciones; }
         protected String getConfiguracion(String clave) { return configuracion.get(clave); }
-        /** Configuracion/transporte se prueban en el runner SMTP aislado; no abrir red en esta suite. */
-        protected void validarConfiguracionCorreo() throws Exception { }
+        protected CotizacionPrestadorMailHelper.EnvioPreparado prepararCorreo(final String[] destinos,
+                final String asunto, final String cuerpo, final AdjuntoOrdenMedica pedido,
+                final List<AdjuntoOrdenMedica> adjuntos) throws Exception {
+            validarEstadoLectura();
+            preparacionesMime++;
+            new Correo().multipart(cuerpo, pedido, adjuntos);
+            return new CotizacionPrestadorMailHelper.EnvioPreparado() {
+                public void enviar() throws Exception {
+                    enviarCorreo(destinos, asunto, cuerpo, pedido, adjuntos);
+                }
+            };
+        }
         protected RequerimientoCompraReclamoPrestacional obtenerRelacion(int id) { return relacion; }
         protected AdjuntoOrdenMedica recuperarPedido(int id, ThemeDisplay contexto) throws Exception {
             eventos.add("pedido");
@@ -1126,23 +1274,47 @@ public class ComprasAutorizacionEmailTest {
             return pedidoConsultado;
         }
         protected Map<String, Object> obtenerContextoPedidoAutorizacion(int id) { return datosPedido; }
+        protected List<Map<String, Object>> obtenerFilasPedidoActual(int id) {
+            verificar(id == ID && estadoPersistido == 4, "El Jasper se prepara con el requerimiento en origen.");
+            return filasJasper;
+        }
         protected byte[] generarPedidoActual(int id) throws Exception {
             generaciones++;
+            if (filasJasper != null) return super.generarPedidoActual(id);
             if (fallaGeneracion) throw new Exception("Fallo Jasper simulado.");
             return pdfGenerado != null ? pdfGenerado : pdf("Copia actual del requerimiento");
         }
-        protected String reservarNotificacion(int id, String usuario) throws Exception {
+        protected String reservarNotificacion(final int id, final String usuario) throws Exception {
+            if (casoJdbc >= 0) {
+                tokenEsperado = ComprasCorreccionJavaTransaccionTest.probarReservaEnTransaccion(requerimiento,
+                        casoJdbc, new ComprasCorreccionJavaTransaccionTest.OperacionReserva() {
+                    public String ejecutar() throws Exception {
+                        return Fixture.super.reservarNotificacion(id, usuario);
+                    }
+                });
+                estadoPersistido = requerimiento.getEstado();
+                reservaEstado = "ENVIANDO";
+                return tokenEsperado;
+            }
             validarPreparacionVigente(requerimiento, relacionesRp, huella);
             if (reservaEstado != null) throw new Exception("Reserva ya existente.");
+            if (fallaCambio) throw errorCambio;
+            if (estadoPersistido == 4) {
+                estadoPersistido = 6;
+                requerimiento.setEstado(6);
+                cambios++;
+            }
+            eventos.add("commit");
             reservas++;
             reservaEstado = "ENVIANDO";
+            if (confirmacionCommitPerdida) throw new java.sql.SQLException("Se perdio la respuesta de commit.");
             return "token-prueba";
         }
         protected void finalizarNotificacion(int id, String token, String estado) throws Exception {
             finalizarNotificacion(id, token, estado, "ENVIADO".equals(estado) ? "ACEPTADO" : "INCIERTO");
         }
         protected void finalizarNotificacion(int id, String token, String estado, String resultado) throws Exception {
-            verificar("token-prueba".equals(token) && "ENVIANDO".equals(reservaEstado), "Solo finaliza reserva propia en curso.");
+            verificar(tokenEsperado.equals(token) && "ENVIANDO".equals(reservaEstado), "Solo finaliza reserva propia en curso.");
             if (fallaRegistro) throw new Exception("Fallo registro simulado.");
             reservaEstado = estado;
             reservaResultado = resultado;
@@ -1156,6 +1328,8 @@ public class ComprasAutorizacionEmailTest {
             cambios++;
         }
         protected void enviarCorreo(String[] destinatarios, String titulo, String cuerpo, AdjuntoOrdenMedica documentoPedido, List<AdjuntoOrdenMedica> documentos) throws Exception {
+            verificar(estadoPersistido == 6 && "ENVIANDO".equals(reservaEstado),
+                    "SMTP empieza una vez confirmados el estado y la reserva.");
             eventos.add("correo");
             envios++;
             destinos = destinatarios;

@@ -347,6 +347,20 @@ public class ConnectionHelper implements Serializable {
 		return null;
 	}
 	
+	public static Connection getConnectionFromJavaApplicationPRODUCCION() {
+		try {
+			Class.forName("org.postgresql.Driver");
+			return DriverManager.getConnection(
+					"jdbc:postgresql://10.1.1.28:5432/devmolineros",
+					"postgres", "barracud4");
+		} catch (SQLException e) {
+			e.printStackTrace();
+		} catch (ClassNotFoundException e) { // TODO Auto-generated catch block
+			e.printStackTrace();
+		}
+		return null;
+	}
+	
 	public static PooledDataSource getDataSourcePostgres() {
 		postgresDataSource = new ComboPooledDataSource("portal-postgres");
 		return postgresDataSource;

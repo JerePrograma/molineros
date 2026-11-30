@@ -16,11 +16,13 @@ $classpathEntries += 'C:\apache-tomcat-8.5.23\lib\ecj-4.6.3.jar'
 $classpath = $classpathEntries -join ';'
 $sources = @(
     'ext-impl\src\ar\com\ospim\autorizaciones\action\DescargarDocumentoCompraReclamoAction.java',
+    'ext-impl\src\ar\com\ospim\compras\requerimientos\action\RespuestaDocumentoCompraUtil.java',
     'ext-impl\src\ar\com\ospim\compras\requerimientos\helper\RequerimientoCompraComparativaHelper.java',
     'ext-impl\src\ar\com\ospim\compras\requerimientos\documentos\DocumentoLibraryComprasHelper.java',
     'ext-impl\src\ar\com\ospim\compras\requerimientos\helper\RequerimientoCompraReclamoPrestacionalHelper.java',
     'ext-impl\src\ar\com\ospim\servlets\PdfServlet.java',
     'test\compras\fixtures\datos\ComprasFuenteDatosFixture.java',
+    'test\compras\ComprasDocumentosRpPermisoTest.java',
     'test\compras\ComprasComparativaSincronizacionTest.java'
 ) | ForEach-Object { Join-Path $repoPath $_ }
 $initialLog = 'Sin log de Tomcat disponible; pruebas offline sin iniciar el servidor.'
@@ -42,6 +44,11 @@ $compileOutput = @(& 'C:\Program Files\Java\jdk1.8.0_251\bin\javac.exe' '-encodi
 $compileExit = $LASTEXITCODE
 [IO.File]::WriteAllLines((Join-Path $artifactPath 'javac.log'), ($compileOutput + ('javac_exit=' + $compileExit)), $latinEncoding)
 if ($compileExit -ne 0) { $compileOutput | Write-Output; throw ('javac fallo: ' + $compileExit) }
+$rpOutput = @(& 'C:\Program Files\Java\jdk1.8.0_251\bin\java.exe' '-Djava.awt.headless=true' '-cp' $classpath 'ComprasDocumentosRpPermisoTest' 2>&1 | ForEach-Object { $_.ToString() })
+$rpExit = $LASTEXITCODE
+[IO.File]::WriteAllLines((Join-Path $artifactPath 'ComprasDocumentosRpPermisoTest.log'), ($rpOutput + ('java_exit=' + $rpExit)), $latinEncoding)
+if ($rpExit -ne 0) { $rpOutput | Write-Output; throw ('ComprasDocumentosRpPermisoTest fallo: ' + $rpExit) }
+$rpOutput | Select-String -SimpleMatch 'DOCUMENTOS_RP_PERMISO_OK' | ForEach-Object { $_.Line }
 $runOutput = @(& 'C:\Program Files\Java\jdk1.8.0_251\bin\java.exe' '-Djava.awt.headless=true' '-cp' $classpath 'ComprasComparativaSincronizacionTest' $artifactPath 2>&1 | ForEach-Object { $_.ToString() })
 $runExit = $LASTEXITCODE
 [IO.File]::WriteAllLines((Join-Path $artifactPath 'ComprasComparativaSincronizacionTest.log'), ($runOutput + ('java_exit=' + $runExit)), $latinEncoding)

@@ -158,6 +158,31 @@ public final class PresupuestoCompraHelper {
         }
     }
 
+    public static RequerimientoCompraPresupuesto obtenerPresupuestoVisible(int idCompra, int idPresupuesto)
+            throws Exception {
+        if (idCompra <= 0 || idPresupuesto <= 0) {
+            throw new IllegalArgumentException("El presupuesto no esta disponible en este requerimiento.");
+        }
+        RequerimientoCompra compra = BusquedaRequerimientoCompraServiceUtil.getRequerimientoCompra(idCompra);
+        if (compra == null || compra.getIdRequerimientoCompra() != idCompra || !compra.puedeVerPresupuestos()) {
+            throw new IllegalArgumentException("El presupuesto no esta disponible en este requerimiento.");
+        }
+        boolean empresa = compra.esSectorSinCotizacionPrestador();
+        RequerimientoCompraPresupuesto presupuesto = empresa
+                ? BusquedaRequerimientoCompraServiceUtil.getCotizacionEmpresa(idPresupuesto, idCompra)
+                : BusquedaRequerimientoCompraServiceUtil.getPresupuesto(idPresupuesto, idCompra);
+        int tipo = empresa ? RequerimientoCompraPresupuesto.TIPO_DOCUMENTO_COTIZACION_EMPRESA
+                : RequerimientoCompraPresupuesto.TIPO_DOCUMENTO_PRESUPUESTO;
+        if (presupuesto == null || !presupuesto.isActivo()
+                || !Integer.valueOf(tipo).equals(presupuesto.getTipoDocumento())
+                || !Integer.valueOf(idCompra).equals(presupuesto.getIdRequerimiento())
+                || !Integer.valueOf(idPresupuesto).equals(presupuesto.getIdRequerimientoPresupuesto())) {
+            throw new IllegalArgumentException("El presupuesto no esta disponible en este requerimiento.");
+        }
+        DocumentoLibraryComprasHelper.validarIdentidadAsociacionDocumento(presupuesto);
+        return presupuesto;
+    }
+
     public RequerimientoCompraPresupuesto obtenerPresupuesto(int idRequerimiento,
             int idPrestador) throws Exception {
         RequerimientoCompraPresupuesto encontrado = null;

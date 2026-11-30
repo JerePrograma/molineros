@@ -3344,7 +3344,7 @@ public class TraeListasServiceImpl {
 			return listaTipos;
 		}
 	 
-	 public List<String> getInterbankingComprobantesTransferencias() {
+	 public List<String> getInterbankingComprobantesTransferencias() throws SystemException {
 
 		    Connection con = null;
 		    PreparedStatement stmt = null;
@@ -3367,6 +3367,7 @@ public class TraeListasServiceImpl {
 		    } catch (Exception e) {
 
 		        _log.error("Error obteniendo interbanking_comprobantes_transferencias " ,e);
+		        throw new SystemException(e);
 
 		    } finally {
 

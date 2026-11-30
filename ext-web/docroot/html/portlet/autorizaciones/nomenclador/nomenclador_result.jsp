@@ -62,7 +62,7 @@ if (archivos != null && !archivos.isEmpty()){
 	 	}else {	
 	 		
 	 		if(liq.getId_tipo_nomenclador()==1 || liq.getId_tipo_nomenclador()==6 //Agregado para poder cargar el importe por plan 2020-11-25   
-	 				|| liq.getId_tipo_nomenclador()==3 || liq.getId_tipo_nomenclador()==9 || liq.getId_tipo_nomenclador()==10 || liq.getId_tipo_nomenclador()==11 || liq.getId_tipo_nomenclador()==12){
+	 				|| liq.getId_tipo_nomenclador()==3 || liq.getId_tipo_nomenclador()==9 || liq.getId_tipo_nomenclador()==10 || liq.getId_tipo_nomenclador()==11 || liq.getId_tipo_nomenclador()==12 || liq.getId_tipo_nomenclador()==15){
 			    sb.append("&nbsp;&nbsp;&nbsp;&nbsp;<img alt=\"Editar nomenclador\" src=\"");
 			    sb.append(themeDisplay.getPathThemeImages());
 	 		    sb.append("/common/edit.png\" onClick=\"javascript:editarNomenclador('");

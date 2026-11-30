@@ -346,6 +346,7 @@ public class ComprasDocumentosPermisoAltaTest {
     }
 
     private static Object crear(int type, Fixture f) throws Exception {
+        f.ordenMedica = type == 0;
         if (type == 0) {
             Helper helper = new Helper(f.context);
             return helper.crearOrdenMedica(73, new OrdenMedicaValidada(fixturePdf,
@@ -480,6 +481,7 @@ public class ComprasDocumentosPermisoAltaTest {
         private long checkerRoleId = ROLE;
         private final List<String> aliasAllowed = new ArrayList<String>(Arrays.asList(new String[] {"DELETE_DISCUSSION"}));
         private boolean expectUpdate;
+        private boolean ordenMedica;
         private boolean failAdd;
         private boolean failGrant;
         private boolean failDelete;
@@ -556,7 +558,12 @@ public class ComprasDocumentosPermisoAltaTest {
                 adds++;
                 igual("usuario del alta", Long.valueOf(USER), a[0]);
                 igual("carpeta del alta", Long.valueOf(FOLDER), a[1]);
-                verificar(a[6] instanceof File && ((File) a[6]).length() > 0L, "Alta sin PDF de fixture.");
+                if (ordenMedica) {
+                    verificar(a[6] instanceof byte[] && Arrays.equals(pdf, (byte[]) a[6]),
+                            "DL debe recibir los bytes validados de la orden original.");
+                } else {
+                    verificar(a[6] instanceof File && ((File) a[6]).length() > 0L, "Alta sin PDF de fixture.");
+                }
                 verificar(a[7] == context, "Se cambio ServiceContext.");
                 verificar(!context.getAddCommunityPermissions() && !context.getAddGuestPermissions(),
                         "Se abrio el alta a comunidad o Guest.");

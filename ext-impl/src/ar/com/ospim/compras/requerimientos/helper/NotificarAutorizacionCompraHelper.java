@@ -46,6 +46,18 @@ public class NotificarAutorizacionCompraHelper {
 
     private final CotizacionPrestadorMailHelper mailHelper = new CotizacionPrestadorMailHelper();
 
+    public static final class PreparacionAutorizacionException extends Exception {
+        private static final long serialVersionUID = 1L;
+
+        public PreparacionAutorizacionException(String mensaje, Throwable causa) {
+            super(mensaje, causa);
+        }
+    }
+
+    private enum Etapa { PREPARACION, RESERVA, SMTP }
+
+    private Etapa etapa;
+    private boolean envioInicial;
     private String advertenciaNotificacion;
     private boolean correoConfirmado;
     private boolean pedidoActualGenerado;
@@ -60,16 +72,15 @@ public class NotificarAutorizacionCompraHelper {
     public String getAdvertenciaNotificacion() { return advertenciaNotificacion; }
     public boolean isCorreoConfirmado() { return correoConfirmado; }
 
-    /** La transicion es autoritativa; el aviso de correo no puede impedirla. */
+    /** Prepara el aviso antes del pase y solo usa SMTP despues de confirmar el pase y la reserva. */
     public void enviarAAutorizar(int id, String usuario, ThemeDisplay contexto) throws Exception {
-        limpiarResultado();
-        cambiarEstado(id, usuario);
+        limpiarResultado(true);
         notificarConResultado(id, usuario, contexto);
     }
 
     /** Recuperacion explicita del aviso; no repite ni modifica la transicion. */
     public void reintentarNotificacion(int id, String usuario, ThemeDisplay contexto) throws Exception {
-        limpiarResultado();
+        limpiarResultado(false);
         RequerimientoCompra r = obtenerRequerimiento(id);
         if (r == null || !r.isActivo() || r.getIdRequerimientoCompra() != id
                 || r.getEstado() != ConfiguracionComprasHelper.getEstadoParaAutorizar()
@@ -79,7 +90,9 @@ public class NotificarAutorizacionCompraHelper {
         notificarConResultado(id, usuario, contexto);
     }
 
-    private void limpiarResultado() {
+    private void limpiarResultado(boolean inicial) {
+        envioInicial = inicial;
+        etapa = Etapa.PREPARACION;
         advertenciaNotificacion = null;
         correoConfirmado = false;
         pedidoActualGenerado = false;
@@ -92,10 +105,11 @@ public class NotificarAutorizacionCompraHelper {
         identidadesPreparadas.clear();
     }
 
-    private void notificarConResultado(int id, String usuario, ThemeDisplay contexto) {
+    private void notificarConResultado(int id, String usuario, ThemeDisplay contexto) throws Exception {
         try {
             notificarAutorizacion(id, usuario, contexto);
         } catch (Exception e) {
+            String motivoValidado = advertenciaNotificacion;
             if (advertenciaNotificacion == null) {
                 String categoria = "configuracion o datos";
                 Throwable causa = e;
@@ -118,6 +132,14 @@ public class NotificarAutorizacionCompraHelper {
                         + categoria + ". Actualice la pantalla y revise el registro antes de reintentar.";
             }
             _log.error("No se pudo confirmar el correo de autorizacion. Consulte el estado vigente. id=" + id, e);
+            if (envioInicial && etapa == Etapa.PREPARACION) {
+                throw new PreparacionAutorizacionException(advertenciaNotificacion, e);
+            }
+            if (envioInicial && etapa == Etapa.RESERVA) {
+                if (e instanceof EditarRequerimientoCompraHelper.MensajeUsuarioException) throw e;
+                String mensaje = motivoValidado != null ? motivoValidado : "No se pudo confirmar el pase a PARA AUTORIZAR.";
+                throw new Exception(mensaje + " Consulte el estado y el registro del aviso.", e);
+            }
         }
     }
 
@@ -128,7 +150,12 @@ public class NotificarAutorizacionCompraHelper {
             throw falloPreparacion("El requerimiento ya no esta disponible.", null);
         }
         // RRHH/Sistemas no poseen RP: conservar su circuito vigente.
-        if (requerimiento.esSectorSinCotizacionPrestador()) return;
+        if (requerimiento.esSectorSinCotizacionPrestador()) {
+            if (!envioInicial) throw falloPreparacion("El circuito del requerimiento cambio.", null);
+            etapa = Etapa.RESERVA;
+            cambiarEstado(id, usuario);
+            return;
+        }
         if (id <= 0 || contexto == null || contexto.getCompanyId() <= 0L
                 || contexto.getScopeGroupId() <= 0L || contexto.getUser() == null
                 || contexto.getPermissionChecker() == null
@@ -179,12 +206,13 @@ public class NotificarAutorizacionCompraHelper {
             cuerpo += "\n\nLa comparativa adjunta es una COPIA ACTUAL generada para esta autorizacion."
                     + " No reemplaza la comparativa historica ni el adjunto del RP.";
         }
-        mailHelper.construirMultipart(cuerpo, pedido.getContenido(), pedido.getNombre(), adjuntos);
         validarTamanoCorreo(pedido, adjuntos);
-        validarConfiguracionCorreo();
+        CotizacionPrestadorMailHelper.EnvioPreparado aviso = prepararCorreo(destinos, asunto, cuerpo, pedido, adjuntos);
+        etapa = Etapa.RESERVA;
         String token = reservarNotificacion(id, usuario);
+        etapa = Etapa.SMTP;
         try {
-            enviarCorreo(destinos, asunto, cuerpo, pedido, adjuntos);
+            aviso.enviar();
         } catch (Exception e) {
             String resultado = "INCIERTO";
             if (e instanceof CotizacionPrestadorMailHelper.EnvioParcialException) {
@@ -236,12 +264,12 @@ public class NotificarAutorizacionCompraHelper {
             limite = new java.math.BigDecimal(limiteConfigurado).longValueExact();
             if (limite <= 0L) throw new NumberFormatException();
         } catch (Exception e) {
-            throw new Exception("El limite GMAIL_SIZE_VALIDO_ADJUNTOS de SystemConfig no es valido.");
+            throw falloPreparacion("El limite configurado para los adjuntos es invalido. Solicite su revision a Sistemas.", e);
         }
         long total = pedido.getContenido().length;
         for (int i = 0; i < adjuntos.size(); i++) total += adjuntos.get(i).getContenido().length;
         if (total >= limite) {
-            throw new Exception("Los adjuntos del RP superan el limite permitido para un correo.");
+            throw falloPreparacion("Los adjuntos del RP alcanzan o superan el limite permitido para un correo.", null);
         }
     }
     private String[] resolverDestinatarios() throws Exception {
@@ -251,7 +279,7 @@ public class NotificarAutorizacionCompraHelper {
         }
         String valor = WebKeysCompras.trimToNull(getConfiguracion(clave));
         if (valor == null || valor.indexOf('\r') >= 0 || valor.indexOf('\n') >= 0) {
-            throw new Exception("Configure un destinatario valido en SystemConfig: " + clave + ".");
+            throw falloPreparacion("Solicite a Sistemas revisar los destinatarios configurados en " + clave + ".", null);
         }
         String[] partes = valor.split("[;,]", -1);
         LinkedHashMap<String, String> unicos = new LinkedHashMap<String, String>();
@@ -264,12 +292,12 @@ public class NotificarAutorizacionCompraHelper {
                 }
                 new InternetAddress(email, true).validate();
             } catch (Exception e) {
-                throw new Exception("Configure un destinatario valido en SystemConfig: " + clave + ".");
+                throw falloPreparacion("Solicite a Sistemas revisar los destinatarios configurados en " + clave + ".", null);
             }
             unicos.put(email.toLowerCase(Locale.ENGLISH), email);
         }
         if (unicos.isEmpty()) {
-            throw new Exception("Configure un destinatario valido en SystemConfig: " + clave + ".");
+            throw falloPreparacion("Solicite a Sistemas revisar los destinatarios configurados en " + clave + ".", null);
         }
         return unicos.values().toArray(new String[unicos.size()]);
     }
@@ -306,9 +334,10 @@ public class NotificarAutorizacionCompraHelper {
 
     protected void validarDatosAutorizacion(RequerimientoCompra r,
             RequerimientoCompraReclamoPrestacional relacion) throws Exception {
-        if (r == null || !r.isActivo() || r.getEstado() != ConfiguracionComprasHelper.getEstadoParaAutorizar()
-                || r.esSectorSinCotizacionPrestador()) {
-            throw falloPreparacion("El requerimiento debe estar activo y PARA AUTORIZAR en el circuito con RP.", null);
+        int esperado = envioInicial ? ConfiguracionComprasHelper.getEstadoReclamoRP()
+                : ConfiguracionComprasHelper.getEstadoParaAutorizar();
+        if (r == null || !r.isActivo() || r.getEstado() != esperado || r.esSectorSinCotizacionPrestador()) {
+            throw falloPreparacion("El estado o el circuito del requerimiento cambio. Actualice la pantalla.", null);
         }
         if (relacion == null || !relacion.isVinculado() || relacion.getBajaFecha() != null
                 || relacion.getIdRequerimientoCompra() != r.getIdRequerimientoCompra()) {
@@ -390,11 +419,13 @@ public class NotificarAutorizacionCompraHelper {
         return BusquedaRequerimientoCompraServiceUtil.listarOrdenesMedicas(id);
     }
 
-    protected void validarConfiguracionCorreo() throws Exception {
+    protected CotizacionPrestadorMailHelper.EnvioPreparado prepararCorreo(String[] destinos, String asunto,
+            String cuerpo, AdjuntoOrdenMedica pedido, List<AdjuntoOrdenMedica> adjuntos) throws Exception {
         try {
-            mailHelper.validarConfiguracionEnvio();
+            return mailHelper.prepararEnvio(destinos, new String[0], asunto, cuerpo,
+                    pedido.getContenido(), pedido.getNombre(), adjuntos);
         } catch (Exception e) {
-            throw falloPreparacion("La configuracion de correo no es valida. Revise servidor, remitente y credenciales antes de reintentar.", e);
+            throw falloPreparacion("No se pudo preparar el correo. Revise la configuracion de envio y los adjuntos.", e);
         }
     }
 
@@ -505,7 +536,22 @@ public class NotificarAutorizacionCompraHelper {
 
     /** Mismo generador que NotificarCotizacionPrestadorHelper; solo bytes actuales, sin alta historica. */
     protected byte[] generarPedidoActual(int id) throws Exception {
-        return new PdfServlet().crearRequerimientoCompraComoAdjunto(id);
+        PdfServlet pdf = new PdfServlet();
+        if (!envioInicial) return pdf.crearRequerimientoCompraComoAdjunto(id);
+        List<Map<String, Object>> filas = obtenerFilasPedidoActual(id);
+        int destino = ConfiguracionComprasHelper.getEstadoParaAutorizar();
+        String descripcion = ConfiguracionComprasHelper.getEstadoDescripcion(destino);
+        if (WebKeysCompras.isEmpty(descripcion)) throw new Exception("Falta la descripcion del estado de autorizacion.");
+        for (Map<String, Object> fila : filas) {
+            fila.put("id_estado", Integer.valueOf(destino));
+            fila.put("estado_descripcion", descripcion);
+        }
+        // Estos bytes solo se envian si la transaccion confirma el estado proyectado.
+        return pdf.crearRequerimientoCompraComoAdjunto(id, filas);
+    }
+
+    protected List<Map<String, Object>> obtenerFilasPedidoActual(int id) throws Exception {
+        return BusquedaRequerimientoCompraServiceUtil.getFilasPedidoPresupuestoPdf(id);
     }
 
     protected List<AdjuntoOrdenMedica> recuperarAdjuntos(int id,
@@ -682,6 +728,9 @@ public class NotificarAutorizacionCompraHelper {
                 throw falloPreparacion("La " + referencia + " esta duplicada en Document Library.", null);
             }
             validarVistaDocumento(entry, contexto, referencia);
+            String nombre = DocumentoLibraryComprasHelper.normalizarNombreArchivoSeguro(orden.getNombreOriginal())
+                    .replaceAll("[^\\p{L}\\p{N}\\p{M} ._()\\-]", "_");
+            if (nombre.length() > 0) referencia += " (" + nombre + ")";
             DocumentoLibraryComprasHelper.OrdenMedicaContenido contenido;
             try {
                 contenido = DocumentoLibraryComprasHelper.leerOrdenMedicaValidada(entry, orden.getNombreOriginal());
@@ -692,7 +741,8 @@ public class NotificarAutorizacionCompraHelper {
                 adjuntos.add(adjunto(contenido.getContenido(), contenido.getNombreOriginal(),
                         contenido.getContentType(), true));
             } catch (Exception e) {
-                throw falloPreparacion("La " + referencia + " tiene contenido invalido.", e);
+                throw falloPreparacion("La " + referencia + " tiene contenido invalido. "
+                        + "Solicite a Sistemas reemplazarla por una copia completa antes de reintentar.", e);
             }
         }
         return adjuntos;
@@ -844,15 +894,40 @@ public class NotificarAutorizacionCompraHelper {
         return new AdjuntoOrdenMedica(contenido, nombre, tipo);
     }
 
-    /** Reserva persistida antes de SMTP, como la reserva de notificacion a prestadores. */
     protected String reservarNotificacion(int id, String usuario) throws Exception {
+        return confirmarPaseOReserva(id, usuario, false);
+    }
+
+    /** Sin aviso solo se admite el circuito de empresa verificado bajo el mismo bloqueo. */
+    protected void cambiarEstado(int id, String usuario) throws Exception {
+        confirmarPaseOReserva(id, usuario, true);
+    }
+
+    private String confirmarPaseOReserva(int id, String usuario, boolean sinAviso) throws Exception {
         EditarRequerimientoCompraServiceUtil.Transaccion tx = null;
         try {
             tx = EditarRequerimientoCompraServiceUtil.abrirTransaccion();
             RequerimientoCompra r = tx.bloquearYObtenerRequerimiento(id);
-            int estado = ConfiguracionComprasHelper.resolverEstado("PARA_AUTORIZAR",
-                    tx.getConfiguracionCompra(ConfiguracionComprasHelper.CONFIG_ESTADOS_IDS));
-            if (r == null || !r.isActivo() || r.getIdRequerimientoCompra() != id || r.getEstado() != estado) {
+            String estados = tx.getConfiguracionCompra(ConfiguracionComprasHelper.CONFIG_ESTADOS_IDS);
+            int paraAutorizar = ConfiguracionComprasHelper.resolverEstado("PARA_AUTORIZAR", estados);
+            if (r == null || !r.isActivo() || r.getIdRequerimientoCompra() != id) {
+                throw falloPreparacion("El requerimiento ya no esta disponible.", null);
+            }
+            Map<String, Object> sector = tx.obtenerSectorCatalogo(r.getIdSector().intValue());
+            if (sector == null || !Boolean.TRUE.equals(sector.get("activo")) || sector.get("baja") != null
+                    || sinAviso != ConfiguracionComprasHelper.resolverSectorSinCotizacionPrestador(
+                            (String) sector.get("descripcion"), tx.getConfiguracionCompra("COMPRAS_SECTORES_SIN_COTIZACION_PRESTADOR"))) {
+                throw falloPreparacion("El sector del requerimiento cambio. Actualice la pantalla.", null);
+            }
+            EditarRequerimientoCompraHelper edicion = new EditarRequerimientoCompraHelper();
+            String usuarioAuditoria = EditarRequerimientoCompraHelper.normalizarUsuarioAuditoria(usuario);
+            if (sinAviso) {
+                edicion.cambiarEstadoEnTransaccion(tx, id, paraAutorizar, usuarioAuditoria);
+                tx.commit();
+                return null;
+            }
+            int esperado = envioInicial ? ConfiguracionComprasHelper.resolverEstado("RECLAMO_RP", estados) : paraAutorizar;
+            if (r.getEstado() != esperado) {
                 throw falloPreparacion("El requerimiento cambio antes de reservar el correo.", null);
             }
             validarPreparacionVigente(r, tx.obtenerRelacionesRp(id), tx.getHuellaPreparacionAutorizacion(id));
@@ -869,6 +944,8 @@ public class NotificarAutorizacionCompraHelper {
                             + " cambio durante la preparacion. Actualice y revise los adjuntos.", null);
                 }
             }
+            // La huella incluye el estado: se verifica antes de modificarlo, bajo el bloqueo.
+            if (envioInicial) edicion.cambiarEstadoEnTransaccion(tx, id, paraAutorizar, usuarioAuditoria);
             String token = java.util.UUID.randomUUID().toString();
             if (tx.insertarReservaCorreoAutorizacion(id, token, usuario) != 1) {
                 Map<String, Object> registro = tx.obtenerReservaCorreoAutorizacion(id);
@@ -918,14 +995,4 @@ public class NotificarAutorizacionCompraHelper {
         } finally { if (tx != null) tx.cerrar(); }
     }
 
-    protected void cambiarEstado(int id, String usuario) throws Exception {
-        new EditarRequerimientoCompraHelper().cambiarEstado(
-                id, ConfiguracionComprasHelper.getEstadoParaAutorizar(), usuario);
-    }
-
-    protected void enviarCorreo(String[] destinos, String asunto, String cuerpo,
-            AdjuntoOrdenMedica pedido, List<AdjuntoOrdenMedica> adjuntos) throws Exception {
-        mailHelper.enviar(destinos, new String[0], asunto, cuerpo,
-                pedido.getContenido(), pedido.getNombre(), adjuntos);
-    }
 }

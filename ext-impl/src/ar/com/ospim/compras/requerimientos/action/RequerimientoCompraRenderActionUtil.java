@@ -16,10 +16,11 @@ import com.liferay.portal.util.PortalUtil;
 import ar.com.ospim.compras.requerimientos.service.BusquedaRequerimientoCompraServiceUtil;
 import ar.com.ospim.compras.requerimientos.service.RequerimientoCompraOrdenServiceUtil;
 
-import com.liferay.portal.kernel.util.HttpUtil;
+import com.liferay.portal.kernel.portlet.LiferayWindowState;
 import com.liferay.portal.kernel.log.LogFactoryUtil;
 import com.liferay.portal.theme.ThemeDisplay;
 import com.liferay.portal.util.WebKeys;
+import com.liferay.portlet.PortletURLFactoryUtil;
 import com.liferay.portlet.documentlibrary.model.DLFileEntry;
 import com.liferay.portlet.documentlibrary.service.DLFileEntryLocalServiceUtil;
 
@@ -30,6 +31,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
+import javax.portlet.PortletRequest;
+import javax.portlet.PortletURL;
 import javax.portlet.RenderRequest;
 
 /** Publica el contexto de presentación requerido por los JSP de Compras. */
@@ -194,11 +197,17 @@ public final class RequerimientoCompraRenderActionUtil {
                         || WebKeysCompras.puedeCorregirItem(requerimiento.getEstado()))) {
             try {
                 User user = PortalUtil.getUser(renderRequest);
-                boolean permiso = user != null
-                        && (PermissionUtil.userContainsRole(user, ConfiguracionComprasHelper.getRolAbmCompras())
-                        || PermissionUtil.userContainsRole(user, ConfiguracionComprasHelper.getRolCotizarCompras()));
+                boolean puedeAdministrar = user != null
+                        && PermissionUtil.userContainsRole(user, ConfiguracionComprasHelper.getRolAbmCompras());
+                boolean permiso = puedeAdministrar || (user != null
+                        && PermissionUtil.userContainsRole(user, ConfiguracionComprasHelper.getRolCotizarCompras()));
                 detalleSinRpNiOrden = permiso && !EditarRequerimientoCompraHelper.tieneRpUOrden(
                         requerimiento.getIdRequerimientoCompra());
+                if (puedeAdministrar && detalleSinRpNiOrden && requerimiento.isCotizado()
+                        && requerimiento.puedeEliminarDetalle()
+                        && renderRequest.getAttribute("COMPRAS_SAVE_TOKEN") == null) {
+                    RequerimientoCompraGuardadoToken.publicar(renderRequest);
+                }
                 puedeCorregirItem = detalleSinRpNiOrden
                         && WebKeysCompras.puedeCorregirItem(requerimiento.getEstado())
                         && !WebKeysCompras.esSectorDetalleObservacionCompras(requerimiento.getSectorDescripcion());
@@ -239,10 +248,6 @@ public final class RequerimientoCompraRenderActionUtil {
                 themeDisplay != null
                         ? themeDisplay.getScopeGroupId()
                         : 0L;
-        String pathMain =
-                themeDisplay != null
-                        ? themeDisplay.getPathMain()
-                        : "";
 
         if (requerimiento != null
                 && requerimiento.getIdRequerimientoCompra() > 0) {
@@ -372,26 +377,19 @@ public final class RequerimientoCompraRenderActionUtil {
                                                         fileEntry
                                                 );
 
-                                if (documentoValido
-                                        && scopeGroupId > 0L) {
-                                    documentoValido =
-                                            fileEntry.getGroupId()
-                                                    == scopeGroupId;
-                                }
-
-                                if (documentoValido
-                                        && !WebKeysCompras.isEmpty(
-                                                pathMain
-                                        )) {
-
-                                    downloadURL =
-                                            pathMain
-                                                    + "/document_library/get_file?folderId="
-                                                    + fileEntry.getFolderId()
-                                                    + "&name="
-                                                    + HttpUtil.encodeURL(
-                                                            fileEntry.getName()
-                                                    );
+                                documentoValido = documentoValido && presupuesto.isActivo()
+                                        && scopeGroupId > 0L && fileEntry.getGroupId() == scopeGroupId
+                                        && fileEntry.getCompanyId() == themeDisplay.getCompanyId();
+                                if (documentoValido) {
+                                    PortletURL url = PortletURLFactoryUtil.create(
+                                            PortalUtil.getHttpServletRequest(renderRequest),
+                                            themeDisplay.getPortletDisplay().getId(),
+                                            themeDisplay.getPlid(), PortletRequest.ACTION_PHASE);
+                                    url.setWindowState(LiferayWindowState.EXCLUSIVE);
+                                    url.setParameter("struts_action", "/compras/descargar_presupuesto");
+                                    url.setParameter("id_requerimiento_compra", String.valueOf(idRequerimientoCompra));
+                                    url.setParameter("id_requerimiento_presupuesto", idPresupuesto.toString());
+                                    downloadURL = url.toString();
                                 }
                             }
                         } catch (Exception ignored) {

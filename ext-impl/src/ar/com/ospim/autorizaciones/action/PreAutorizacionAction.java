@@ -824,7 +824,7 @@ public class PreAutorizacionAction extends PortletAction {
 	
 	
 	
-	private void actualizaPreautorizacion(PreAutorizacion preautorizacion,HttpServletRequest renderRequest) throws SystemException{
+	private void actualizaPreautorizacion(PreAutorizacion preautorizacion,HttpServletRequest renderRequest) throws Exception{
 		
 		String fechaPreAutorizacionDia = ParamUtil.getString(renderRequest,"fechaPreAutorizacionDia");
 		String fechaPreAutorizacionMes = ParamUtil.getString(renderRequest,"fechaPreAutorizacionMes");
@@ -845,22 +845,11 @@ public class PreAutorizacionAction extends PortletAction {
 		String cuilTitular=ParamUtil.getString(renderRequest,"cuil",null);
 		Integer integrante=ParamUtil.getInteger(renderRequest, "inte",0);
 		
-		boolean tieneDiabetesVigente = false;
+		boolean esDiabetes = ParamUtil.getBoolean(renderRequest, "diabetesChk")
+				|| (cuilTitular != null && !"".equals(cuilTitular)
+						&& SituacionesMedicasServiceUtil.tieneDiabetesVigente(cuilTitular, integrante))
+				|| tieneElementoDiabetes(preautorizacion);
 
-		if (cuilTitular != null && !"".equals(cuilTitular)) {
-
-		    try {
-				tieneDiabetesVigente =
-				    SituacionesMedicasServiceUtil
-				        .tieneDiabetesVigente(
-				            cuilTitular,
-				            integrante
-				        );
-			} catch (Exception e1) {
-				_log.error("Error al verificar diabetes vigente", e1);
-			}
-		}
-		
 		try{
 			_log.debug("Cuil titular: "+ cuilTitular );
 			_log.debug("Inte: "+ integrante );
@@ -966,19 +955,10 @@ public class PreAutorizacionAction extends PortletAction {
 		
 		boolean alertaRoja = ParamUtil.getBoolean(renderRequest, "alertaRoja");
 		boolean esDiscapacidad=ParamUtil.getBoolean(renderRequest, "discapacidadChk");
-		boolean esDiabetes = ParamUtil.getBoolean(renderRequest, "diabetesChk");
 		
 		preautorizacion.setAlertaRoja(alertaRoja);
 		preautorizacion.setDiscapacidad(esDiscapacidad);
 		
-		if (tieneDiabetesVigente) {
-		    esDiabetes = true;
-		}
-		
-		if (tieneElementoDiabetes(preautorizacion)) {
-		    esDiabetes = true;
-		}
-
 		preautorizacion.setDiabetes(esDiabetes);
 		
 		String fechaEnvioTercerizadoraDia = ParamUtil.getString(renderRequest,"fechaEnvioTercerizadoraDia");
@@ -1862,7 +1842,7 @@ public class PreAutorizacionAction extends PortletAction {
 		
 	}
 
-	private boolean tieneElementoDiabetes(PreAutorizacion preautorizacion) {
+	private boolean tieneElementoDiabetes(PreAutorizacion preautorizacion) throws SystemException {
 
 	    try {
 
@@ -1912,12 +1892,13 @@ public class PreAutorizacionAction extends PortletAction {
 	            }
 	        }
 
-	    } catch (Exception e) {
+	    } catch (SystemException e) {
 
 	        _log.error(
 	            "Error verificando elementos asociados a Diabetes",
 	            e
 	        );
+	        throw e;
 	    }
 
 	    return false;

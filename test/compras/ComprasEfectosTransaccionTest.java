@@ -70,6 +70,9 @@ public class ComprasEfectosTransaccionTest {
             }
             if (n.equals("getInt")) return Integer.valueOf(3);
             if (n.equals("executeQuery")) {
+                if (bd.fallarEscritura && sql.startsWith("SELECT * FROM compras.actualizar_total_detalle(")) {
+                    throw new SQLException("Fallo JDBC de prueba.");
+                }
                 return Proxy.newProxyInstance(getClass().getClassLoader(), new Class[] { ResultSet.class }, new InvocationHandler() {
                     private boolean consumido;
                     public Object invoke(Object p, Method m, Object[] a) {
@@ -78,7 +81,14 @@ public class ComprasEfectosTransaccionTest {
                         if (nombre.equals("getInt")) {
                             if (a[0].equals("id_requerimiento")) return Integer.valueOf(1388);
                             if (a[0].equals("id_reclamo_prestacional")) return Integer.valueOf(42);
-                            return Integer.valueOf(901);
+                            if (Integer.valueOf(1).equals(a[0])) {
+                                if (sql.startsWith("SELECT * FROM compras.insertar_concepto_automatico(")) return Integer.valueOf(901);
+                                if (sql.startsWith("SELECT * FROM compras.actualizar_total_detalle(")
+                                        || sql.startsWith("SELECT * FROM compras.actualizar_importes_detalle(")
+                                        || sql.startsWith("SELECT * FROM compras.actualizar_surge_vigente(")
+                                        || sql.startsWith("SELECT compras.rp_guardar_baja_vinculo(")) return Integer.valueOf(1);
+                            }
+                            throw new IllegalStateException("Lectura entera inesperada: " + sql + ", columna " + a[0]);
                         }
                         if (nombre.equals("getString")) return "VINCULADO";
                         if (nombre.equals("getTimestamp")) return bd.fecha;
@@ -102,12 +112,26 @@ public class ComprasEfectosTransaccionTest {
         BusquedaRequerimientoCompraServiceUtil.esperada = con;
         EditarRequerimientoCompraServiceUtil.Transaccion tx = transaccion(con);
         tx.bloquearYObtenerRequerimiento(1388);
-        comprobar(bd.sql.get(0).indexOf("bloquear_requerimiento_reclamo") >= 0, "Advisory primero.");
-        comprobar(bd.sql.get(1).indexOf("FOR UPDATE OF rp") >= 0 && bd.sql.get(3).indexOf("compras.requerimiento ") >= 0 && bd.sql.get(3).indexOf("FOR UPDATE") >= 0, "RP bloqueado antes de cabecera.");
-        comprobar(bd.sql.get(2).indexOf("requerimiento_reclamo_prestacional") >= 0 && bd.sql.get(4).indexOf("ORDER BY id_detalle FOR UPDATE") >= 0, "Vinculo y detalles respetan orden comun despues de RP.");
+        comprobar("SELECT * FROM compras.bloquear_requerimiento_y_detalles(?)".equals(bd.sql.get(0))
+                && Integer.valueOf(1388).equals(bd.sentencias.get(0).parametros.get(Integer.valueOf(1))),
+                "La transaccion bloquea el requerimiento solicitado.");
+        String bloqueos = FuncionesComprasFixture.cuerpo(bd.sql.get(0));
+        int advisory = bloqueos.indexOf("PERFORM compras.bloquear_requerimiento_reclamo_prestacional(p_requerimiento)");
+        int bloqueoRp = bloqueos.indexOf("ORDER BY rp.id FOR UPDATE OF rp");
+        int vinculo = bloqueos.indexOf("FROM compras.requerimiento_reclamo_prestacional WHERE id_requerimiento = p_requerimiento FOR UPDATE");
+        int cabecera = bloqueos.indexOf("FROM compras.requerimiento WHERE id_requerimiento = p_requerimiento FOR UPDATE");
+        int detalles = bloqueos.indexOf("ORDER BY id_detalle FOR UPDATE");
+        comprobar(advisory >= 0 && bloqueoRp > advisory, "Advisory primero y luego RP.");
+        comprobar(vinculo > bloqueoRp && cabecera > vinculo, "Vinculo bloqueado antes de cabecera.");
+        comprobar(detalles > cabecera, "Detalles bloqueados por ID despues de la cabecera.");
         tx.getDetalles(1388); tx.listarSectores(); tx.listarTiposPrestacion(); tx.listarAsociacionesNomenclador(2); tx.obtenerNomencladorCanonico(10415);
         comprobar("2=10415".equals(tx.getConfiguracionCompra("COMPRAS_CONCEPTOS_AUTOMATICOS")), "Configuracion misma TX.");
         comprobar(BusquedaRequerimientoCompraServiceUtil.lecturas == 7, "Lecturas misma conexion.");
+        comprobar("huella-fixture-1388".equals(tx.getHuellaPreparacionAutorizacion(1388))
+                && BusquedaRequerimientoCompraServiceUtil.lecturas == 8,
+                "Huella para el mismo requerimiento y conexion del llamador.");
+        comprobar(bd.sql.get(bd.sql.size() - 1).indexOf("compras.bloquear_documentos_autorizacion(") >= 0,
+                "La huella se obtiene con los documentos bloqueados.");
         RequerimientoCompraDetalle d = new RequerimientoCompraDetalle();
         d.setId(Integer.valueOf(445)); d.setIdRequerimientoCompra(1388); d.setTipoItem("NOMENCLADOR");
         d.setIdPrestacion(Integer.valueOf(10415)); d.setIdTipoNomenclador(Integer.valueOf(3));
@@ -141,7 +165,9 @@ public class ComprasEfectosTransaccionTest {
         comprobar(ultima.parametros.get(Integer.valueOf(4)) == null, "Token se limpia segun beanHelper.");
         comprobar(ar.com.ospim.util.ConnectionHelper.aperturas == 0, "Sin otra conexion.");
         comprobar(tx.tieneCreacionReclamoPrestacional(1388), "Existencia de cualquier vinculo autoritativa.");
-        comprobar(bd.sql.get(bd.sql.size() - 1).indexOf("baja_fecha") < 0, "El vinculo dado de baja tambien bloquea correccion.");
+        String busquedaVinculo = FuncionesComprasFixture.cuerpo(bd.sql.get(bd.sql.size() - 1));
+        comprobar(busquedaVinculo.indexOf("FROM compras.requerimiento_reclamo_prestacional") >= 0
+                && busquedaVinculo.indexOf("baja_fecha") < 0, "El vinculo dado de baja tambien bloquea correccion.");
         comprobar(!tx.existeRequerimientoDuplicado("00000000000", 0, 10415,
                 new java.util.Date(0), 1388), "Duplicado consulta misma conexion.");
         tx.commit(); tx.cerrar();

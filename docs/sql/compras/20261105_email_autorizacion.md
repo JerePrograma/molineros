@@ -1,8 +1,8 @@
 # Compras: correo al enviar el RP a autorizar
 
-El boton Para Autorizar conserva los permisos de COTIZAR_COMPRAS y la
-transicion transaccional vigente. Primero confirma el cambio de estado y,
-para Compras con RP vinculado, luego prepara un unico correo con los documentos:
+Para enviar un requerimiento con RP a PARA AUTORIZAR, el operador necesita
+el rol COTIZAR_COMPRAS. El portal prepara y valida los siguientes adjuntos
+antes de cambiar el estado del requerimiento.
 
 - Pedido de presupuesto del prestador adjudicado y del intento vigente,
   conservado en Document Library: RequerimientoCompra_{idCompra}.pdf.
@@ -38,9 +38,8 @@ Admite una o varias direcciones separadas por punto y coma o coma.
 Como cotizacion, ignora elementos vacios entre separadores, incluido el punto
 y coma final. Exige al menos una direccion valida y sigue rechazando cualquier
 direccion no vacia invalida o saltos de linea. Esto aplica tambien al destino QA.
-Una clave vacia o con cualquier direccion invalida impide enviar el correo,
-pero no bloquea la transicion de estado: la incidencia se registra en el log.
-No se omiten destinatarios invalidos ni se afirma un envio que no se confirmo.
+Si la lista efectiva está vacía o contiene una dirección inválida, la
+preparación falla y el requerimiento conserva su estado de origen.
 
 Se reutilizan SMTP, remitente y credenciales del correo de cotizaciones de
 Compras. Se respeta REQUERIMIENTO_REDIRECCION_QA_HABILITADA; si esta habilitada,
@@ -52,30 +51,36 @@ El limite no incluye la sobrecarga MIME ni reemplaza las restricciones del SMTP.
 
 ## Errores y concurrencia
 
-La identidad documental, la empresa, el sitio y el permiso VIEW se comprueban
-antes de leer los bytes. La falta de un documento requerido, un contenido
-invalido o un error de Jasper/DL impiden enviar el correo completo y generan
-una incidencia en el log; el cambio de estado confirmado se conserva.
-No se regeneran la comparativa ni el pedido al preparar este correo.
+El portal verifica la identidad del documento en Document Library, la empresa,
+el sitio y el permiso VIEW antes de leer los bytes. Las órdenes médicas y los
+presupuestos de los prestadores deben estar disponibles y ser válidos. Cuando
+falta el pedido histórico del adjudicado, o falta la comparativa archivada,
+el portal puede generar una copia actual si los datos permiten reconstruirla.
+La copia se identifica en el aviso. Los originales históricos que contienen
+datos inválidos se informan al operador.
 
-El cambio de estado conserva sus bloqueos, validaciones del RP activo y
-rechazo de una segunda peticion. Toda la preparacion del correo y SMTP se ejecutan
-despues del commit. Si fallan configuracion, documentos o SMTP, la pantalla
-conserva el guardado exitoso y el helper registra el fallo con su causa en el log,
-como las notificaciones posteriores al guardado de Ordenes de Pago de Liquidaciones.
-La pantalla conserva el mensaje habitual de estado actualizado; no afirma que el
-correo fue entregado. No se agregan excepciones de aviso, mensajes de sesion ni
-nuevas navegaciones. Si falla el cambio de estado, el error original se propaga y
-no se prepara ni envia correo. No se revierte ni se reenvia automaticamente, dado que
-el servidor SMTP podria haber aceptado parte o todo el mensaje. La recuperacion
-de ese aviso requiere verificar primero el resultado del envio.
+Para el pase inicial, un error de documentos, destinatarios, configuración,
+tamaño o generación de los adjuntos deja el requerimiento en RECLAMO (RP).
+El operador puede corregir la causa y volver a enviarlo a autorizar.
 
-RRHH y Sistemas conservan su circuito de autorizacion sin RP y sin este correo.
-No se modifican la confirmacion de autorizacion ni la emision de Orden de Compra.
+La transacción relee el requerimiento y el RP bajo bloqueo, verifica los datos
+y las versiones de los documentos preparados y guarda el pase a PARA AUTORIZAR
+junto con la reserva ENVIANDO. SMTP se invoca después del commit. Si la
+aplicación pierde la confirmación del commit, corresponde consultar el estado
+del requerimiento y la reserva antes de decidir cualquier reintento.
 
-La conciliacion del 11/11/2026 elimina la dependencia del flujo de autorizacion
-respecto del correo. Conserva los cambios del pull en configuracion operativa,
-permisos de lectura de comparativa y Ordenes de Compra/suministro/seguimiento.
+Una vez confirmado el pase, el resultado SMTP se registra por separado. El
+estado ENVIADO con resultado ACEPTADO acredita la aceptación del servidor SMTP.
+Los resultados PARCIAL, RECHAZADO o INCIERTO quedan bajo una reserva INCIERTO.
+Una reserva ENVIANDO también bloquea otro envío. Estas situaciones requieren
+verificar el resultado anterior y conservan el requerimiento en PARA AUTORIZAR.
+
+Para avisos anteriores pendientes, el botón Reintentar aviso de autorización
+requiere un requerimiento activo en PARA AUTORIZAR, su RP vinculado, el permiso
+para cotizar y la confirmación del operador. El reintento prepara el aviso y
+solo lo envía si puede reservarlo. El estado del requerimiento se conserva.
+
+RRHH y Sistemas mantienen su circuito de autorización sin RP y sin este correo.
 
 ## Referencias legacy
 

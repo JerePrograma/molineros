@@ -122,12 +122,23 @@ function pantallaCotizacion() {
     s.c.t_validarTokenGuardadoCompra=function(){return !!token.value;};
     s.guardar=function(){s.c.t_guardarCotizacion();};
     s.rechazar=function(seguro,nuevo){
-        var datos={'error':'true','guardado':'false','reintento-seguro':String(seguro),'error-mensaje':'No pudo guardarse.'};
+        var datos={'operacion':'saveCotizacion','error':'true','guardado':'false','reintento-seguro':String(seguro),'error-mensaje':'No pudo guardarse.'};
         s.cargar(s.respuesta(datos,nuevo ? [s.input('t_compras_save_token',nuevo)] : []));
     };
     s.token=token; s.boton=boton;
     return s;
 }
+caso('Adjudicar despues de agregar un presupuesto confirma solo la cotizacion del mismo ID', function() {
+    ['saveCotizacion', 'presupuestoAgregar'].forEach(function(recibo) {
+        var s = pantallaCotizacion();
+        s.f.attrs['data-compras-operacion'] = 'presupuestoAgregar';
+        s.guardar();
+        s.cargar(s.respuesta({operacion:recibo}));
+        assert.strictEqual(s.posts.length, 1);
+        assert.strictEqual(s.navigations.length, recibo == 'saveCotizacion' ? 1 : 0);
+        assert.strictEqual(s.c.t_operacionCompraIncierta, recibo != 'saveCotizacion');
+    });
+});
 caso('Cotizacion: un solo POST mientras espera y despues de un rechazo no repetible',function() {
     var s=pantallaCotizacion();
     s.guardar(); s.guardar();
@@ -157,7 +168,7 @@ caso('Cotizacion rechazada antes de persistir permite reintento solo con token n
 caso('La respuesta confirmada mantiene bloqueadas las otras acciones hasta navegar',function() {
     var s=pantallaCotizacion();
     s.guardar();
-    s.cargar(s.respuesta({}));
+    s.cargar(s.respuesta({operacion:'saveCotizacion'}));
     s.c.t_enviarOperacionCompra(s.form('700002'));
     assert.strictEqual(s.posts.length,1);
     assert.strictEqual(s.navigations.length,1);
@@ -251,5 +262,83 @@ caso('Al adjudicar se retira el resultado previo del portlet y se muestra el rec
     assert.strictEqual(s.jq('.otro_resultadoGuardadoCompra').length,1);
     assert.strictEqual(s.jq('.portlet-msg-alert').length,1);
     assert.strictEqual(s.navigations.length,0);
+});
+function pantallaAutorizacion() {
+    var s = escenario();
+    s.f.attrs['data-compras-ficha-autorizada'] = '/compras?id=700001';
+    s.jq(s.f).find('input[name="t_estado_nuevo"]').val('7');
+    var nota = nodo('textarea');
+    nota.value = 'Observacion pendiente de guardar';
+    s.f.parent.children.push(nota);
+    s.nota = nota;
+    return s;
+}
+caso('Autorizar confirma con el recibo del POST aun sin render de la ficha',function() {
+    var s = pantallaAutorizacion();
+    s.enviar(); s.enviar();
+    s.cargar(s.respuesta({'operacion':'autorizar','destino':''}));
+    s.enviar();
+    assert.deepStrictEqual(s.navigations, ['/compras?id=700001']);
+    assert.strictEqual(s.posts.length, 1);
+});
+caso('Autorizar rechaza recibos ajenos, sesion vencida y timeout sin reenviar ni borrar la nota',function() {
+    [null, {'id':'700002','operacion':'autorizar'}, {'operacion':'guardar'}, {'operacion':'guardar',
+        'guardado':'false','error':'true','error-mensaje':'Rechazo de otra operacion.'}].forEach(function(attrs) {
+        var s = pantallaAutorizacion(), avisoAjeno = nodo('div',{'class':'portlet-msg-error'});
+        avisoAjeno.text = 'Rechazo ajeno al recibo';
+        s.enviar();
+        s.cargar(s.respuesta(attrs,[avisoAjeno]));
+        s.avanzar(120001); s.enviar();
+        assert.strictEqual(s.posts.length,1); assert.strictEqual(s.navigations.length,0);
+        assert.strictEqual(s.jq('#t_resultado_operacion_compra').text(),'No se pudo confirmar la operaci\u00f3n.');
+        var enlace = s.jq('#t_resultado_operacion_compra').find('a');
+        assert.strictEqual(enlace.attr('href'),'/compras?id=700001');
+        assert.strictEqual(enlace.text(),'Consultar estado');
+        assert.strictEqual(s.nota.value,'Observacion pendiente de guardar');
+    });
+    var s = pantallaAutorizacion();
+    s.enviar(); s.avanzar(120001); s.enviar();
+    assert.strictEqual(s.posts.length,1); assert.strictEqual(s.navigations.length,0);
+});
+caso('Autorizar conserva el primer rechazo y exige mismo origen para el destino de la ficha',function() {
+    var motivo = 'El RP ya no esta vigente.';
+    var s = pantallaAutorizacion(); s.enviar();
+    s.cargar(s.respuesta({'operacion':'autorizar','error':'true','guardado':'false','error-mensaje':motivo}));
+    s.enviar();
+    assert.strictEqual(s.posts.length,1); assert.strictEqual(s.navigations.length,0);
+    assert.strictEqual(s.jq('#t_resultado_operacion_compra').text(),motivo);
+    assert.strictEqual(s.nota.value,'Observacion pendiente de guardar');
+    s = pantallaAutorizacion();
+    s.f.attrs['data-compras-ficha-autorizada']='http://ajeno.local/compras?id=700001';
+    s.enviar(); s.cargar(s.respuesta({'operacion':'autorizar'})); s.enviar();
+    assert.strictEqual(s.posts.length,1); assert.strictEqual(s.navigations.length,0);
+    assert.strictEqual(s.jq('#t_resultado_operacion_compra').find('a').length,0);
+});
+caso('Baja manual confirmada conserva el editor y renueva el token', function() {
+    var s = escenario(), confirmado = 0;
+    var token = s.input('t_compras_save_token', 'token-inicial');
+    s.f.children.push(token);
+    s.c.t_enviarOperacionCompra(s.f, {detalleBaja:92, alQuitar:function() { confirmado++; }});
+    var nuevo = s.input('t_compras_save_token', 'token-nuevo');
+    nuevo.attrs.id = 't_compras_save_token';
+    s.cargar(s.respuesta({operacion:'deleteItem','detalle-baja':'92'}, [nuevo]));
+    assert.strictEqual(confirmado, 1);
+    assert.strictEqual(token.value, 'token-nuevo');
+    assert.strictEqual(s.navigations.length, 0);
+    assert.strictEqual(s.c.t_enviandoOperacionCompra, false);
+});
+caso('Baja manual con respuesta ajena o token ausente conserva la fila', function() {
+    [{operacion:'saveCotizacion','detalle-baja':'92'}, {operacion:'deleteItem','detalle-baja':'93'},
+     {operacion:'deleteItem','detalle-baja':'92'}].forEach(function(atributos, i) {
+        var s = escenario(), confirmado = 0;
+        s.f.children.push(s.input('t_compras_save_token','token-inicial'));
+        s.c.t_enviarOperacionCompra(s.f, {detalleBaja:92, alQuitar:function() { confirmado++; }});
+        var nuevo = s.input('t_compras_save_token','token-nuevo');
+        nuevo.attrs.id = 't_compras_save_token';
+        s.cargar(s.respuesta(atributos, i < 2 ? [nuevo] : []));
+        assert.strictEqual(confirmado, 0);
+        assert.strictEqual(s.c.t_operacionCompraIncierta, true);
+        assert.strictEqual(s.navigations.length, 0);
+    });
 });
 console.log('OPERACION_GRILLA_RESPUESTA_JS_OK casos='+count+' transporte=simulado persistencia=no_ejercida');

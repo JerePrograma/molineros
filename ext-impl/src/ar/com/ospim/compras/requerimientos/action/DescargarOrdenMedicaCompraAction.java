@@ -1,38 +1,31 @@
 package ar.com.ospim.compras.requerimientos.action;
 
-import ar.com.ospim.compras.requerimientos.helper.ConfiguracionComprasHelper;
-
 import ar.com.ospim.compras.WebKeysCompras;
+import ar.com.ospim.compras.requerimientos.beans.RequerimientoCompra;
 import ar.com.ospim.compras.requerimientos.beans.RequerimientoCompraPresupuesto;
 import ar.com.ospim.compras.requerimientos.documentos.DocumentoLibraryComprasHelper;
+import ar.com.ospim.compras.requerimientos.helper.ExportarRequerimientosCompraHelper;
 import ar.com.ospim.compras.requerimientos.service.BusquedaRequerimientoCompraServiceUtil;
-import ar.com.ospim.util.PermissionUtil;
 
 import com.liferay.portal.kernel.log.Log;
 import com.liferay.portal.kernel.log.LogFactoryUtil;
 import com.liferay.portal.kernel.util.ParamUtil;
 import com.liferay.portal.model.User;
-import com.liferay.portal.security.permission.ActionKeys;
 import com.liferay.portal.struts.ActionConstants;
 import com.liferay.portal.struts.PortletAction;
 import com.liferay.portal.theme.ThemeDisplay;
 import com.liferay.portal.util.PortalUtil;
 import com.liferay.portal.util.WebKeys;
 import com.liferay.portlet.documentlibrary.model.DLFileEntry;
-import com.liferay.portlet.documentlibrary.service.permission.DLFileEntryPermission;
-import com.liferay.util.servlet.ServletResponseUtil;
 
 import org.apache.struts.action.ActionForm;
 import org.apache.struts.action.ActionMapping;
 
-import java.io.ByteArrayInputStream;
-import java.io.InputStream;
 import java.util.List;
 
 import javax.portlet.ActionRequest;
 import javax.portlet.ActionResponse;
 import javax.portlet.PortletConfig;
-import javax.servlet.http.HttpServletResponse;
 
 public class DescargarOrdenMedicaCompraAction
         extends PortletAction {
@@ -50,18 +43,16 @@ public class DescargarOrdenMedicaCompraAction
             ActionResponse actionResponse)
             throws Exception {
 
-        InputStream input =
-                null;
-
         try {
             User user =
                     PortalUtil.getUser(
                             actionRequest
                     );
 
-            validarPermisoConsulta(
-                    user
-            );
+            if (!ExportarRequerimientosCompraHelper.puedeConsultar(user)) {
+                throw new SecurityException(
+                        "No posee permisos para consultar documentos de Compras.");
+            }
 
             int idRequerimientoCompra =
                     ParamUtil.getInteger(
@@ -83,6 +74,18 @@ public class DescargarOrdenMedicaCompraAction
                             0L
                     );
 
+            if (actionRequest.getParameter("dl_file_entry_id") != null
+                    && dlFileEntryIdSolicitado <= 0L) {
+                throw new IllegalArgumentException("El identificador del adjunto es inválido.");
+            }
+
+            RequerimientoCompra requerimiento = BusquedaRequerimientoCompraServiceUtil
+                    .getRequerimientoCompra(idRequerimientoCompra);
+            if (requerimiento == null
+                    || requerimiento.getIdRequerimientoCompra() != idRequerimientoCompra) {
+                throw new IllegalArgumentException("No se encontró el requerimiento de compra.");
+            }
+
             boolean visualizar =
                     ParamUtil.getBoolean(
                             actionRequest,
@@ -102,7 +105,9 @@ public class DescargarOrdenMedicaCompraAction
                                     WebKeys.THEME_DISPLAY
                             );
 
-            if (themeDisplay == null) {
+            if (themeDisplay == null || !themeDisplay.isSignedIn()
+                    || themeDisplay.getUserId() != user.getUserId() || themeDisplay.getScopeGroupId() <= 0L
+                    || themeDisplay.getCompanyId() != user.getCompanyId()) {
                 throw new Exception(
                         "No se pudo determinar el contexto "
                                 + "del portal para descargar "
@@ -110,13 +115,6 @@ public class DescargarOrdenMedicaCompraAction
                 );
             }
 
-            /*
-             * Primero se valida completamente la relación persistida
-             * SQL -> Document Library.
-             *
-             * Esta operación obtiene solamente los metadatos de la entrada.
-             * Todavia no se lee el contenido binario.
-             */
             DLFileEntry entry =
                     DocumentoLibraryComprasHelper
                             .obtenerEntradaOrdenMedicaValidada(
@@ -125,39 +123,10 @@ public class DescargarOrdenMedicaCompraAction
                                     themeDisplay.getCompanyId()
                             );
 
-            /*
-             * El permiso sobre Document Library se comprueba antes de
-             * acceder al contenido físico.
-             *
-             * La lectura posterior utiliza la capa baja de DL para evitar
-             * los efectos secundarios de DLFileRank del servicio legacy.
-             * Por eso esta comprobación de VIEW no debe quitarse.
-             */
-            if (PermissionUtil.userContainsRole(
-                    user,
-                    ConfiguracionComprasHelper.getRolAbmCompras())) {
-
-                DocumentoLibraryComprasHelper
-                        .asegurarPermisoVistaAbm(entry);
+            if (entry.getGroupId() != themeDisplay.getScopeGroupId()) {
+                throw new SecurityException("El adjunto no pertenece al sitio de Compras.");
             }
 
-            DLFileEntryPermission.check(
-                    themeDisplay.getPermissionChecker(),
-                    entry.getFolderId(),
-                    entry.getName(),
-                    ActionKeys.VIEW
-            );
-
-            /*
-             * La entrada ya fue:
-             *
-             * - asociada al requerimiento;
-             * - validada contra Document Library;
-             * - validada contra la identidad DL persistida;
-             * - autorizada mediante VIEW.
-             *
-             * Recién ahora se recupera y valida el contenido binario.
-             */
             DocumentoLibraryComprasHelper.OrdenMedicaContenido documento =
                     DocumentoLibraryComprasHelper
                             .leerOrdenMedicaValidada(
@@ -176,70 +145,15 @@ public class DescargarOrdenMedicaCompraAction
                 );
             }
 
-            input =
-                    new ByteArrayInputStream(
-                            contenido
-                    );
+            // Una baja o reasignación durante la lectura invalida esta respuesta.
+            RequerimientoCompraPresupuesto vigente =
+                    resolverOrdenMedica(idRequerimientoCompra, entry.getFileEntryId());
+            DocumentoLibraryComprasHelper.validarRelacionOrdenMedica(vigente, idRequerimientoCompra);
+            DocumentoLibraryComprasHelper.validarIdentidadOrdenMedicaPersistida(
+                    vigente, entry, themeDisplay.getCompanyId());
 
-            HttpServletResponse response =
-                    PortalUtil.getHttpServletResponse(
-                            actionResponse
-                    );
-
-            if (response == null) {
-                throw new Exception(
-                        "No se pudo preparar la respuesta "
-                                + "de descarga del adjunto."
-                );
-            }
-
-            /*
-             * Se utiliza el tamaño del byte[] efectivamente validado,
-             * no un tamaño externo o inferido.
-             */
-            if (visualizar) {
-
-                /*
-                 * sendFile fuerza attachment salvo que la extensión figure
-                 * en una propiedad global del portal. La lupa de Compras
-                 * solicita una visualización y debe ser determinística,
-                 * independientemente de esa configuración externa.
-                 */
-                response.setContentType(
-                        documento.getContentType()
-                );
-                response.setHeader(
-                        "Content-Disposition",
-                        "inline"
-                );
-                response.setHeader(
-                        "X-Content-Type-Options",
-                        "nosniff"
-                );
-
-                ServletResponseUtil.write(
-                        response,
-                        input,
-                        contenido.length
-                );
-
-            } else {
-
-                ServletResponseUtil.sendFile(
-                        response,
-                        documento.getNombreOriginal(),
-                        input,
-                        contenido.length,
-                        documento.getContentType()
-                );
-            }
-
-            /*
-             * No poner input = null.
-             *
-             * El finally conserva la responsabilidad de cerrar el stream
-             * también en el camino exitoso.
-             */
+            RespuestaDocumentoCompraUtil.enviar(PortalUtil.getHttpServletResponse(actionResponse),
+                    contenido, documento.getContentType(), documento.getNombreOriginal(), visualizar);
             setForward(
                     actionRequest,
                     ActionConstants.COMMON_NULL
@@ -258,10 +172,6 @@ public class DescargarOrdenMedicaCompraAction
                     actionResponse
             );
 
-        } finally {
-            ServletResponseUtil.cleanUp(
-                    input
-            );
         }
     }
 
@@ -315,45 +225,6 @@ public class DescargarOrdenMedicaCompraAction
                 "El adjunto solicitado "
                         + "no pertenece al requerimiento informado."
         );
-    }
-
-    private void validarPermisoConsulta(
-            User user) throws Exception {
-
-        if (user == null) {
-            throw new Exception(
-                    "No se pudo determinar el usuario actual."
-            );
-        }
-
-        boolean permitido =
-                PermissionUtil.userContainsRole(
-                        user,
-                        ConfiguracionComprasHelper.getRolViewCompras()
-                )
-                        || PermissionUtil.userContainsRole(
-                        user,
-                        ConfiguracionComprasHelper.getRolAbmCompras()
-                )
-                        || PermissionUtil.userContainsRole(
-                        user,
-                        ConfiguracionComprasHelper.getRolCotizarCompras()
-                )
-                        || PermissionUtil.userContainsRole(
-                        user,
-                        ConfiguracionComprasHelper.getRolAnularCompras()
-                )
-                        || PermissionUtil.userContainsRole(
-                        user,
-                        ConfiguracionComprasHelper.getRolAutorizarCompras()
-                );
-
-        if (!permitido) {
-            throw new Exception(
-                    "No posee permisos para consultar "
-                            + "documentos de Compras."
-            );
-        }
     }
 
     protected boolean isCheckMethodOnProcessAction() {

@@ -191,9 +191,11 @@ public class CrmServiceUtil {
 			for (Iterator<DerivacionNotificacion> iterator = notificaciones.iterator(); iterator.hasNext();) {
 				DerivacionNotificacion dnAux = iterator.next();
 				
-				if(!dn.getResponsableUsr().equalsIgnoreCase(dnAux.getDerivacionUsr())){  // para no mandar repetido al jefe del sector si esta en el grupo
+				
+//				if(!dn.getResponsableUsr().equalsIgnoreCase(dnAux.getDerivacionUsr())){  // para no mandar repetido al jefe del sector si esta en el grupo
 					usuariosDestinatarios.add(dnAux.getDerivacionEmail());
-				}
+//				} DS- Comentado 27-11-2026 porque al eliminar de la lista al responsable no le llega el mail si estaba dentro del grupo  
+//					y más abajo esta comentado el envio del mail al responsable
 			}
 						
 //			MailUtils.enviarMailGmailSinAdj("info@ospim.org.ar", 

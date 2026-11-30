@@ -118,6 +118,10 @@ if (WebKeysCompras.isEmpty(idRequerimientoCompraFiltro)) {
 idRequerimientoCompraFiltro =
         idRequerimientoCompraFiltro.trim();
 
+String numeroRpFiltro = ParamUtil.getString(renderRequest, "id_reclamo_prestacional",
+        ParamUtil.getString(renderRequest, renderResponse.getNamespace() + "id_reclamo_prestacional", "")).trim();
+boolean listadoParaAutorizar = "para-autorizar".equals(renderRequest.getAttribute("tabs1"));
+
 String surgeFiltro =
         ParamUtil.getString(
                 renderRequest,
@@ -248,7 +252,10 @@ if (tercerizadoras == null) {
                         disabled="<%= false %>" />
             </td>
 
-            <td colspan="2"></td>
+            <td><label for="<portlet:namespace />id_reclamo_prestacional">Nro. de RP:</label></td>
+            <td><input id="<portlet:namespace />id_reclamo_prestacional"
+                       name="<portlet:namespace />id_reclamo_prestacional" type="text" size="10"
+                       value="<%= HtmlUtil.escape(numeroRpFiltro) %>" /></td>
         </tr>
 
         <tr>
@@ -878,6 +885,7 @@ if (tercerizadoras == null) {
         <portlet:namespace />limpiarCampoSiExiste(
                 'id_requerimiento_compra'
         );
+        <portlet:namespace />limpiarCampoSiExiste('id_reclamo_prestacional');
 
         jQuery(
                 '#<portlet:namespace />estado'
@@ -1007,30 +1015,17 @@ if (tercerizadoras == null) {
             }
         }
 
-        var idRequerimientoCompra =
-                <portlet:namespace />trimValue(
-                        'id_requerimiento_compra'
-                );
+        return <portlet:namespace />validarIdPositivo('id_requerimiento_compra', 'ID')
+                && <portlet:namespace />validarIdPositivo('id_reclamo_prestacional', 'n\u00famero de RP');
+    }
 
-        if (idRequerimientoCompra != ''
-                && (
-                        !/^[0-9]+$/.test(idRequerimientoCompra)
-                        || Number(idRequerimientoCompra) <= 0
-                        || Number(idRequerimientoCompra) > 2147483647
-                )) {
-
-            alert(
-                    'El ID debe ser un numero entero positivo '
-                    + 'dentro del rango permitido.'
-            );
-
-            jQuery(
-                    '#<portlet:namespace />id_requerimiento_compra'
-            ).focus();
-
+    function <portlet:namespace />validarIdPositivo(campo, etiqueta) {
+        var valor = <portlet:namespace />trimValue(campo);
+        if (valor != '' && (!/^[0-9]+$/.test(valor) || Number(valor) <= 0 || Number(valor) > 2147483647)) {
+            alert('El ' + etiqueta + ' debe ser un numero entero positivo dentro del rango permitido.');
+            jQuery('#<portlet:namespace />' + campo).focus();
             return false;
         }
-
         return true;
     }
 
@@ -1496,8 +1491,13 @@ if (tercerizadoras == null) {
         var url =
                 '<portlet:renderURL windowState="<%= LiferayWindowState.EXCLUSIVE.toString() %>" />'
                 + '&struts_action=/compras/buscar_requerimientos'
+                + '&<portlet:namespace />tabs1=<%= listadoParaAutorizar ? "para-autorizar" : "requerimientos" %>'
                 + '&pagina=' + encodeURIComponent(pagina)
                 + '&<portlet:namespace />pagina=' + encodeURIComponent(pagina)
+                + '&id_reclamo_prestacional='
+                    + encodeURIComponent(<portlet:namespace />trimValue('id_reclamo_prestacional'))
+                + '&<portlet:namespace />id_reclamo_prestacional='
+                    + encodeURIComponent(<portlet:namespace />trimValue('id_reclamo_prestacional'))
                 + '&estado=' + encodeURIComponent(estado)
                 + '&sector_id=' + encodeURIComponent(sector_id)
                 + '&fechaAltaDesdeDia='
@@ -1646,6 +1646,7 @@ if (tercerizadoras == null) {
 
         jQuery(
                 '#<portlet:namespace />id_requerimiento_compra, '
+                + '#<portlet:namespace />id_reclamo_prestacional, '
                 + '#<portlet:namespace />cuil, '
                 + '#<portlet:namespace />inte, '
                 + '#<portlet:namespace />tipoDoc, '

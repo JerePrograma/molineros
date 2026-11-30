@@ -175,13 +175,15 @@ public final class ExportarRequerimientosCompraHelper {
         }
 
         public RequerimientoCompraFiltro getFiltro() {
-            // buscarRequerimientosListado modifica temporalmente el estado en Cotizados.
             return copiar(filtro);
         }
     }
 
     private static RequerimientoCompraFiltro copiar(RequerimientoCompraFiltro origen) {
         RequerimientoCompraFiltro destino = new RequerimientoCompraFiltro();
+        destino.setIdRequerimientoCompra(origen.getIdRequerimientoCompra());
+        destino.setIdReclamoPrestacional(origen.getIdReclamoPrestacional());
+        destino.setOrdenarPorRp(origen.isOrdenarPorRp());
         destino.setIdEstado(origen.getIdEstado());
         destino.setIdSector(origen.getIdSector());
         destino.setAfiliadoCuilTitular(origen.getAfiliadoCuilTitular());

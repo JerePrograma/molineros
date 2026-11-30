@@ -1404,7 +1404,11 @@ public class EditarRequerimientoCompraHelper {
             }
             boolean empresa = ConfiguracionComprasHelper.resolverSectorSinCotizacionPrestador(
                     (String) sector.get("descripcion"), tx.getConfiguracionCompra("COMPRAS_SECTORES_SIN_COTIZACION_PRESTADOR"));
-            int esperado = nuevo == ConfiguracionComprasHelper.resolverEstado("AUTORIZADO", estados)
+            boolean autorizar = nuevo == ConfiguracionComprasHelper.resolverEstado("AUTORIZADO", estados);
+            if (autorizar && r.getEstado() == nuevo) {
+                throw errorUsuario("El requerimiento ya está autorizado.");
+            }
+            int esperado = autorizar
                     ? ConfiguracionComprasHelper.resolverEstado("PARA_AUTORIZAR", estados)
                     : ConfiguracionComprasHelper.resolverEstado(empresa ? "PENDIENTE" : "RECLAMO_RP", estados);
             enviarEmpresaAAutorizar = empresa && nuevo == ConfiguracionComprasHelper.resolverEstado("PARA_AUTORIZAR", estados)
@@ -1678,7 +1682,7 @@ public class EditarRequerimientoCompraHelper {
         List<RequerimientoCompraComparativa> comparativas = obtenerComparativaParaDetalleAdjudicado(
                 requerimiento.getIdRequerimientoCompra(), requerimiento.getIdPrestadorAdjudicadoInt());
         Map<Integer, RequerimientoCompraComparativaDetalle> cotizados = indexarDetalleAdjudicado(
-                requerimiento, requerimiento.getIdPrestadorAdjudicadoInt(), comparativas);
+                requerimiento, requerimiento.getIdPrestadorAdjudicadoInt(), comparativas, null);
         if (cotizados == null) return null;
         Map<Integer, RequerimientoCompraDetalle> vista = new HashMap<Integer, RequerimientoCompraDetalle>();
         for (RequerimientoCompraDetalle original : requerimiento.getDetalles()) {
@@ -1691,10 +1695,7 @@ public class EditarRequerimientoCompraHelper {
             RequerimientoCompraComparativaDetalle cotizado = cotizados.get(original.getIdPrestacion());
             RequerimientoCompraDetalle visible = new RequerimientoCompraDetalle(original.getId());
             visible.setIdRequerimientoCompra(requerimiento.getIdRequerimientoCompra());
-            visible.setCantidad(cotizado != null ? cotizado.getCantidad() : Integer.valueOf(0));
-            visible.setPrecioUnitarioEstimado(cotizado != null ? cotizado.getImporteUnitario() : BigDecimal.ZERO);
-            visible.setPrecioTotalEstimado(WebKeysCompras.calcularPrecioTotal(
-                    visible.getCantidad(), visible.getPrecioUnitarioEstimado()));
+            aplicarValoresAdjudicados(visible, cotizado);
             vista.put(original.getId(), visible);
         }
         return vista;
@@ -1702,7 +1703,8 @@ public class EditarRequerimientoCompraHelper {
 
     private Map<Integer, RequerimientoCompraComparativaDetalle> indexarDetalleAdjudicado(
             RequerimientoCompra requerimiento, int idPrestador,
-            List<RequerimientoCompraComparativa> comparativas) throws MensajeUsuarioException {
+            List<RequerimientoCompraComparativa> comparativas, List<RequerimientoCompraDetalle> entrada)
+            throws MensajeUsuarioException {
         if (comparativas == null) throw errorUsuario("No se pudo recuperar la comparativa adjudicada.");
         if (comparativas.isEmpty()) return null;
         if (comparativas.size() != 1) throw errorUsuario("La comparativa adjudicada no es unica.");
@@ -1715,6 +1717,21 @@ public class EditarRequerimientoCompraHelper {
             throw errorUsuario("La comparativa no corresponde a la adjudicacion guardada.");
         }
         if (comparativa.getDetalles().isEmpty()) return null;
+        Map<Integer, RequerimientoCompraDetalle> enviados = new HashMap<Integer, RequerimientoCompraDetalle>();
+        if (entrada != null) {
+            for (RequerimientoCompraDetalle recibido : entrada) enviados.put(recibido.getId(), recibido);
+        }
+        Map<Integer, RequerimientoCompraDetalle> originales = new HashMap<Integer, RequerimientoCompraDetalle>();
+        Set<Integer> retiradas = new HashSet<Integer>();
+        for (RequerimientoCompraDetalle original : requerimiento.getDetalles()) {
+            if (original == null) continue;
+            if (entrada == null || enviados.containsKey(original.getId())) {
+                originales.put(original.getIdPrestacion(), original);
+            } else {
+                retiradas.add(original.getIdPrestacion());
+            }
+        }
+        boolean avance = false;
         Map<Integer, RequerimientoCompraComparativaDetalle> cotizados =
                 new HashMap<Integer, RequerimientoCompraComparativaDetalle>();
         for (RequerimientoCompraComparativaDetalle fila : comparativa.getDetalles()) {
@@ -1722,34 +1739,42 @@ public class EditarRequerimientoCompraHelper {
                 throw errorUsuario("La comparativa " + comparativa.getIdComparativa()
                         + " contiene un renglón sin identificación válida.");
             }
+            Integer prestacion = Integer.valueOf(fila.getIdPrestacion());
+            RequerimientoCompraDetalle original = originales.get(prestacion);
+            if (original == null && (retiradas.contains(prestacion) || fila.isBajaReal())) continue;
+            Integer cantidad = fila.getCantidad();
+            BigDecimal importe = fila.getImporteUnitario();
+            boolean cantidadCero = cantidad != null && cantidad.intValue() == 0;
+            boolean sinValores = cantidad == null && (importe == null || importe.signum() == 0);
+            boolean envioSinCargo = original != null && "9999009".equals(original.getCodigoNomenclador())
+                    && importe != null && importe.signum() == 0;
+            boolean omitida = cantidadCero || sinValores || envioSinCargo;
             String motivo = null;
-            if (fila.getCantidad() == null && fila.getImporteUnitario() == null) {
-                motivo = "Faltan la cantidad cotizada y el importe unitario";
-            } else if (fila.getCantidad() == null) {
-                motivo = "Falta la cantidad cotizada";
-            } else if (fila.getImporteUnitario() == null) {
-                motivo = "Falta el importe unitario";
-            } else if (fila.getCantidad().intValue() < 0) {
-                motivo = "Cantidad cotizada negativa";
-            } else if (fila.getImporteUnitario().signum() < 0) {
-                motivo = "Importe unitario negativo";
-            } else if (cotizados.put(Integer.valueOf(fila.getIdPrestacion()), fila) != null) {
+            if (cotizados.containsKey(prestacion)) {
                 motivo = "Prestación repetida";
+            } else if (cantidad != null && cantidad.intValue() < 0) {
+                motivo = "Cantidad cotizada negativa";
+            } else if (importe != null && importe.signum() < 0) {
+                motivo = "Importe unitario negativo";
+            } else if (!omitida) {
+                if (entrada != null && original != null && enviados.get(original.getId()).getPrecioUnitarioEstimado() == null) {
+                    // Un precio pendiente en una prestación ofertada guarda un avance.
+                    avance = true;
+                } else if (cantidad == null) {
+                    motivo = "Falta la cantidad cotizada";
+                } else if (importe == null) {
+                    motivo = "Falta el importe unitario";
+                }
             }
             if (motivo != null) {
-                String codigo = "";
-                for (RequerimientoCompraDetalle original : requerimiento.getDetalles()) {
-                    if (original != null && original.getIdPrestacionInt() == fila.getIdPrestacion()
-                            && !WebKeysCompras.isEmpty(original.getCodigoItemVisible())) {
-                        codigo = " (código " + original.getCodigoItemVisible() + ")";
-                        break;
-                    }
-                }
+                String codigo = original != null && !WebKeysCompras.isEmpty(original.getCodigoItemVisible())
+                        ? " (código " + original.getCodigoItemVisible() + ")" : "";
                 throw errorUsuario(motivo + " en la comparativa " + comparativa.getIdComparativa()
                         + ", prestación " + fila.getIdPrestacion() + codigo + ".");
             }
+            cotizados.put(prestacion, omitida ? null : fila);
         }
-        return cotizados;
+        return avance ? null : cotizados;
     }
 
     protected List<RequerimientoCompraComparativa> obtenerComparativaParaDetalleAdjudicado(
@@ -3087,7 +3112,7 @@ private void prepararDetalleParaGuardar(
         int aCotizar=ConfiguracionComprasHelper.resolverEstado("A_COTIZAR",estados),cotizado=ConfiguracionComprasHelper.resolverEstado("COTIZADO",estados);
         if(vigente==null||!vigente.isActivo())throw errorUsuario("El requerimiento ya no esta disponible.");
         if (vigente.getEstado() == cotizado) {
-            validarReintentoCotizacion(vigente, detalles, eliminados, surge);
+            validarReintentoCotizacion(tx, vigente, detalles, eliminados, surge);
             return new GuardadoCotizacionResultado(true, cotizado);
         }
         if(vigente.getEstado()!=aCotizar)throw errorUsuario("La cotizacion solo puede guardarse en estado A COTIZAR.");
@@ -3116,14 +3141,33 @@ private void prepararDetalleParaGuardar(
             throw errorUsuario("Un detalle cambio mientras se guardaba la cotizacion.");
         if(tx.persistirSurge(id,aCotizar,surge!=null?surge.booleanValue():vigente.isSurge(),usuario)!=1)
             throw errorUsuario("El requerimiento cambio mientras se guardaba la cotizacion.");
-        boolean completa=prestador!=null;
-        for(int i=0;i<detalles.size();i++){
-            RequerimientoCompraDetalle recibido=detalles.get(i),persistido=obtenerDetallePersistido(vigente,recibido.getIdInt());
-            BigDecimal precio=recibido.getPrecioUnitarioEstimado()!=null?WebKeysCompras.normalizarImporte(recibido.getPrecioUnitarioEstimado()):null;
-            persistido.setPrecioUnitarioEstimado(precio);persistido.setIdPrestador(prestador);
-            persistido.setPrecioTotalEstimado(WebKeysCompras.calcularPrecioTotal(persistido.getCantidad(),precio));
-            if(tx.persistirImportesDetalle(persistido,usuario)!=1)throw errorUsuario("Un detalle cambio mientras se guardaba la cotizacion.");
-            completa=completa&&precio!=null&&persistido.getPrecioTotalEstimadoInformado()!=null;
+        Map<Integer, RequerimientoCompraComparativaDetalle> oferta = obtenerOfertaParaCierre(
+                tx, vigente, prestador, detalles);
+        boolean completa = prestador != null;
+        boolean tieneCantidadAdjudicada = false;
+        Set<Integer> prestacionesAdjudicadas = new HashSet<Integer>();
+        for (RequerimientoCompraDetalle recibido : detalles) {
+            RequerimientoCompraDetalle persistido = obtenerDetallePersistido(vigente, recibido.getIdInt());
+            persistido.setIdPrestador(prestador);
+            int filas;
+            if (oferta != null) {
+                Integer prestacion = persistido.getIdPrestacion();
+                if (prestacion == null || prestacion.intValue() <= 0 || !prestacionesAdjudicadas.add(prestacion)) {
+                    throw errorUsuario("El detalle contiene una prestación sin identificar o repetida.");
+                }
+                RequerimientoCompraComparativaDetalle fila = oferta.get(prestacion);
+                aplicarValoresAdjudicados(persistido, fila);
+                if (persistido.getCantidadInt() > 0) tieneCantidadAdjudicada = true;
+                filas = tx.persistirDetalleAdjudicado(persistido, usuario);
+            } else {
+                persistido.setPrecioUnitarioEstimado(recibido.getPrecioUnitarioEstimado());
+                completa = completa && persistido.getPrecioTotalEstimadoInformado() != null;
+                filas = tx.persistirImportesDetalle(persistido, usuario);
+            }
+            if (filas != 1) throw errorUsuario("Un detalle cambió mientras se guardaba la cotización.");
+        }
+        if (oferta != null && !tieneCantidadAdjudicada) {
+            throw errorUsuario("El presupuesto del prestador no cotiza cantidades para las prestaciones del requerimiento.");
         }
         if(prestador!=null)validarPrestadorCorreccion(tx.bloquearYObtenerRequerimiento(id),prestador.intValue(),tx);
         if(completa){
@@ -3134,16 +3178,31 @@ private void prepararDetalleParaGuardar(
             }
             if(!ConfiguracionComprasHelper.resolverTransicionEstado(aCotizar,cotizado,tx.getConfiguracionCompra("COMPRAS_TRANSICIONES_ESTADO"),estados))
                 throw errorUsuario("La transicion de cotizacion no esta habilitada.");
-            if (!ConfiguracionComprasHelper.resolverSectorSinCotizacionPrestador(
-                    vigente.getSectorDescripcion(), tx.getConfiguracionCompra("COMPRAS_SECTORES_SIN_COTIZACION_PRESTADOR"))) {
-                indexarDetalleAdjudicado(vigente, prestador.intValue(), tx.listarComparativas(id, prestador.intValue()));
-            }
             if(tx.persistirEstado(id,aCotizar,cotizado,usuario,null,false)!=1)throw errorUsuario("El requerimiento cambio mientras se cerraba la cotizacion.");
         }
         return new GuardadoCotizacionResultado(completa,completa?cotizado:aCotizar);
     }
 
-    private void validarReintentoCotizacion(RequerimientoCompra vigente, List<RequerimientoCompraDetalle> detalles,
+    private Map<Integer, RequerimientoCompraComparativaDetalle> obtenerOfertaParaCierre(
+            EditarRequerimientoCompraServiceUtil.Transaccion tx, RequerimientoCompra vigente,
+            Integer prestador, List<RequerimientoCompraDetalle> entrada) throws Exception {
+        if (prestador == null || ConfiguracionComprasHelper.resolverSectorSinCotizacionPrestador(
+                vigente.getSectorDescripcion(), tx.getConfiguracionCompra("COMPRAS_SECTORES_SIN_COTIZACION_PRESTADOR"))) {
+            return null;
+        }
+        List<RequerimientoCompraComparativa> comparativas =
+                tx.listarComparativas(vigente.getIdRequerimientoCompra(), prestador.intValue());
+        return indexarDetalleAdjudicado(vigente, prestador.intValue(), comparativas, entrada);
+    }
+
+    private void aplicarValoresAdjudicados(RequerimientoCompraDetalle detalle,
+            RequerimientoCompraComparativaDetalle fila) {
+        detalle.setCantidad(fila == null ? Integer.valueOf(0) : fila.getCantidad());
+        detalle.setPrecioUnitarioEstimado(fila == null ? BigDecimal.ZERO : fila.getImporteUnitario());
+    }
+
+    private void validarReintentoCotizacion(EditarRequerimientoCompraServiceUtil.Transaccion tx,
+            RequerimientoCompra vigente, List<RequerimientoCompraDetalle> detalles,
             List<Integer> eliminados, Boolean surge) throws Exception {
         if (surge != null && surge.booleanValue() != vigente.isSurge()) {
             throw errorUsuario("El requerimiento ya está COTIZADO con otro valor de SURGE. Consulte la cotización guardada.");
@@ -3163,13 +3222,22 @@ private void prepararDetalleParaGuardar(
                         + " sigue activo. Para quitarlo, actualice el requerimiento y revise la cotización guardada.");
             }
         }
-        if (activos.size() != detalles.size()) {
-            throw errorUsuario("Las prestaciones enviadas difieren de la cotización ya cerrada. Vuelva a consultarla.");
-        }
         Integer adjudicado = obtenerPrestadorAdjudicadoUnico(detalles);
+        Map<Integer,Integer> omitidos = new HashMap<Integer,Integer>();
+        if (activos.size() != detalles.size()) {
+            if (adjudicado == null || detalles.size() < activos.size()) {
+                throw errorUsuario("Las prestaciones enviadas difieren de la cotización ya cerrada. Vuelva a consultarla.");
+            }
+            omitidos = tx.listarDetallesOmitidosPorAdjudicacion(vigente.getIdRequerimientoCompra(), adjudicado.intValue());
+            if (activos.size() + omitidos.size() != detalles.size()) {
+                throw errorUsuario("Las prestaciones enviadas difieren de la cotización ya cerrada. Vuelva a consultarla.");
+            }
+        }
+        RequerimientoCompraDetalle diferenciaPrecio = null;
         for (RequerimientoCompraDetalle entrada : detalles) {
             RequerimientoCompraDetalle guardado = activos.get(entrada.getId());
             if (guardado == null) {
+                if (omitidos.containsKey(entrada.getId()) && mismoInteger(adjudicado, entrada.getIdPrestador())) continue;
                 throw errorUsuario("El detalle " + entrada.getId() + " ya no integra la cotización. Vuelva a consultarla.");
             }
             if (!mismoInteger(adjudicado, guardado.getIdPrestador())) {
@@ -3180,8 +3248,26 @@ private void prepararDetalleParaGuardar(
             BigDecimal precioEnviado = entrada.getPrecioUnitarioEstimado();
             if (precioGuardado == null ? precioEnviado != null
                     : precioEnviado == null || precioGuardado.compareTo(precioEnviado) != 0) {
-                throw errorUsuario("El precio unitario del detalle " + entrada.getId()
-                        + " difiere de la cotización ya cerrada. Consulte los importes guardados.");
+                diferenciaPrecio = entrada;
+            }
+        }
+        if (!tx.tieneCantidadesAdjudicadas(vigente.getIdRequerimientoCompra())) {
+            // Los cierres anteriores y los presupuestos sin desglose usaron los precios del formulario.
+            if (diferenciaPrecio == null) return;
+            throw errorUsuario("El precio unitario del detalle " + diferenciaPrecio.getId()
+                    + " difiere de la cotización ya cerrada. Consulte los importes guardados.");
+        }
+        validarPreciosCotizacion(detalles, false);
+        Map<Integer, RequerimientoCompraComparativaDetalle> oferta = obtenerOfertaParaCierre(
+                tx, vigente, adjudicado, null);
+        if (oferta == null) throw errorUsuario("No se pudo verificar la oferta de la cotización ya cerrada.");
+        for (RequerimientoCompraDetalle guardado : activos.values()) {
+            RequerimientoCompraDetalle esperado = new RequerimientoCompraDetalle();
+            aplicarValoresAdjudicados(esperado, oferta.get(guardado.getIdPrestacion()));
+            if (!mismoInteger(esperado.getCantidad(), guardado.getCantidad())
+                    || !esperado.getPrecioUnitarioEstimado().equals(guardado.getPrecioUnitarioEstimado())
+                    || !esperado.getPrecioTotalEstimadoInformado().equals(guardado.getPrecioTotalEstimadoInformado())) {
+                throw errorUsuario("El detalle " + guardado.getId() + " difiere de la oferta adjudicada. Consulte la cotización guardada.");
             }
         }
     }

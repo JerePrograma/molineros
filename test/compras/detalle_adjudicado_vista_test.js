@@ -86,10 +86,17 @@ function funcionEditor(nombre) {
             .replace(/<%= (puedeCotizarDetalle|soloLecturaDetalle) \? "true" : "false" %>/g, '$1');
 }
 var quitar = funcionEditor('quitarDetalleEnPantalla') + funcionEditor('postDetalleServidor');
-function enviarBaja(filas, consulta, confirmar) {
+function enviarBaja(filas, consulta, confirmar, cotizar, ventana) {
     var envio = null;
     var ctx = {
-        puedeCotizarDetalle:false, soloLecturaDetalle:consulta, t_detalleAccionEnCurso:false,
+        puedeCotizarDetalle:!!cotizar, soloLecturaDetalle:consulta, t_detalleAccionEnCurso:false,
+        window:ventana || {}, t_esEnteroPositivo:function(id) { return /^[1-9][0-9]*$/.test(id); },
+        t_tokenBajaConsulta:'token-consulta',
+        jQuery:function(selector) {
+            return {length:consulta ? 0 : 1, val:function() { return selector == '#t_compras_save_token' ? 'token-editor' : '-1'; }};
+        },
+        t_renderDetallesCompra:function() {},
+        t_capturarCotizacionDetalle:function(i) { if (i == 1) filas[i].precioUnitario = '11.50'; },
         t_requerimientoPersistidoDetalle:true, t_idRequerimientoCompraDetalle:39,
         t_detalleActionURL:'/compras/editar_detalle', t_detallesCompra:filas,
         t_setDetalleAccionEnCurso:function() {}, t_liberarDetalleAccion:function() {},
@@ -98,7 +105,7 @@ function enviarBaja(filas, consulta, confirmar) {
             if (tipo != 'form') { return {}; }
             return {style:{}, campos:{}, appendChild:function(input) { this.campos[input.name] = input.value; }};
         }, body:{appendChild:function() {}}},
-        t_enviarOperacionCompra:function(form) { envio = form; }
+        t_enviarOperacionCompra:function(form, opciones) { envio = form; envio.opciones = opciones; }
     };
     vm.runInNewContext(quitar + '\nt_quitarDetalleEnPantalla(0);', ctx);
     return envio;
@@ -110,7 +117,23 @@ assert.strictEqual(formulario.campos.t_cmd, 'deleteItem');
 assert.strictEqual(formulario.campos.t_id_requerimiento_compra, 39);
 assert.strictEqual(formulario.campos.t_id_detalle, 17);
 assert.strictEqual(formulario.campos.t_modo, 'ver', 'La baja desde consulta vuelve a Ver');
+assert.strictEqual(formulario.campos.t_compras_save_token, 'token-consulta');
 assert.strictEqual(enviarBaja(dos, false, true).campos.t_modo, undefined, 'En edicion se conserva el destino anterior');
 assert.strictEqual(enviarBaja(dos, true, false), null, 'Cancelar no envia el formulario');
 assert.strictEqual(enviarBaja([{id:17}], true, true), null, 'Se conserva la ultima prestacion');
+var cotizacion = [{id:17, codigo:'9999009'}, {id:19, precioUnitario:'10.00'}];
+assert.strictEqual(enviarBaja(cotizacion, false, true, true, {t_guardandoCompra:true}), null,
+        'Mientras se guarda la cotizacion la papelera espera el resultado');
+var baja = enviarBaja(cotizacion, false, true, true);
+assert.strictEqual(baja.campos.t_cmd, 'deleteItem', 'La papelera de cotizacion persiste por separado');
+assert.strictEqual(baja.campos.t_id_detalle, 17);
+assert.strictEqual(baja.campos.t_compras_save_token, 'token-editor');
+assert.strictEqual(baja.opciones.detalleBaja, 17);
+assert.strictEqual(cotizacion.length, 2, 'El envio no simula una baja');
+baja.opciones.alError();
+assert.strictEqual(cotizacion.length, 2, 'La fila permanece ante rechazo');
+baja.opciones.alQuitar();
+assert.strictEqual(cotizacion.length, 1);
+assert.strictEqual(cotizacion[0].precioUnitario, '11.50', 'Conserva la edicion de la otra prestacion');
+assert.strictEqual(enviarBaja(cotizacion, false, true, true), null, 'El ultimo renglon tampoco se envia al cotizar');
 console.log('DETALLE_ADJUDICADO_TABLA_OK; funcion real con ramas JSP simuladas, sin navegador ni JSP desplegado');

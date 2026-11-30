@@ -21,12 +21,19 @@ foreach ($folder in @('lib\global', 'lib\portal', 'lib\development', 'ext-lib\gl
     $classpathEntries += @(Get-ChildItem -LiteralPath (Join-Path $repoPath $folder) -Filter '*.jar' -ErrorAction SilentlyContinue | Where-Object { $_.Length -gt 10 -and $_.Name -ne 'ecj.jar' } | ForEach-Object { $_.FullName })
 }
 $classpathEntries += 'C:\apache-tomcat-8.5.23\lib\ecj-4.6.3.jar'
+# JAR de la estacion como respaldo si Eclipse regenera ext-impl/classes durante el test.
+$jarInstalado = 'C:\apache-tomcat-8.5.23\webapps\ROOT\WEB-INF\lib\ext-impl.jar'
+if (Test-Path -LiteralPath $jarInstalado) { $classpathEntries += $jarInstalado }
 $classpath = $classpathEntries -join ';'
 $sources = @(
     'ext-impl\src\ar\com\ospim\util\PermissionUtil.java',
     'test\compras\fixtures\configuracion\ConfiguracionComprasDatosFixture.java',
     'ext-impl\src\ar\com\ospim\compras\requerimientos\documentos\DocumentoLibraryComprasHelper.java',
     'ext-impl\src\ar\com\ospim\compras\requerimientos\helper\PresupuestoCompraHelper.java',
+    'ext-impl\src\ar\com\ospim\compras\requerimientos\action\DescargarOrdenMedicaCompraAction.java',
+    'ext-impl\src\ar\com\ospim\compras\requerimientos\action\RespuestaDocumentoCompraUtil.java',
+    'ext-impl\src\ar\com\ospim\compras\requerimientos\helper\ExportarRequerimientosCompraHelper.java',
+    'test\compras\ComprasDescargaOrdenMedicaActionTest.java',
     'test\compras\ComprasDocumentosPermisoAltaTest.java'
 ) | ForEach-Object { Join-Path $repoPath $_ }
 [System.IO.File]::WriteAllLines((Join-Path $artifactPath 'context.txt'), @(
@@ -52,3 +59,10 @@ $compileOutput | Write-Output
 $runOutput | Write-Output
 Write-Output ('javac_exit=' + $compileExit + ' java_exit=' + $runExit)
 if ($runExit -ne 0) { throw ('harness fallo: ' + $runExit) }
+$ErrorActionPreference = 'Continue'
+$actionOutput = @(& 'C:\Program Files\Java\jdk1.8.0_251\bin\java.exe' '-Djava.awt.headless=true' '-cp' $classpath 'ComprasDescargaOrdenMedicaActionTest' 2>&1 | ForEach-Object { $_.ToString() })
+$actionExit = $LASTEXITCODE
+$ErrorActionPreference = 'Stop'
+[System.IO.File]::WriteAllLines((Join-Path $artifactPath 'descarga-orden.log'), ($actionOutput + ('java_exit=' + $actionExit)), $latinEncoding)
+if ($actionExit -ne 0) { $actionOutput | Write-Output; throw ('Descarga de orden medica fallo: ' + $actionExit) }
+$actionOutput | Select-String 'COMPRAS_DESCARGA_ORDEN_MEDICA_ACTION_OK'

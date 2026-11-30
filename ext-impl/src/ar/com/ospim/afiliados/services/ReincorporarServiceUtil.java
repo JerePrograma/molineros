@@ -232,6 +232,7 @@ public class ReincorporarServiceUtil {
 						
 						AfiTercerizadoraServicio atsAjusteMONO=null;
 						AfiTercerizadoraServicio atsAjusteMONO_1=null;
+						AfiTercerizadoraServicio atsMAV=null;
 						if(afiPlan.getPlan().getId()==4) {
 							atsAjuste.setFechaInicioPres(corteInicio.getTime());
 							Calendar corteFinMEN = Calendar.getInstance();
@@ -259,6 +260,17 @@ public class ReincorporarServiceUtil {
 						}else {
 						  atsAjuste.setFechaInicioPres(vigen_fecha.before(corteInicio.getTime())?corteInicio.getTime():vigen_fecha);	
 						  atsAjuste.setFechaFinPres(null);
+/// AVALIAN
+						  Calendar corteInicioAvalian = Calendar.getInstance();
+						  corteInicioAvalian.set(2026, Calendar.DECEMBER, 01); // 1/12/2026
+						  Calendar fechaFinMEN = (Calendar) corteInicioAvalian.clone();
+						  fechaFinMEN.add(Calendar.DAY_OF_MONTH, -1);
+						  atsAjuste.setFechaFinPres(fechaFinMEN.getTime());
+						  atsMAV = new AfiTercerizadoraServicio("MAV");
+						  atsMAV.setEstado(AfiTercerizadoraServicio.ESTADOS.ALTA);
+						  atsMAV.setFechaInicioPres(vigen_fecha.before(corteInicioAvalian.getTime())?corteInicioAvalian.getTime():vigen_fecha);	
+						  atsMAV.setFechaFinPres(null);
+///	
 						}  
 						
 						
@@ -269,6 +281,10 @@ public class ReincorporarServiceUtil {
 						
 						if(atsAjusteMONO_1!=null) {
 							   tercerizadoras_recup.add(atsAjusteMONO_1);
+						}
+						
+						if(atsMAV!=null) {
+							   tercerizadoras_recup.add(atsMAV);
 						}
 						
 						corteInicio.add(Calendar.DATE, -1); //corte FIN!!
@@ -363,6 +379,24 @@ public class ReincorporarServiceUtil {
 						mensajes =  AfiliadoServiceUtil.guardarTercerizadora(afiliadoInSession,  
 								usuario,tercerizadoras_recup, afiPlanActual, afiPlan, connection);
 					
+			        }else if(ats.getTercerizadora().getId_tercerizadora().equalsIgnoreCase("MEN")){ // REINCORPORACION MOLINEROS EN SALUD
+						Calendar corteFinMIM = Calendar.getInstance();
+						corteFinMIM.set(2026, Calendar.NOVEMBER, 30); 
+					    ats.setFechaFinPres(corteFinMIM.getTime());
+					    
+					    AfiTercerizadoraServicio atsAjusteMAV=null;
+					    atsAjusteMAV=new AfiTercerizadoraServicio("MAV");
+						atsAjusteMAV.setEstado(AfiTercerizadoraServicio.ESTADOS.ALTA);
+						atsAjusteMAV.setAfiliado(afiliadoInSession);
+						corteFinMIM.add(Calendar.DATE, 1);
+						atsAjusteMAV.setFechaInicioPres(vigen_fecha.before(corteFinMIM.getTime())?corteFinMIM.getTime():vigen_fecha);
+						atsAjusteMAV.setFechaFinPres(null);
+						tercerizadoras_recup.add(atsAjusteMAV); 
+						
+						//grabamos los ajustes de tercerizadoras
+						mensajes =  AfiliadoServiceUtil.guardarTercerizadora(afiliadoInSession,  
+								usuario,tercerizadoras_recup, afiPlanActual, afiPlan, connection);
+					
 			        }else { // los demas casos 
 						SimpleDateFormat sdf = new SimpleDateFormat("dd/MM/yyyy");
 						
@@ -447,6 +481,7 @@ public class ReincorporarServiceUtil {
 //	Nuevo 2023-03-06					
 						AfiTercerizadoraServicio atsAjusteMONO=null;
 						AfiTercerizadoraServicio atsAjusteMONO_1=null;
+						AfiTercerizadoraServicio atsMAV=null;
 						if(plan.getId()==4) {
 							Calendar corteFinMEN = Calendar.getInstance();
 							corteFinMEN.set(2022, Calendar.SEPTEMBER, 30); // 1/12/2019
@@ -474,6 +509,18 @@ public class ReincorporarServiceUtil {
 						}else {
 						  atsAjuste.setFechaFinPres(null);
 						  atsAjuste.setFechaInicioPres(vigen_fecha.before(corteInicio2.getTime())?corteInicio2.getTime():vigen_fecha);
+						  
+/// AVALIAN
+						  Calendar corteInicioAvalian = Calendar.getInstance();
+						  corteInicioAvalian.set(2026, Calendar.DECEMBER, 01); // 1/12/2026
+						  Calendar fechaFinMEN = (Calendar) corteInicioAvalian.clone();
+						  fechaFinMEN.add(Calendar.DAY_OF_MONTH, -1);
+						  atsAjuste.setFechaFinPres(fechaFinMEN.getTime());
+						  atsMAV = new AfiTercerizadoraServicio("MAV");
+						  atsMAV.setEstado(AfiTercerizadoraServicio.ESTADOS.ALTA);
+						  atsMAV.setFechaInicioPres(vigen_fecha.before(corteInicioAvalian.getTime())?corteInicioAvalian.getTime():vigen_fecha);	
+						  atsMAV.setFechaFinPres(null);
+///	
 						}  
 						
 //						atsAjuste.setFechaInicioPres(vigen_fecha.before(corteInicio2.getTime())?corteInicio2.getTime():vigen_fecha);
@@ -484,6 +531,10 @@ public class ReincorporarServiceUtil {
 						
 						if(atsAjusteMONO_1!=null) {
 							   tercerizadoras_recup.add(atsAjusteMONO_1);
+						}
+						
+						if(atsMAV!=null) {
+							   tercerizadoras_recup.add(atsMAV);
 						}
 //Fin nuevo 2023-03-06						
 //						corteInicio.add(Calendar.DATE, -1); //corte FIN!!
@@ -515,6 +566,7 @@ public class ReincorporarServiceUtil {
 //Nuevo 2023-03-06					
 						AfiTercerizadoraServicio atsAjusteMONO=null;
 						AfiTercerizadoraServicio atsAjusteMONO_1=null;
+						AfiTercerizadoraServicio atsMAV=null;
 						if(plan.getId()==4) {
 							Calendar corteFinMEN = Calendar.getInstance();
 							corteFinMEN.set(2022, Calendar.SEPTEMBER, 30); // 1/12/2019
@@ -541,6 +593,19 @@ public class ReincorporarServiceUtil {
 						}else {
 						  atsAjuste.setFechaFinPres(null);
 						  atsAjuste.setFechaInicioPres(vigen_fecha.before(corteInicio.getTime())?corteInicio.getTime():vigen_fecha);
+						  
+/// AVALIAN
+						  Calendar corteInicioAvalian = Calendar.getInstance();
+						  corteInicioAvalian.set(2026, Calendar.DECEMBER, 01); // 1/12/2026
+						  Calendar fechaFinMEN = (Calendar) corteInicioAvalian.clone();
+						  fechaFinMEN.add(Calendar.DAY_OF_MONTH, -1);
+						  atsAjuste.setFechaFinPres(fechaFinMEN.getTime());
+						  atsMAV = new AfiTercerizadoraServicio("MAV");
+						  atsMAV.setEstado(AfiTercerizadoraServicio.ESTADOS.ALTA);
+						  atsMAV.setFechaInicioPres(vigen_fecha.before(corteInicioAvalian.getTime())?corteInicioAvalian.getTime():vigen_fecha);	
+						  atsMAV.setFechaFinPres(null);
+///	
+						  
 						}  
 						
 //						atsAjuste.setFechaInicioPres(vigen_fecha.before(corteInicio.getTime())?corteInicio.getTime():vigen_fecha);
@@ -553,6 +618,10 @@ public class ReincorporarServiceUtil {
 							   tercerizadoras_recup.add(atsAjusteMONO_1);
 						}
 //Fin nuevo 2023-03-06		
+						
+						if(atsMAV!=null) {
+							   tercerizadoras_recup.add(atsMAV);
+						}
 						
 						corteInicio.add(Calendar.DATE, -1); //corte FIN!!
 						ats.setFechaFinPres(corteInicio.getTime());
@@ -694,6 +763,7 @@ public class ReincorporarServiceUtil {
 //							Nuevo 2023-03-06					
 							AfiTercerizadoraServicio atsAjusteMONO=null;
 							AfiTercerizadoraServicio atsAjusteMONO_1=null;
+							AfiTercerizadoraServicio atsMAV=null;
 							if(idPlan==4) {
 								Calendar corteFinMEN = Calendar.getInstance();
 								corteFinMEN.set(2022, Calendar.SEPTEMBER, 30); // 1/12/2019
@@ -720,6 +790,19 @@ public class ReincorporarServiceUtil {
 								
 							}else {
 							  atsAjuste.setFechaFinPres(null);
+							  
+/// AVALIAN
+							  Calendar corteInicioAvalian = Calendar.getInstance();
+							  corteInicioAvalian.set(2026, Calendar.DECEMBER, 01); // 1/12/2026
+							  Calendar fechaFinMEN = (Calendar) corteInicioAvalian.clone();
+							  fechaFinMEN.add(Calendar.DAY_OF_MONTH, -1);
+							  atsAjuste.setFechaFinPres(fechaFinMEN.getTime());
+							  atsMAV = new AfiTercerizadoraServicio("MAV");
+							  atsMAV.setEstado(AfiTercerizadoraServicio.ESTADOS.ALTA);
+							  atsMAV.setFechaInicioPres(vigen_fecha.before(corteInicioAvalian.getTime())?corteInicioAvalian.getTime():vigen_fecha);	
+							  atsMAV.setFechaFinPres(null);
+	///								  
+							  
 							}  
 							
 							tercerizadoras.add(atsAjuste);
@@ -731,12 +814,27 @@ public class ReincorporarServiceUtil {
 								   tercerizadoras.add(atsAjusteMONO_1);
 							}
 	//Fin nuevo 2023-03-06	
+							
+							if(atsMAV!=null) {
+								   tercerizadoras.add(atsMAV);
+							}
 							corteInicio.add(Calendar.DATE, -1); //corte FIN!!
 							tercerizadoraMayor.setFechaFinPres(corteInicio.getTime());
 						}
 						
-	//					// si no recuperaba planes, debo tomar lo que vino por pantalla				
+//	REvisar Por AVALIAN			
+						if(tercerizadoraMayor.getTercerizadora().getId_tercerizadora().equalsIgnoreCase("MEN")){
+							Calendar corteInicio = Calendar.getInstance();
+							corteInicio.set(2026, Calendar.DECEMBER, 01); // 1/12/2019
+							AfiTercerizadoraServicio atsAjuste = new AfiTercerizadoraServicio("MAV","MOLINEROS POR AVALIAN", 
+									vigen_fecha.before(corteInicio.getTime())?corteInicio.getTime():vigen_fecha, null) ;
 
+							atsAjuste.setEstado(AfiTercerizadoraServicio.ESTADOS.ALTA);
+							atsAjuste.setAfiliado(afiliadoInSession);
+							tercerizadoras.add(atsAjuste);
+						}
+//	Fin Revisar					
+						
 						mensajes = AfiliadoServiceUtil.guardarTercerizadora(afiliadoInSession, usuario, 
 								tercerizadoras, null, afiPlanNuevo, connection);
 					}	

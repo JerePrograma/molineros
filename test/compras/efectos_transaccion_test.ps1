@@ -22,6 +22,7 @@ $sources = @(
     (Join-Path $repoPath 'ext-impl\src\ar\com\ospim\compras\requerimientos\service\EditarRequerimientoCompraServiceImpl.java'),
     (Join-Path $repoPath 'ext-impl\src\ar\com\ospim\compras\requerimientos\service\EditarRequerimientoCompraServiceUtil.java'),
     (Join-Path $repoPath 'ext-impl\src\ar\com\ospim\compras\requerimientos\service\RequerimientoCompraReclamoPrestacionalServiceImpl.java'),
+    (Join-Path $PSScriptRoot 'FuncionesComprasFixture.java'),
     (Join-Path $PSScriptRoot 'ComprasEfectosTransaccionTest.java')
 )
 [IO.File]::WriteAllLines((Join-Path $EvidencePath 'context.txt'), @(

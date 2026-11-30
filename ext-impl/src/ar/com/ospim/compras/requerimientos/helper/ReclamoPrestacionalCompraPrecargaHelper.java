@@ -791,15 +791,6 @@ public final class ReclamoPrestacionalCompraPrecargaHelper {
                 continue;
             }
 
-            PrestacionesReclamo prestacion =
-                    crearPrestacion(
-                            requerimiento,
-                            detalle,
-                            idRegistro,
-                            fechaPrestacion, frecuenciaInicial, comprobanteInicial,
-                            sucursalInicial, estadoInicial, tipoInicial, maxObservacion
-                    );
-
             String cuitDetalle =
                     normalizarCuit(
                             detalle.getPrestadorCuit()
@@ -855,6 +846,19 @@ public final class ReclamoPrestacionalCompraPrecargaHelper {
                                 + "un único comprobante consolidado."
                 );
             }
+
+            if (detalle.sinCantidadAdjudicada()) {
+                continue;
+            }
+
+            PrestacionesReclamo prestacion =
+                    crearPrestacion(
+                            requerimiento,
+                            detalle,
+                            idRegistro,
+                            fechaPrestacion, frecuenciaInicial, comprobanteInicial,
+                            sucursalInicial, estadoInicial, tipoInicial, maxObservacion
+                    );
 
             BigDecimal cantidadDetalle =
                     BigDecimal.valueOf(
@@ -1855,7 +1859,7 @@ public final class ReclamoPrestacionalCompraPrecargaHelper {
         int posicion = 0;
         for (int i = 0; i < requerimiento.getDetalles().size(); i++) {
             RequerimientoCompraDetalle detalle = requerimiento.getDetalles().get(i);
-            if (detalle == null) {
+            if (detalle == null || detalle.sinCantidadAdjudicada()) {
                 continue;
             }
             if (detalle.getIdInt() <= 0 || posicion >= prestaciones.size()) {

@@ -132,6 +132,7 @@ try {
 	
 	List<Object> results=DLFolderLocalServiceUtil.dynamicQuery(dlf);
     if (comparativaDocumentacionCompras != null) {
+        results = new ArrayList<Object>(results);
         for (int indiceDocumento = results.size() - 1;
              indiceDocumento >= 0; indiceDocumento--) {
             DLFileEntry documentoListado =

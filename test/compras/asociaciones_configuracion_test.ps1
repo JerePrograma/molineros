@@ -29,6 +29,7 @@ $sources = @(
     'ext-impl\src\ar\com\ospim\compras\requerimientos\helper\EditarRequerimientoCompraHelper.java',
     'ext-impl\src\ar\com\ospim\compras\requerimientos\service\EditarRequerimientoCompraServiceImpl.java',
     'ext-impl\src\ar\com\ospim\compras\requerimientos\service\EditarRequerimientoCompraServiceUtil.java',
+    'ext-impl\src\ar\com\ospim\compras\requerimientos\service\RequerimientoCompraComparativaServiceImpl.java',
     'ext-impl\src\ar\com\ospim\compras\requerimientos\helper\NotificarCotizacionPrestadorHelper.java',
     'ext-impl\src\ar\com\ospim\compras\requerimientos\documentos\DocumentoLibraryComprasHelper.java',
     'ext-impl\src\ar\com\ospim\compras\requerimientos\helper\RequerimientoCompraReclamoPrestacionalHelper.java',

@@ -562,6 +562,7 @@ public class EditarAfiliadoEntryAction extends PortletAction {
 		int id_ospim = ParamUtil.getInteger(request, "id_ospim");
 		int id_correspondencia = ParamUtil.getInteger(request, "numero_correspondencia");
 		String tieneAntecJudiciales = ParamUtil.getString(request, "tiene_antecedentes_judiciales","0");
+		int tipoAntecedenteJudicial = ParamUtil.getInteger(request, "tipo_antecedente_judicial", 0);
 		String clientePreferencial = ParamUtil.getString(request, "cliente_preferencial","0");
 		String proyecto = ParamUtil.getString(request, "proyecto",null);
 		if(StringUtils.checkEmpty(proyecto)){
@@ -631,7 +632,9 @@ public class EditarAfiliadoEntryAction extends PortletAction {
 		}
 		afiliado.setBaja_fecha(bajaFecha != null ? bajaFecha : null);
 		afiliado.setId_motivo_baja(idMotivoBajaParam > 0  ? idMotivoBajaParam : 0);
-		
+		afiliado.setTieneAntecedentesJudiciales(Integer.parseInt(tieneAntecJudiciales));
+		afiliado.setTipoAntecedenteJudicial("1".equals(tieneAntecJudiciales) && tipoAntecedenteJudicial > 0 ? Integer.valueOf(tipoAntecedenteJudicial) : null);
+
 		return afiliado;
 	}
 

@@ -677,7 +677,7 @@ function confirmaActualizacionDomicilioAfiliado(){
 
 	
 
-	jQuery.post(url,{
+	<portlet:namespace />guardarDomicilioConfirmado(url,{
 					 cuil_titular:cuiltitular,
 					 inte:integrante,	 
 					 id_domicilio:d_id_domicilio,

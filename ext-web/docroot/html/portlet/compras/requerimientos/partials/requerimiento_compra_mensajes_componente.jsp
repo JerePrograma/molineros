@@ -385,6 +385,8 @@ if (WebKeysCompras.isEmpty(urlRespuestaOperacionCompra)) {
 %>
 <span id="<portlet:namespace />respuestaOperacionCompra" style="display:none;"
       data-compras-id="<%= HtmlUtil.escape(idRequerimientoMensaje) %>"
+      data-compras-operacion="<%= HtmlUtil.escape(comprasOperacion) %>"
+      data-compras-detalle-baja="<%= ParamUtil.getInteger(renderRequest, "compras_detalle_baja", 0) %>"
       data-compras-error="<%= errorRespuestaOperacionCompra %>"
       data-compras-guardado="<%= guardadoConfirmado %>"
       data-compras-reintento-seguro="<%= ParamUtil.getBoolean(renderRequest, "compras_reintento_seguro", false) %>"

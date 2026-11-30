@@ -585,12 +585,40 @@ SimpleDateFormat sdf = new SimpleDateFormat("dd/MM/yyyy");
 							<%= afiliado != null && afiliado.getCenso2013()==1 ? "selected" : ""  %>>Si</option>
 				</select></td>
 				<td><label><liferay-ui:message key="tieneAntJud" />:</label></td>
-				<td colspan="1"><select name="<portlet:namespace/>tiene_antecedentes_judiciales">
-						<option value="0"
-							<%= afiliado != null && afiliado.getTieneAntecedentesJudiciales()==0 ? "selected" : ""  %>>No</option>
-						<option value="1"
-							<%= afiliado != null && afiliado.getTieneAntecedentesJudiciales()==1 ? "selected" : ""  %>>Si</option>
-				</select></td>
+				<td colspan="1">
+					<select name="<portlet:namespace/>tiene_antecedentes_judiciales"
+						id="<portlet:namespace/>tiene_antecedentes_judiciales"
+						onchange="<portlet:namespace/>actualizarTipoAntecedente();">
+							<option value="0"
+								<%= afiliado != null && afiliado.getTieneAntecedentesJudiciales()==0 ? "selected" : ""  %>>No</option>
+							<option value="1"
+								<%= afiliado != null && afiliado.getTieneAntecedentesJudiciales()==1 ? "selected" : ""  %>>Si</option>
+					</select>
+				
+					<select name="<portlet:namespace/>tipo_antecedente_judicial"
+				        id="<portlet:namespace/>tipo_antecedente_judicial"
+				        style="margin-left: 10px;">
+				
+					    <option value="">Seleccione un tipo</option>
+					
+					    <option value="1"
+					        <%= afiliado != null && Integer.valueOf(1).equals(afiliado.getTipoAntecedenteJudicial()) ? "selected" : "" %>>
+					        Amparo
+					    </option>
+					
+					    <option value="5"
+					        <%= afiliado != null && Integer.valueOf(5).equals(afiliado.getTipoAntecedenteJudicial()) ? "selected" : "" %>>
+					        Carta Documento/Nota
+					    </option>
+					
+					    <option value="6"
+					        <%= afiliado != null && Integer.valueOf(6).equals(afiliado.getTipoAntecedenteJudicial()) ? "selected" : "" %>>
+					        Expediente SSS
+					    </option>
+					
+					</select>
+    
+				</td>
 		</tr>
 		<tr>
 			<td colspan="8">&nbsp;</td>
@@ -1027,6 +1055,10 @@ SimpleDateFormat sdf = new SimpleDateFormat("dd/MM/yyyy");
 	
 	function <portlet:namespace />guardarDatos() {
 	
+		if (!<portlet:namespace/>validarAntecedenteJudicial()) {
+	        return;
+	    }
+		
 		var url = "<portlet:actionURL ><portlet:param name='struts_action' value='/afiliados/guardar_otros_datos' /></portlet:actionURL>";
 		
 	    url=url+'&opciones=false&';
@@ -1081,5 +1113,44 @@ SimpleDateFormat sdf = new SimpleDateFormat("dd/MM/yyyy");
 		
 	}
 
+	function <portlet:namespace/>actualizarTipoAntecedente() {
+
+	    var tiene = jQuery('#<portlet:namespace/>tiene_antecedentes_judiciales').val();
+	    var tipo = jQuery('#<portlet:namespace/>tipo_antecedente_judicial');
+
+	    if (tiene == '1') {
+	        tipo.show();
+	    } else {
+	        tipo.val('');
+	        tipo.hide();
+	    }
+	}
+	
+	function <portlet:namespace/>validarAntecedenteJudicial() {
+
+	    var tieneAntecedentes = jQuery(
+	        '#<portlet:namespace/>tiene_antecedentes_judiciales'
+	    ).val();
+
+	    var tipoAntecedente = jQuery(
+	        '#<portlet:namespace/>tipo_antecedente_judicial'
+	    ).val();
+
+	    if (tieneAntecedentes == '1' && !tipoAntecedente) {
+	        alert('Debe seleccionar el tipo de antecedente judicial.');
+
+	        jQuery(
+	            '#<portlet:namespace/>tipo_antecedente_judicial'
+	        ).focus();
+
+	        return false;
+	    }
+
+	    return true;
+	}
+
+	jQuery(document).ready(function() {
+	    <portlet:namespace/>actualizarTipoAntecedente();
+	});
   
 </script>

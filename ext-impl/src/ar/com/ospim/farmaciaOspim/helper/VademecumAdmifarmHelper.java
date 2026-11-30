@@ -113,10 +113,15 @@ public class VademecumAdmifarmHelper {
             List<Registro> registros = new ArrayList<Registro>();
             StringBuffer filasSinRegistro = new StringBuffer();
             int cantidadSinRegistro = 0;
-            // La primera fila corresponde al encabezado; los datos empiezan en la segunda.
-            int primeraFila = 1;
+            Row encabezado = hoja.getRow(0);
+            Cell registroInicial = encabezado == null ? null : encabezado.getCell(posiciones[0]);
+            if (registroInicial != null && (registroInicial.getCellType() == CellType.NUMERIC
+                    || leerRegistro(registroInicial, formato) != null)) {
+                throw new IllegalArgumentException(
+                        "Falta el encabezado. Coloque los titulos en la fila 1 y los medicamentos desde la fila 2.");
+            }
 
-            for (int f = primeraFila; f <= hoja.getLastRowNum(); f++) {
+            for (int f = 1; f <= hoja.getLastRowNum(); f++) {
                 Row fila = hoja.getRow(f);
                 if (fila == null) {
                     continue;

@@ -10,6 +10,8 @@ public class RequerimientoCompraFiltro implements Serializable {
     private static final long serialVersionUID = 1L;
 
     private Integer idRequerimientoCompra;
+    private Integer idReclamoPrestacional;
+    private boolean ordenarPorRp;
     private Integer idEstado;
     private Integer idSector;
     private String afiliadoCuilTitular;
@@ -39,6 +41,22 @@ public class RequerimientoCompraFiltro implements Serializable {
 
     public void setIdRequerimientoCompra(Integer idRequerimientoCompra) {
         this.idRequerimientoCompra = idRequerimientoCompra;
+    }
+
+    public Integer getIdReclamoPrestacional() {
+        return idReclamoPrestacional;
+    }
+
+    public void setIdReclamoPrestacional(Integer idReclamoPrestacional) {
+        this.idReclamoPrestacional = idReclamoPrestacional;
+    }
+
+    public boolean isOrdenarPorRp() {
+        return ordenarPorRp;
+    }
+
+    public void setOrdenarPorRp(boolean ordenarPorRp) {
+        this.ordenarPorRp = ordenarPorRp;
     }
 
     public Integer getIdEstado() {
@@ -164,6 +182,7 @@ public class RequerimientoCompraFiltro implements Serializable {
 
     public boolean tieneFiltros() {
         return idRequerimientoCompra != null
+                || idReclamoPrestacional != null
                 || idEstado != null
                 || idSector != null
                 || !WebKeysCompras.isEmpty(afiliadoCuilTitular)

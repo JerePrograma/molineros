@@ -35,6 +35,7 @@ public class ComprasComparativaRecuperacionTest {
             return;
         }
         probarModeloVigente();
+        probarEnvioSoloEnLaOfertaAlternativa();
         probarAusenciaDeComparativa();
         probarCotizacionParcial();
         probarDiagnostico();
@@ -127,6 +128,51 @@ public class ComprasComparativaRecuperacionTest {
                 "completarDetalles", new Class[] {RequerimientoCompra.class, RequerimientoCompraComparativa.class});
         completar.setAccessible(true);
         completar.invoke(helper, new Object[] {r, oferta});
+    }
+
+    private static void probarEnvioSoloEnLaOfertaAlternativa() throws Exception {
+        RequerimientoCompra r = requerimiento();
+        RequerimientoCompraComparativa ganador = comparativa();
+        ganador.getDetalles().remove(1);
+        ganador.getDetalles().add(detalle(367, 2, 1, "0.00"));
+        r.getDetalles().get(0).setIdPrestador(Integer.valueOf(ganador.getIdPrestador()));
+        RequerimientoCompraComparativa otro = comparativa();
+        otro.setIdComparativa(110);
+        otro.setIdPrestador(88);
+        RequerimientoCompraDetalle envio = new RequerimientoCompraDetalle(Integer.valueOf(512));
+        envio.setIdPrestacion(Integer.valueOf(2));
+        envio.setCodigoItem("9999009");
+        envio.setDescripcionItem("Gastos de envio");
+        envio.setCantidad(Integer.valueOf(0));
+        envio.setPrecioUnitarioEstimado(BigDecimal.ZERO);
+        List<RequerimientoCompraDetalle> omitidos = new ArrayList<RequerimientoCompraDetalle>();
+        omitidos.add(envio);
+        RequerimientoCompraComparativaHelper helper = new RequerimientoCompraComparativaHelper();
+        Method preparar = RequerimientoCompraComparativaHelper.class.getDeclaredMethod(
+                "renglonesComparables", new Class[] {List.class, List.class});
+        List<RequerimientoCompraDetalle> activos = r.getDetalles();
+        preparar.setAccessible(true);
+        r.setDetalles((List<RequerimientoCompraDetalle>) preparar.invoke(helper, new Object[] {activos, omitidos}));
+        completarDetalles(helper, r, ganador);
+        completarDetalles(helper, r, otro);
+        verificar(activos.size() == 1 && r.getDetalles().size() == 2, "El envio solo se incorpora a la comparativa");
+        verificar(ganador.getNeto().compareTo(new BigDecimal("100.00")) == 0
+                && otro.getNeto().compareTo(new BigDecimal("135.00")) == 0,
+                "Cada grilla totaliza solo el envio de su oferta");
+        List<RequerimientoCompraComparativa> ofertas = new ArrayList<RequerimientoCompraComparativa>();
+        ofertas.add(ganador);
+        ofertas.add(otro);
+        List<Map<String, ?>> filas = helper.filasReportePdf(r, ofertas, new HashMap<String, Map<String, ?>>());
+        Map<?, ?> celdas = (Map<?, ?>) filas.get(1).get("proveedores");
+        Map<?, ?> gratis = (Map<?, ?>) celdas.get(String.valueOf(ganador.getIdPrestador()));
+        Map<?, ?> pago = (Map<?, ?>) celdas.get("88");
+        verificar("9999009 - Gastos de envio".equals(filas.get(1).get("etiqueta"))
+                && "0".equals(filas.get(1).get("unidad")) && "0.00".equals(gratis.get("subtotal"))
+                && "2".equals(pago.get("cantidad")) && "17.50".equals(pago.get("importe"))
+                && "35.00".equals(pago.get("subtotal")), "PDF compara el envio sin adjudicar su costo al ganador");
+        omitidos.clear();
+        List<?> sinEnvio = (List<?>) preparar.invoke(helper, new Object[] {r.getDetalles(), omitidos});
+        verificar(sinEnvio.size() == 1, "El cero historico sin oferta no forma parte de la comparativa");
     }
 
     private static void probarCotizacionParcial() throws Exception {
@@ -545,7 +591,7 @@ public class ComprasComparativaRecuperacionTest {
                     f.put("plazo_entrega", c.getPlazoEntrega()); f.put("validez_presupuesto", c.getValidezPresupuesto());
                     f.put("envio", c.getEnvio()); f.put("iva", c.getIva()); f.put("iibb", c.getIibb()); filas.add(f);
                 }
-            } else if (sql.startsWith("SELECT * FROM compras.listar_detalles_comparativa(")) {
+            } else if (sql.startsWith("SELECT * FROM compras.listar_detalles_comparativa_reparables(")) {
                 verificar(Integer.valueOf(1405).equals(p.get(Integer.valueOf(2))), "Recuperacion de bajas del requerimiento");
                 RequerimientoCompraComparativa c = comparativaPorId(((Integer) p.get(Integer.valueOf(1))).intValue());
                 for (RequerimientoCompraComparativaDetalle d : c.getDetalles()) {

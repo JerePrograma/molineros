@@ -29,6 +29,7 @@ function tab(runReady, tokenInicial) {
             text: function(v) { if (arguments.length) { data.text = v; return this; } return data.text; },
             attr: function(k,v) { if (arguments.length > 1) { data.attrs[k]=v; return this; } return data.attrs[k]; },
             removeAttr: function(k) { delete data.attrs[k]; return this; },
+            focus: function() { data.focused = true; return this; },
             show: function() { data.visible = true; return this; },
             hide: function() { data.visible = false; return this; },
             each: function() { return this; },
@@ -113,11 +114,13 @@ check(/!estadoForzadoActivo\s*&& ExportarRequerimientosCompraHelper\.puedeExport
       'guard de exportacion de Requerimientos independiente de alta');
 var paginado = tab();
 paginado.jq('#ns_id_requerimiento_compra').val('123');
+paginado.jq('#ns_id_reclamo_prestacional').val('69233');
 paginado.jq('#ns_estado').val('3');
 paginado.jq('#ns_sector_id').val('7');
 paginado.c.ns_buscarRequerimientos(3);
 check(paginado.pending[0].url.indexOf('&pagina=3') >= 0, 'selector solicita pagina 3');
 check(paginado.pending[0].url.indexOf('&id_requerimiento_compra=123') >= 0, 'pagina conserva ID');
+check(paginado.pending[0].url.indexOf('&ns_id_reclamo_prestacional=69233') >= 0, 'pagina conserva numero de RP');
 check(paginado.pending[0].url.indexOf('&estado=3') >= 0, 'pagina conserva estado');
 check(paginado.pending[0].url.indexOf('&sector_id=7') >= 0, 'pagina conserva sector');
 check(paginado.jq('#ns_exportar').attr('disabled') === 'disabled', 'pagina en curso bloquea exportar');
@@ -160,7 +163,7 @@ check(/id="<portlet:namespace \/>buscando"[^>]*style="display:\s*none;?"/.test(s
 });
 var filterValues = {
     estado:'3', sector_id:'7', surge:'true', id_tercerizadora_combo:' tercero ',
-    id_requerimiento_compra:'123', cuil:' 20000000001 ', inte:'2', tipoDoc:'DNI',
+    id_requerimiento_compra:'123', id_reclamo_prestacional:'69244', cuil:' 20000000001 ', inte:'2', tipoDoc:'DNI',
     nroDoc:'12345678', apellido:'Apellido', nombre:'Nombre', id_seccional:'8',
     fechaAltaDesdeDia:'1', fechaAltaDesdeMes:'9', fechaAltaDesdeAnio:'2026',
     fechaAltaHastaDia:'26', fechaAltaHastaMes:'9', fechaAltaHastaAnio:'2026'
@@ -179,7 +182,7 @@ check(manual.jq('#ns_afiliado_apellido').val() === 'Apellido', 'change/keyup sin
 check(manual.jq('#ns_afiliado_nombre').val() === 'Nombre', 'change/keyup sincronizan nombre');
 check(manual.jq('#ns_afiliado_id_seccional').val() === '8', 'change/keyup sincronizan seccional');
 check(manual.jq('#ns_id_tercerizadora_filtro').val() === 'TERCERO', 'change sincroniza tercerizadora');
-['id_requerimiento_compra','cuil','inte','tipoDoc','nroDoc','apellido','nombre'].forEach(function(id) {
+['id_requerimiento_compra','id_reclamo_prestacional','cuil','inte','tipoDoc','nroDoc','apellido','nombre'].forEach(function(id) {
     check(manual.trigger('#ns_' + id, 'keypress', {which:13}) === false, 'Enter en ' + id + ' evita submit');
     check(manual.pending.length === 0, 'Enter en ' + id + ' no consulta');
 });
@@ -190,7 +193,7 @@ check(manual.controls['#ns_buscando'].visible === true, 'boton Buscar muestra in
 var manualUrl = manual.pending[0].url;
 var expectedParams = {
     pagina:'1', estado:'3', sector_id:'7', surge:'true', id_tercerizadora:'TERCERO',
-    id_requerimiento_compra:'123', afiliado_cuil_titular:'20000000001', afiliado_int:'2',
+    id_requerimiento_compra:'123', id_reclamo_prestacional:'69244', afiliado_cuil_titular:'20000000001', afiliado_int:'2',
     afiliado_tipo_doc:'DNI', afiliado_nro_doc:'12345678', afiliado_apellido:'Apellido',
     afiliado_nombre:'Nombre', afiliado_id_seccional:'8',
     fechaAltaDesdeDia:'1', fechaAltaDesdeMes:'9', fechaAltaDesdeAnio:'2026',
@@ -212,4 +215,13 @@ check(manual.jq('#ns_fechaAltaDesdeDia').val() === '', 'Limpiar limpia fecha des
 check(manual.jq('#ns_fechaAltaHastaAnio').val() === '', 'Limpiar limpia fecha hasta');
 check(manual.jq('#ns_id_tercerizadora_filtro').val() === '', 'Limpiar limpia tercerizadora');
 check(manual.jq('#ns_afiliado_cuil_titular').val() === '', 'Limpiar limpia afiliado sincronizado');
+check(manual.jq('#ns_id_reclamo_prestacional').val() === '', 'Limpiar borra numero de RP');
+['0', '-1', '12a', '2147483648'].forEach(function(valor) {
+    manual.jq('#ns_id_reclamo_prestacional').val(valor);
+    check(!manual.c.ns_validarIdPositivo('id_reclamo_prestacional', 'RP'), 'RP invalido: ' + valor);
+});
+['', '69244', '2147483647'].forEach(function(valor) {
+    manual.jq('#ns_id_reclamo_prestacional').val(valor);
+    check(manual.c.ns_validarIdPositivo('id_reclamo_prestacional', 'RP'), 'RP valido: ' + valor);
+});
 console.log('EXPORTAR_REQUERIMIENTOS_UI_SIMULADA_OK checks=' + checks + ' (JavaScript real; DOM/AJAX simulado)');

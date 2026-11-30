@@ -50,6 +50,7 @@ public class ComprasReaperturaRpJdbcTest {
             ciclos();
             concurrentes();
             bloqueos();
+            bajaDesdeCadaEstado();
             System.out.println("APROBADAS_REAPERTURA_JDBC=" + aprobadas);
         } finally {
             campo.set(null, anterior);
@@ -156,6 +157,12 @@ public class ComprasReaperturaRpJdbcTest {
         exigir(fallo && relacion(3).isVinculado() && historial(3) == 0 && numero("SELECT count(*) "
                 + "FROM autorizaciones.reclamos_prestacionales WHERE id=303 AND baja_fecha IS NULL") == 1,
                 "OC impide baja, revierte RP, vinculo y archivo");
+        // La entrada del boton solo acepta la baja ejecutada en su transaccion actual.
+        fallo = false;
+        try { ejecutar("SELECT compras.reabrir_por_baja_rp(4,404,'operador_original'::varchar,4,2)"); }
+        catch (Exception esperada) { fallo = estadoSql(esperada,"P4003"); }
+        exigir(fallo && relacion(4).isBaja() && historial(4) == 0,
+                "La entrada de baja normal no recupera una baja historica");
         exigir(relacion(4).isBaja() && rechazaReserva(4, token(0)) && historial(4) == 0, "BAJA anterior no se libera por abrir o reservar");
         ejecutar("SELECT compras.recuperar_baja_rp(4,404,'operador_fixture'::varchar)");
         exigir(historial(4) == 1 && relacion(4) == null && numero("SELECT estado FROM compras.requerimiento "
@@ -252,6 +259,53 @@ public class ComprasReaperturaRpJdbcTest {
         exigir(fallo && historial(4) == 1 && relacion(4) == null,
                 "Imputacion posterior del RP archivado impide una nueva creacion");
         exigir(rechazaReserva(6,token(0)) && relacion(6).isError(), "ERROR no se reemplaza");
+    }
+
+    private static void bajaDesdeCadaEstado() throws Exception {
+        int[] estados = {1,2,3,4,5,6,7,99};
+        for (int i = 0; i < estados.length; i++) {
+            int origen = estados[i];
+            int req = 30 + origen;
+            int rp = 30000 + origen;
+            int detalle = 3000 + origen;
+            if (origen != 1) {
+                exigir(numero("SELECT compras.actualizar_detalle_adjudicado(2,11,22,501,"
+                        + "'operador_fixture'," + req + "," + detalle + ")") == 1,
+                        "Preparada adjudicacion parcial para estado " + origen);
+            }
+            if (origen == 2) {
+                exigir(numero("SELECT compras.actualizar_detalle_adjudicado(0,0,0,501,"
+                        + "'operador_fixture',32,3102)") == 1, "Preparada omision automatica en A COTIZAR");
+            }
+            if (origen == 7 || origen == 3) {
+                ejecutar("INSERT INTO compras.requerimiento_autorizacion_notificacion "
+                        + "(id_requerimiento,token,estado_envio,alta_fecha,alta_usr,fecha_resultado,resultado_smtp) "
+                        + "VALUES (" + req + ",'aviso-" + req + "','ENVIADO',now(),'operador_fixture',now(),'ACEPTADO')");
+            }
+            helper.borrarReclamoPrestacional(rp,usuario);
+            exigir(numero("SELECT estado FROM compras.requerimiento WHERE id_requerimiento=" + req) == 2
+                    && relacion(req) == null && historial(req) == 1
+                    && numero("SELECT count(*) FROM compras.requerimiento_reclamo_prestacional_historial h "
+                            + "JOIN autorizaciones.reclamos_prestacionales r ON r.id=h.id_reclamo_prestacional "
+                            + "WHERE h.id_requerimiento=" + req + " AND r.id=" + rp + " AND h.estado_origen=" + origen
+                            + " AND h.estado_destino=2 AND h.baja_fecha=r.baja_fecha AND h.baja_usr=r.baja_usr") == 1,
+                    "Baja normal desde estado " + origen + " archiva y desasocia el RP en una transaccion");
+            exigir(numero("SELECT count(*) FROM compras.requerimiento_detalle WHERE id_detalle=" + detalle
+                    + " AND baja_fecha IS NULL AND id_prestador IS NULL AND cantidad=7 AND cantidad_solicitada IS NULL "
+                    + "AND precio_unitario_estimado IS NULL AND precio_total_estimado IS NULL") == 1,
+                    "Sin ganador y con cantidad solicitada original desde estado " + origen);
+        }
+        exigir(numero("SELECT count(*) FROM compras.requerimiento_detalle WHERE id_detalle=3102 "
+                + "AND cantidad=3 AND cantidad_solicitada IS NULL AND baja_por_adjudicacion IS NULL "
+                + "AND id_prestador IS NULL AND baja_fecha IS NULL AND baja_usr IS NULL") == 1
+                && numero("SELECT count(*) FROM compras.requerimiento_detalle WHERE id_detalle=3202 "
+                        + "AND cantidad=4 AND baja_fecha=DATE '2026-01-10' AND baja_usr='baja_manual'") == 1,
+                "A COTIZAR restaura el omitido automatico y conserva la baja manual");
+        exigir(numero("SELECT count(*) FROM compras.requerimiento_autorizacion_notificacion WHERE id_requerimiento IN (33,37)") == 0
+                && numero("SELECT count(*) FROM compras.requerimiento_reclamo_prestacional_historial "
+                        + "WHERE id_requerimiento IN (33,37) "
+                        + "AND adjudicacion_anterior->'notificacion_autorizacion'->>'token'=('aviso-' || id_requerimiento::text)") == 2,
+                "Avisos confirmados pasan al historial aun si la cabecera ya cambio de estado");
     }
 
     private static void comprobarComprobantesBloqueantes() throws Exception {

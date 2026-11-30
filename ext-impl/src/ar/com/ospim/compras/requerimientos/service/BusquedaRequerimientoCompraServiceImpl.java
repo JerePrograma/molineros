@@ -42,38 +42,7 @@ public class BusquedaRequerimientoCompraServiceImpl {
     public List<RequerimientoCompra> buscarRequerimientos(
             RequerimientoCompraFiltro filtro) throws Exception {
 
-        Connection con = null;
-        PreparedStatement stmt = null;
-        ResultSet rs = null;
-
-        List<RequerimientoCompra> resultado =
-                new ArrayList<RequerimientoCompra>();
-
-        try {
-            con = ConnectionHelper.getConnection();
-            stmt = con.prepareStatement("SELECT * FROM compras.consulta_requerimientos(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)");
-
-            String estadosIds = ConfiguracionComprasHelper.leerObligatoria(ConfiguracionComprasHelper.CONFIG_ESTADOS_IDS, con);
-            int estadoAnulado = ConfiguracionComprasHelper.resolverEstado("ANULADO", estadosIds);
-            setParametrosBusqueda(stmt, filtro, filtro.getIdEstado());
-            stmt.setInt(12, estadoAnulado);
-
-            Map<String, String> estadosDescripciones = leerDescripcionesEstados(con);
-            rs = stmt.executeQuery();
-
-            while (rs.next()) {
-                RequerimientoCompra requerimiento = mapRequerimiento(rs, estadosDescripciones);
-                requerimiento.setAfiliadoIdSeccional(getInteger(rs, "afiliado_id_seccional"));
-                requerimiento.setAfiliadoSeccionalDescripcion(
-                        rs.getString("afiliado_seccional_descripcion"));
-                resultado.add(requerimiento);
-            }
-
-            return resultado;
-        } finally {
-            closeQuietly(rs);
-            ConnectionHelper.cerrar(stmt, con);
-        }
+        return consultarListado(filtro, false, null);
     }
 
     public List<RequerimientoCompra> buscarRequerimientosInicialesPaginados(
@@ -112,14 +81,20 @@ public class BusquedaRequerimientoCompraServiceImpl {
             RequerimientoCompraFiltro filtro,
             boolean incluirReclamoRp,
             int pagina) throws Exception {
+        return consultarListado(filtro, incluirReclamoRp, Integer.valueOf(pagina));
+    }
 
+    // Una pagina nula exporta el mismo resultado completo, en el mismo orden.
+    List<RequerimientoCompra> consultarListado(RequerimientoCompraFiltro filtro,
+            boolean incluirReclamoRp, Integer pagina) throws Exception {
         Connection con = null;
         PreparedStatement stmt = null;
         ResultSet rs = null;
         List<RequerimientoCompra> resultado = new ArrayList<RequerimientoCompra>();
         try {
             con = ConnectionHelper.getConnection();
-            stmt = con.prepareStatement("SELECT * FROM compras.consulta_requerimientos_paginados(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)");
+            stmt = con.prepareStatement("SELECT * FROM compras.consulta_requerimientos_paginados("
+                    + "?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)");
             String estadosIds = ConfiguracionComprasHelper.leerObligatoria(ConfiguracionComprasHelper.CONFIG_ESTADOS_IDS, con);
             int estadoAnulado = ConfiguracionComprasHelper.resolverEstado("ANULADO", estadosIds);
             setParametrosBusqueda(stmt, filtro, filtro.getIdEstado());
@@ -127,14 +102,19 @@ public class BusquedaRequerimientoCompraServiceImpl {
             Integer estadoRp = incluirReclamoRp
                     ? Integer.valueOf(ConfiguracionComprasHelper.resolverEstado("RECLAMO_RP", estadosIds)) : null;
             setNullableInteger(stmt, 13, estadoRp);
-            int porPagina = ConfiguracionComprasHelper.resolverLimite("REQUERIMIENTOS_POR_PAGINA",
-                    ConfiguracionComprasHelper.leerObligatoria("COMPRAS_LIMITES", con));
-            stmt.setInt(14, porPagina);
-            stmt.setLong(15, ((long) pagina - 1L) * porPagina);
+            Integer limite = pagina == null ? null : Integer.valueOf(
+                    ConfiguracionComprasHelper.resolverLimite("REQUERIMIENTOS_POR_PAGINA",
+                            ConfiguracionComprasHelper.leerObligatoria("COMPRAS_LIMITES", con)));
+            setNullableInteger(stmt, 14, limite);
+            stmt.setLong(15, pagina == null ? 0L : (pagina.longValue() - 1L) * limite.intValue());
+            setNullableInteger(stmt, 16, filtro.getIdReclamoPrestacional());
+            stmt.setBoolean(17, filtro.isOrdenarPorRp());
             Map<String, String> estadosDescripciones = leerDescripcionesEstados(con);
             rs = stmt.executeQuery();
             while (rs.next()) {
                 RequerimientoCompra requerimiento = mapRequerimiento(rs, estadosDescripciones);
+                requerimiento.setAfiliadoIdSeccional(getInteger(rs, "afiliado_id_seccional"));
+                requerimiento.setAfiliadoSeccionalDescripcion(rs.getString("afiliado_seccional_descripcion"));
                 requerimiento.setTotalRegistros(rs.getInt("total_registros"));
                 resultado.add(requerimiento);
             }

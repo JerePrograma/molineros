@@ -1207,8 +1207,9 @@ jQuery("#<portlet:namespace />cuit_entidad").blur(function(){ validaMontoOrigina
 							&&	jQuery('#<portlet:namespace />id_tercerizadora').val() != "MIM"
 							&&	jQuery('#<portlet:namespace />id_tercerizadora').val() != "MON"
 							&&	jQuery('#<portlet:namespace />id_tercerizadora').val() != "MCE"
-							&& jQuery('#<portlet:namespace />id_tercerizadora').val() != "OMI") {
-						alert("El  afiliado debe tener una tercerizadora MOLINEROS POR ENSALUD u OMINT para ingresarle un monto a la Tercerizadora");
+							&&  jQuery('#<portlet:namespace />id_tercerizadora').val() != "OMI"
+							&&  jQuery('#<portlet:namespace />id_tercerizadora').val() != "MAV") {
+						alert("El  afiliado debe tener una tercerizadora MOLINEROS POR AVALIAN u OMINT para ingresarle un monto a la Tercerizadora");
 						return false;
 					}
 
@@ -2298,8 +2299,9 @@ jQuery("#<portlet:namespace />cuit_entidad").blur(function(){ validaMontoOrigina
 							&&	jQuery('#<portlet:namespace />id_tercerizadora').val() != "MIM"
 							&&	jQuery('#<portlet:namespace />id_tercerizadora').val() != "MON"
 							&&	jQuery('#<portlet:namespace />id_tercerizadora').val() != "MCE"
-							&& jQuery('#<portlet:namespace />id_tercerizadora').val() != "OMI") {
-						alert("El  afiliado debe tener una tercerizadora MOLINEROS POR ENSALUD u OMINT para ingresarle un monto a la Tercerizadora");
+							&&  jQuery('#<portlet:namespace />id_tercerizadora').val() != "OMI"
+							&& jQuery('#<portlet:namespace />id_tercerizadora').val() != "MAV") {
+						alert("El  afiliado debe tener una tercerizadora MOLINEROS POR AVALIAN u OMINT para ingresarle un monto a la Tercerizadora");
 						return false;
 					}
 

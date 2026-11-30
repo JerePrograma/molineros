@@ -326,8 +326,11 @@ public class ViewComprasAction extends PortletAction {
             }
 
             RequerimientoCompraFiltro filtro = new RequerimientoCompraFiltro();
+            filtro.setOrdenarPorRp(paraAutorizar);
+            filtro.setIdReclamoPrestacional(getEnteroOrdenes(request,
+                    "id_reclamo_prestacional", "número de RP", false));
             String estado = ParamUtil.getString(request, "estado", "");
-            if (WebKeysCompras.isEmpty(estado)) {
+            if (WebKeysCompras.isEmpty(estado) && filtro.getIdReclamoPrestacional() == null) {
                 estado = String.valueOf(ConfiguracionComprasHelper.getEstadoPendiente());
             }
             if (paraAutorizar) {

@@ -928,7 +928,7 @@ function confirmaActualizacionDomicilioAfiliado(){
         + '&struts_action=/<%=portlet_name%>/actualiza_domicilio'
         + '&id_parentesco=' + idPar;    
         
-	jQuery.post(url,{
+	<portlet:namespace />guardarDomicilioConfirmado(url,{
 					 cuil_titular:cuiltitular,
 					 inte:integrante,	 
 					 id_domicilio:d_id_domicilio,

@@ -20,6 +20,7 @@ public class ComprasAutorizacionDocumentosTest {
     private static int checks;
     public static void main(String[] args) throws Exception {
         probarImagenes();
+        probarJpegConMetadatos();
         byte[] original = pdf(false);
         byte[] conservado = (byte[]) original.clone();
         DocumentoLibraryComprasHelper.validarPdfParaCorreoAutorizacion(original, "original.pdf");
@@ -87,8 +88,38 @@ public class ComprasAutorizacionDocumentosTest {
             byte[] soloFirma = Arrays.copyOf(bytes, i == 0 ? 8 : 3);
             rechazarImagen(soloFirma, "orden." + formatos[i], tipos[i]);
             rechazarImagen(Arrays.copyOf(bytes, bytes.length - 2), "orden." + formatos[i], tipos[i]);
+            if ("png".equals(formatos[i])) {
+                rechazarImagen(Arrays.copyOf(bytes, bytes.length + 1), "orden_con_datos_despues_de_IEND.png", tipos[i]);
+            }
         }
     }
+    private static void probarJpegConMetadatos() throws Exception {
+        byte[] jpeg = ComprasImagenSefFixture.jpeg();
+        byte[] conSef = ComprasImagenSefFixture.agregarSef(jpeg);
+        byte[] conservado = (byte[]) conSef.clone();
+        DocumentoLibraryComprasHelper.validarImagenParaCorreoAutorizacion(conSef, "orden.jpg", "image/jpeg");
+        verificar(Arrays.equals(conSef, conservado), "El JPEG completo conserva los 474 bytes de metadatos SEF.");
+
+        byte[] doble = Arrays.copyOf(jpeg, jpeg.length * 2);
+        System.arraycopy(jpeg, 0, doble, jpeg.length, jpeg.length);
+        rechazarImagen(doble, "dos_imagenes.jpg", "image/jpeg");
+        rechazarImagen(Arrays.copyOf(jpeg, jpeg.length + 474), "cola_desconocida.jpg", "image/jpeg");
+        int directorio = conSef.length - 8 - (12 + 2 * 12);
+        byte[] cantidadInvalida = (byte[]) conSef.clone();
+        cantidadInvalida[directorio + 8] = 3;
+        rechazarImagen(cantidadInvalida, "directorio_sef_incompleto.jpg", "image/jpeg");
+        byte[] solapado = (byte[]) conSef.clone();
+        solapado[directorio + 12 + 12 + 4]++;
+        rechazarImagen(solapado, "entradas_sef_solapadas.jpg", "image/jpeg");
+
+        // El ultimo FF D9 pertenece a la carga de un comentario, no cierra el JPEG.
+        ByteArrayOutputStream sinCierre = new ByteArrayOutputStream();
+        sinCierre.write(jpeg, 0, jpeg.length - 2);
+        sinCierre.write(new byte[] {(byte) 0xff, (byte) 0xfe, 0, 4, (byte) 0xff, (byte) 0xd9});
+        rechazarImagen(ComprasImagenSefFixture.agregarSef(sinCierre.toByteArray()),
+                "cierre_en_comentario.jpg", "image/jpeg");
+    }
+
     private static void rechazarImagen(byte[] bytes, String nombre, String tipo) throws Exception {
         boolean rechazado = false;
         try { DocumentoLibraryComprasHelper.validarImagenParaCorreoAutorizacion(bytes, nombre, tipo); } catch (Exception esperado) { rechazado = true; }

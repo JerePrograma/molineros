@@ -230,6 +230,32 @@ String errorDetalleAdjudicadoVista = (String) request.getAttribute(
         return value == null ? '' : value;
     }
 
+    function <portlet:namespace />obtenerCodigoDetalleCompra(detalle) {
+        if (!detalle || (detalle.tipoItem != 'NOMENCLADOR' && detalle.tipoItem != 'MEDICAMENTO')) {
+            return '';
+        }
+        var codigo = jQuery.trim(String(<portlet:namespace />detalleValue(detalle.codigoNomenclador)));
+        if (codigo == '') {
+            codigo = jQuery.trim(String(<portlet:namespace />detalleValue(detalle.codigoItem)));
+        }
+        return codigo.toUpperCase();
+    }
+
+    function <portlet:namespace />validarCodigoDetalleUnico(detalle, indicePropio, otros) {
+        var codigo = <portlet:namespace />obtenerCodigoDetalleCompra(detalle);
+        if (codigo == '') {
+            return true;
+        }
+        var filas = otros || <portlet:namespace />detallesCompra;
+        for (var i = 0; i < filas.length; i++) {
+            if (i != indicePropio && codigo == <portlet:namespace />obtenerCodigoDetalleCompra(filas[i])) {
+                alert('El código ' + codigo + ' ya está incluido en el requerimiento.');
+                return false;
+            }
+        }
+        return true;
+    }
+
     function <portlet:namespace />parseImporteDetalle(value) {
         if (value == null) {
             return null;
@@ -729,7 +755,6 @@ String errorDetalleAdjudicadoVista = (String) request.getAttribute(
                 <% if (puedeEliminarDetalle) { %>
 
                     if (<%= !requerimientoPersistidoDetalle ? "true" : "false" %>
-                            || <%= puedeCotizarDetalle ? "true" : "false" %>
                             || <portlet:namespace />detallesCompra.length > 1) {
 
                         html += '<a href="#" title="Quitar" '

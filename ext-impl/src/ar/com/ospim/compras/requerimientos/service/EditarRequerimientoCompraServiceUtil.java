@@ -6,6 +6,7 @@ import ar.com.ospim.compras.requerimientos.beans.RequerimientoCompraSector;
 import ar.com.ospim.compras.requerimientos.beans.SectorNomencladorCompra;
 import ar.com.ospim.compras.requerimientos.beans.TipoPrestacionCompra;
 import java.util.List;
+import java.util.Map;
 import ar.com.ospim.compras.requerimientos.beans.RequerimientoCompraDetalle;
 import ar.com.ospim.compras.requerimientos.beans.RequerimientoCompraPresupuesto;
 import ar.com.ospim.compras.requerimientos.documentos.DocumentoComprasCreado;
@@ -440,6 +441,20 @@ public class EditarRequerimientoCompraServiceUtil {
         public int persistirTotalDetalle(RequerimientoCompraDetalle detalle,
                 String usuario) throws Exception {
             return delegate.persistirTotalDetalle(detalle, usuario);
+        }
+
+        public Map<Integer, Integer> listarDetallesOmitidosPorAdjudicacion(
+                int idRequerimiento, int idPrestador) throws Exception {
+            return delegate.listarDetallesOmitidosPorAdjudicacion(idRequerimiento, idPrestador);
+        }
+
+        public boolean tieneCantidadesAdjudicadas(int idRequerimiento) throws Exception {
+            return delegate.tieneCantidadesAdjudicadas(idRequerimiento);
+        }
+
+        public int persistirDetalleAdjudicado(RequerimientoCompraDetalle detalle,
+                String usuario) throws Exception {
+            return delegate.persistirDetalleAdjudicado(detalle, usuario);
         }
 
         public int persistirImportesDetalle(RequerimientoCompraDetalle detalle,

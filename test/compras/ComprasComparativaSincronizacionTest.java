@@ -90,6 +90,7 @@ public class ComprasComparativaSincronizacionTest {
             }
         };
         configuracion.cargarConfiguracionPrueba();
+        configuracion.configuracion.put("COMPRAS_ROLES", "VIEW=VIEW_COMPRAS;ABM=ABM_COMPRAS;COTIZAR=COTIZAR_COMPRAS;AUTORIZAR=AUTORIZAR_COMPRAS;ANULAR=ANULAR_COMPRAS");
         configuracion.instalar();
         Fixture normal = fixture(2, 3, false);
         byte[] correcto = generar(normal);
@@ -134,10 +135,25 @@ public class ComprasComparativaSincronizacionTest {
         aprobado("CAMBIO_EN_ULTIMO_ITEM_MULTIPAGINA");
         escribir(args[0], "comparativa-multipagina.pdf", multipagina);
 
-        probarPaginacionA4(args[0], fixture(18, 1, false), 18, 1, "comparativa-18-items-1-proveedor");
-        comprobarPaginacionA4(multipagina, 60, 5);
+        probarPaginacionA4(args[0], fixture(3, 2, false), 3, 2, true, "comparativa-3-items-2-proveedores");
+        probarPaginacionA4(args[0], fixture(18, 1, false), 18, 1, true, "comparativa-18-items-1-proveedor");
+        byte[] corta = probarPaginacionA4(args[0], fixture(2, 5, false), 2, 5, true, "comparativa-2-items-5-proveedores");
+        String cortaSinEspacios = texto(corta).replaceAll("\\s+", "");
+        for (String importe : new String[] {"5.710.879,00", "6.003.744,00", "6.120.890,00", "1.234,56", "3.210,99"}) {
+            verificar(cortaSinEspacios.indexOf(importe) >= 0, "Importe recortado en la comparativa de cinco proveedores: " + importe);
+        }
+        comprobarPaginacionA4(multipagina, 60, 5, false);
         aprobado("COMPARATIVA_60_ITEMS_5_PROVEEDORES_A4");
-        probarPaginacionA4(args[0], fixture(18, 6, false), 18, 6, "comparativa-18-items-6-proveedores");
+        probarPaginacionA4(args[0], fixture(18, 6, false), 18, 6, false, "comparativa-18-items-6-proveedores");
+        Fixture siete = fixture(60, 7, false);
+        siete.requerimiento.getDetalles().get(59).setDescripcionItem("Item de prueba 59 con especificaciones de entrega"
+                + " y conservacion que ocupan varias lineas. FINDETALLE");
+        siete.comparativas.get(0).setPrestador("PROVEEDOR DE PRUEBA 0 con una denominacion comercial extensa"
+                + " que requiere varias lineas. FINPRESTADOR");
+        byte[] extensa = probarPaginacionA4(args[0], siete, 60, 7, false, "comparativa-60-items-7-proveedores");
+        String extensaSinEspacios = texto(extensa).replaceAll("\\s+", "");
+        verificar(extensaSinEspacios.indexOf("FINDETALLE") >= 0 && extensaSinEspacios.indexOf("FINPRESTADOR") >= 0,
+                "Se recorto el final de la descripcion o de la razon social.");
         rechazarComparacion(new byte[] {1, 2, 3}, correcto, "PDF_ANTERIOR_INVALIDO");
         rechazarComparacion(correcto, new byte[] {1, 2, 3}, "PDF_NUEVO_INVALIDO");
         rechazarComparacion(null, correcto, "PDF_ANTERIOR_NULO");
@@ -147,18 +163,24 @@ public class ComprasComparativaSincronizacionTest {
         System.out.println("COMPARATIVA_SINCRONIZACION_OK pruebas=" + pruebas);
     }
 
-    private static void probarPaginacionA4(String ruta, Fixture fixture, int items,
-            int proveedores, String nombre) throws Exception {
+    private static byte[] probarPaginacionA4(String ruta, Fixture fixture, int items,
+            int proveedores, boolean unaHoja, String nombre) throws Exception {
         byte[] pdf = generar(fixture);
         escribir(ruta, nombre + ".pdf", pdf);
-        comprobarPaginacionA4(pdf, items, proveedores);
+        comprobarPaginacionA4(pdf, items, proveedores, unaHoja);
         aprobado(nombre.toUpperCase().replace('-', '_'));
+        return pdf;
     }
 
-    private static void comprobarPaginacionA4(byte[] pdf, int items, int proveedores) throws Exception {
+    private static void comprobarPaginacionA4(byte[] pdf, int items, int proveedores, boolean unaHoja) throws Exception {
         PdfReader reader = new PdfReader(pdf);
         PDDocument documento = PDDocument.load(new ByteArrayInputStream(pdf));
         try {
+            int bloques = (proveedores + 5) / 6;
+            verificar(reader.getNumberOfPages() >= bloques, "Faltan paginas para los bloques de proveedores.");
+            if (unaHoja) verificar(reader.getNumberOfPages() == 1, "Se esperaban " + items + " prestaciones y "
+                    + proveedores + " proveedores en una sola A4, se obtuvieron " + reader.getNumberOfPages() + ".");
+            int cierres = 0;
             StringBuffer completo = new StringBuffer();
             for (int pagina = 1; pagina <= reader.getNumberOfPages(); pagina++) {
                 PDFTextStripper stripper = new PDFTextStripper();
@@ -173,6 +195,7 @@ public class ComprasComparativaSincronizacionTest {
                 verificar(textoPagina.indexOf("COD") >= 0 || textoPagina.indexOf("Subtotal (sin IVA)") >= 0,
                         "Pagina " + pagina + " solo contiene encabezado y pie.");
                 if (textoPagina.indexOf("Subtotal (sin IVA)") >= 0) {
+                    cierres++;
                     verificar(textoPagina.indexOf("Total") >= 0 && textoPagina.indexOf("Forma de pago") >= 0
                             && textoPagina.indexOf("Validez del presupuesto (hs)") >= 0
                             && textoPagina.indexOf("Dictamen de") >= 0,
@@ -180,8 +203,8 @@ public class ComprasComparativaSincronizacionTest {
                 }
                 completo.append(textoPagina).append(' ');
             }
+            verificar(cierres == bloques, "Se esperaba un cierre completo por bloque de proveedores.");
             String texto = completo.toString();
-            int bloques = (proveedores + 3) / 4;
             for (int item = 0; item < items; item++) {
                 String etiqueta = "COD" + item + " - Item de prueba " + item + " ";
                 int cantidad = 0;
@@ -298,7 +321,7 @@ public class ComprasComparativaSincronizacionTest {
         return out.toByteArray();
     }
 
-    private static byte[] pdfVacio() throws Exception {
+    static byte[] pdfVacio() throws Exception {
         ByteArrayOutputStream out = new ByteArrayOutputStream();
         Document documento = new Document();
         com.lowagie.text.pdf.PdfWriter.getInstance(documento, out);
@@ -470,7 +493,7 @@ public class ComprasComparativaSincronizacionTest {
                     }
                 }));
         try {
-            String[] roles = {"VIEW_COMPRAS", "COTIZAR_COMPRAS", "AUTORIZAR_COMPRAS", "ANULAR_COMPRAS"};
+            String[] roles = {"VIEW_COMPRAS", "COTIZAR_COMPRAS", "AUTORIZAR_COMPRAS"};
             for (int i = 0; i < roles.length; i++) {
                 byte[] resultado = imprimir(usuario(roles[i]), fake);
                 String textoActual = texto(resultado).replaceAll("\\s+", "");
@@ -503,10 +526,22 @@ public class ComprasComparativaSincronizacionTest {
             fallaConsulta[0] = true;
             rechazarImpresion(usuario("VIEW_COMPRAS"), fake, "ERROR_CONSULTA_NO_ENTREGA_PDF_VIEJO");
             fallaConsulta[0] = false;
-            int lecturas = fake.lecturas;
             fake.permiteVer = false;
-            rechazarImpresion(usuario("VIEW_COMPRAS"), fake, "IMPRESION_SIN_VIEW_RECHAZADA");
-            verificar(fake.lecturas == lecturas, "Leyo el PDF sin VIEW.");
+            verificar(Arrays.equals(guardado, imprimir(usuario("VIEW_COMPRAS"), fake)),
+                    "El rol de consulta debe poder leer el documento historico sin ACL nativa.");
+            aprobado("IMPRESION_HISTORICA_LECTOR_SIN_ACL_NATIVA");
+            int actualizaciones = fake.actualizaciones;
+            verificar(Arrays.equals(guardado, imprimir(usuario("ABM_COMPRAS"), fake)),
+                    "ABM sin VIEW/UPDATE debe imprimir el documento historico.");
+            fake.permiteVer = true;
+            verificar(Arrays.equals(guardado, imprimir(usuario("ABM_COMPRAS"), fake)),
+                    "ABM sin UPDATE debe poder imprimir.");
+            verificar(fake.actualizaciones == actualizaciones && fake.altas == 0 && conexiones[0] == 0,
+                    "La impresion ABM con permisos nativos incompletos altero el documento.");
+            aprobado("IMPRESION_ABM_SIN_ACL_NATIVA_COMPLETA");
+            int lecturas = fake.lecturas;
+            rechazarImpresion(usuario("ANULAR_COMPRAS"), fake, "IMPRESION_SOLO_ANULAR_RECHAZADA");
+            verificar(fake.lecturas == lecturas, "Leyo el PDF con un rol ajeno a la impresion.");
             fake.permiteVer = true;
             fake.existeDocumento = false;
             rechazarImpresion(usuario("VIEW_COMPRAS"), fake, "IMPRESION_SIN_DOCUMENTO_NO_GENERA");
@@ -578,6 +613,7 @@ public class ComprasComparativaSincronizacionTest {
         });
         Object portal = reemplazarCampo(PortalUtil.class, "_portal", proxy(Portal.class, new InvocationHandler() {
             public Object invoke(Object obj, Method metodo, Object[] args) {
+                if ("getUser".equals(metodo.getName())) return usuario(ar.com.ospim.autorizaciones.services.WebKeysAutorizaciones.ROL_CONSULTA_RECLAMOS_PRESTACIONALES);
                 if ("getHttpServletResponse".equals(metodo.getName())) return respuesta;
                 return valorDefecto(metodo.getReturnType());
             }
@@ -605,6 +641,7 @@ public class ComprasComparativaSincronizacionTest {
             verificar("private, no-store, no-cache, must-revalidate".equals(cabeceras.get("Cache-Control"))
                     && "no-cache".equals(cabeceras.get("Pragma")) && Long.valueOf(0L).equals(cabeceras.get("Expires")),
                     "La descarga RP admite cache compartida u obsoleta.");
+            verificar("nosniff".equals(cabeceras.get("X-Content-Type-Options")), "La descarga RP permite inferir otro tipo.");
             verificar(("attachment; filename=\"" + TITULO + ".pdf\"").equals(cabeceras.get("Content-Disposition"))
                     && "application/pdf".equals(cabeceras.get("setContentType"))
                     && Integer.valueOf(cuerpo.size()).equals(cabeceras.get("setContentLength")),
@@ -618,7 +655,7 @@ public class ComprasComparativaSincronizacionTest {
         }
     }
 
-    private static User usuario(String nombre) {
+    static User usuario(String nombre) {
         final List<Role> roles = new ArrayList<Role>();
         Role rol = new RoleImpl();
         rol.setName(nombre);
@@ -645,7 +682,7 @@ public class ComprasComparativaSincronizacionTest {
         aprobado(caso);
     }
 
-    private static Object reemplazarCampo(Class tipo, String nombre, Object valor) throws Exception {
+    static Object reemplazarCampo(Class tipo, String nombre, Object valor) throws Exception {
         Field campo = tipo.getDeclaredField(nombre);
         campo.setAccessible(true);
         if (java.lang.reflect.Modifier.isFinal(campo.getModifiers())) {
@@ -658,7 +695,7 @@ public class ComprasComparativaSincronizacionTest {
         return anterior;
     }
 
-    private static Object reemplazarServicio(Class tipo, Object servicio) throws Exception {
+    static Object reemplazarServicio(Class tipo, Object servicio) throws Exception {
         Field campo = tipo.getDeclaredField("_service");
         campo.setAccessible(true);
         Object anterior = campo.get(null);
@@ -666,7 +703,7 @@ public class ComprasComparativaSincronizacionTest {
         return anterior;
     }
 
-    private static Object proxy(Class tipo, InvocationHandler handler) {
+    static Object proxy(Class tipo, InvocationHandler handler) {
         return Proxy.newProxyInstance(tipo.getClassLoader(), new Class[] {tipo}, handler);
     }
 
@@ -774,7 +811,7 @@ public class ComprasComparativaSincronizacionTest {
         }
     }
 
-    private static Object valorDefecto(Class tipo) {
+    static Object valorDefecto(Class tipo) {
         if (tipo == Boolean.TYPE) return Boolean.FALSE;
         if (tipo == Long.TYPE) return Long.valueOf(0L);
         if (tipo == Integer.TYPE) return Integer.valueOf(0);

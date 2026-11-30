@@ -1,5 +1,6 @@
 package ar.com.ospim.compras.requerimientos.helper;
 
+import ar.com.ospim.compras.WebKeysCompras;
 import ar.com.ospim.compras.requerimientos.beans.PrestadorCotizacion;
 import ar.com.ospim.compras.requerimientos.beans.RequerimientoCompra;
 import ar.com.ospim.compras.requerimientos.beans.RequerimientoCompraDetalle;
@@ -80,6 +81,12 @@ public class RequerimientoCompraComparativaHelper {
             }
         }
         if (!guardada) return lista;
+        if (r.tienePrestadorAdjudicado() && (r.isCotizado() || r.isReclamoRP() || r.isOrdenCompra()
+                || WebKeysCompras.esParaAutorizar(r.getEstado()) || WebKeysCompras.esAutorizado(r.getEstado()))) {
+            // Este modelo pertenece a la consulta consolidada y tambien se usa para imprimirla.
+            r.setDetalles(renglonesComparables(r.getDetalles(), RequerimientoCompraComparativaServiceUtil
+                    .listarOmitidosOfertados(r.getIdRequerimientoCompra(), r.getIdPrestadorAdjudicadoInt())));
+        }
         validarPrestaciones(r.getDetalles());
         for (RequerimientoCompraComparativa c : lista) {
             completarDetalles(r, c);
@@ -177,6 +184,17 @@ public class RequerimientoCompraComparativaHelper {
         }
         completarDetalles(r, c);
         return c;
+    }
+
+    private List<RequerimientoCompraDetalle> renglonesComparables(List<RequerimientoCompraDetalle> activos,
+            List<RequerimientoCompraDetalle> omitidosOfertados) {
+        Map<Integer, RequerimientoCompraDetalle> porId = new TreeMap<Integer, RequerimientoCompraDetalle>();
+        for (RequerimientoCompraDetalle d : activos) {
+            // Antes de la baja por adjudicacion, el cero podia quedar activo.
+            if (!d.sinCantidadAdjudicada()) porId.put(d.getId(), d);
+        }
+        for (RequerimientoCompraDetalle d : omitidosOfertados) porId.put(d.getId(), d);
+        return new ArrayList<RequerimientoCompraDetalle>(porId.values());
     }
 
     private void completarDetalles(RequerimientoCompra r,
@@ -802,7 +820,7 @@ public class RequerimientoCompraComparativaHelper {
             for (int i = 0; i < r.getDetalles().size(); i++) {
                 RequerimientoCompraDetalle item = r.getDetalles().get(i);
                 Integer cantidad = item.getCantidad();
-                if (adjudicacionConDetalle) {
+                if (adjudicacionConDetalle && !item.sinCantidadAdjudicada()) {
                     cantidad = cantidadesAdjudicadas.containsKey(item.getIdPrestacion())
                             ? cantidadesAdjudicadas.get(item.getIdPrestacion()) : Integer.valueOf(0);
                 }

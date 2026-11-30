@@ -9,9 +9,7 @@ import com.liferay.portal.kernel.util.GetterUtil;
 
 import java.sql.Connection;
 import java.util.ArrayList;
-import java.util.Collections;
 import java.util.HashMap;
-import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
 
@@ -50,62 +48,7 @@ public class BusquedaRequerimientoCompraServiceUtil {
 
         validarFiltroBusqueda(filtroEfectivo);
 
-        List<RequerimientoCompra> requerimientos =
-                getInstance().buscarRequerimientos(
-                        filtroEfectivo
-                );
-
-        if (!incluirReclamoRp) {
-            return requerimientos;
-        }
-
-        Integer estadoOriginal = filtroEfectivo.getIdEstado();
-
-        try {
-            filtroEfectivo.setIdEstado(
-                    Integer.valueOf(
-                            ar.com.ospim.compras.requerimientos.helper.ConfiguracionComprasHelper.getEstadoReclamoRP()
-                    )
-            );
-
-            List<RequerimientoCompra> requerimientosRp =
-                    getInstance().buscarRequerimientos(
-                            filtroEfectivo
-                    );
-
-            if (!requerimientosRp.isEmpty()) {
-                requerimientos.addAll(requerimientosRp);
-            }
-        } finally {
-            filtroEfectivo.setIdEstado(estadoOriginal);
-        }
-
-        Collections.sort(
-                requerimientos,
-                new Comparator<RequerimientoCompra>() {
-                    public int compare(
-                            RequerimientoCompra a,
-                            RequerimientoCompra b) {
-
-                        int idA = a != null
-                                ? a.getIdRequerimientoCompra()
-                                : 0;
-                        int idB = b != null
-                                ? b.getIdRequerimientoCompra()
-                                : 0;
-
-                        if (idA == idB) {
-                            return 0;
-                        }
-
-                        return idA > idB
-                                ? -1
-                                : 1;
-                    }
-                }
-        );
-
-        return requerimientos;
+        return getInstance().consultarListado(filtroEfectivo, incluirReclamoRp, null);
     }
 
     public static List<RequerimientoCompra> buscarRequerimientosListado(
@@ -117,7 +60,7 @@ public class BusquedaRequerimientoCompraServiceUtil {
                 ? filtro : new RequerimientoCompraFiltro();
         validarFiltroBusqueda(filtroEfectivo);
 
-        if (!incluirReclamoRp && !filtroEfectivo.tieneFiltros()) {
+        if (!incluirReclamoRp && !filtroEfectivo.tieneFiltros() && !filtroEfectivo.isOrdenarPorRp()) {
             return getInstance().buscarRequerimientosInicialesPaginados(Math.max(1, pagina));
         }
 

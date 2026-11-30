@@ -375,14 +375,49 @@ if (afiliado != null && afiliado.getCuil_titular() != null && !"".equals(afiliad
 			<td colspan="1"><label><liferay-ui:message key="email-short" />:</label></td>
 			<td colspan="1"><input id="<portlet:namespace />email"
 				name="<portlet:namespace />email" size="50" maxlength="50"  disabled="disabled"
-				type="text" value="<%= afiliado != null && afiliado.getEmail()!=null ? afiliado.getEmail() : "" %>"</td>	
+				type="text" value="<%= afiliado != null && afiliado.getEmail()!=null ? afiliado.getEmail() : "" %>"/></td>	
+			
+			</tr>
+			<tr>
+			    <td colspan="11">&nbsp;</td>
+			</tr>
+			<tr>
+
 			<td><label><liferay-ui:message key="tieneAntJud" />:</label></td>
-			<td colspan="1"><select name="<portlet:namespace/>tiene_antecedentes_judiciales" disabled="disabled">
+			<td colspan="10"><select name="<portlet:namespace/>tiene_antecedentes_judiciales" disabled="disabled">
 					<option value="0"
 						<%= afiliado != null && afiliado.getTieneAntecedentesJudiciales()==0 ? "selected" : ""  %>>No</option>
 					<option value="1"
 						<%= afiliado != null && afiliado.getTieneAntecedentesJudiciales()==1 ? "selected" : ""  %>>Si</option>
 			</select>
+			
+			<% if (afiliado != null && afiliado.getTieneAntecedentesJudiciales() == 1) { %>
+
+		        <select name="<portlet:namespace/>tipo_antecedente_judicial"
+		                id="<portlet:namespace/>tipo_antecedente_judicial"
+		                disabled="disabled"
+		                style="margin-left: 10px;">
+		
+		            <option value="">Sin tipo asignado</option>
+		
+		            <option value="1"
+		                <%= Integer.valueOf(1).equals(afiliado.getTipoAntecedenteJudicial()) ? "selected" : "" %>>
+		                Amparo
+		            </option>
+		
+		            <option value="5"
+		                <%= Integer.valueOf(5).equals(afiliado.getTipoAntecedenteJudicial()) ? "selected" : "" %>>
+		                Carta Documento/Nota
+		            </option>
+		
+		            <option value="6"
+		                <%= Integer.valueOf(6).equals(afiliado.getTipoAntecedenteJudicial()) ? "selected" : "" %>>
+		                Expediente SSS
+		            </option>
+		
+		        </select>
+		
+		    <% } %>
 			</td>	
 		</tr>
 	<tr>

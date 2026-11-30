@@ -169,8 +169,15 @@ public class ReclamoPrestacionalCompraContexto
 
     public void definirDetallesOrigen(Map<Integer, Integer> filas, List<RequerimientoCompraDetalle> detalles) {
         Map<Integer, List<Serializable>> referencias = obtenerReferencias(detalles);
-        if (filas == null || referencias.size() != filas.size()
-                || !referencias.keySet().equals(new HashSet<Integer>(filas.values()))) {
+        // La firma cubre todas las filas, incluso las que no generan una prestacion del RP.
+        HashSet<Integer> cotizados = new HashSet<Integer>(referencias.keySet());
+        for (RequerimientoCompraDetalle detalle : detalles) {
+            if (detalle != null && detalle.sinCantidadAdjudicada()) {
+                cotizados.remove(detalle.getId());
+            }
+        }
+        if (filas == null || cotizados.size() != filas.size()
+                || !cotizados.equals(new HashSet<Integer>(filas.values()))) {
             throw new IllegalArgumentException("Las filas de la precarga no coinciden con sus detalles de origen.");
         }
         definirDetallesOrigen(filas);

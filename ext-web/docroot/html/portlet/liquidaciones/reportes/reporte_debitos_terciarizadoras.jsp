@@ -139,6 +139,7 @@
                 <select name="<portlet:namespace/>tipo_debitos_tercerizadoras"
                         id="<portlet:namespace/>tipo_debitos_tercerizadoras">
                     <option value="0">Seleccione</option>
+                    <option value="MAV">MOLINEROS POR AVALIAN</option>
                     <option value="OMI">OMINT</option>
                     <option value="MPS">MOLINEROS POR PS</option>
                     <option value="MEN">MOLINEROS POR ENSALUD</option>

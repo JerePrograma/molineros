@@ -672,22 +672,66 @@ String afiliadoAntecedentes = (String) request.getAttribute("compras.requerimien
         return parsed;
     }
 
-    function <portlet:namespace />submitFormularioCompra(form) {
-        if (!form) {
-            alert('No se pudo encontrar el formulario principal de Compras.');
-            return false;
+    function <portlet:namespace />comprobarAdjuntosGuardadoCompra(form, terminar) {
+        function obtenerArchivos() {
+            var seleccion = [];
+            for (var i = 0; i < form.elements.length; i++) {
+                var campo = form.elements[i];
+                if (campo.type == 'file' && !campo.disabled && campo.files) {
+                    for (var j = 0; j < campo.files.length; j++) {
+                        seleccion.push({ campo: campo, archivo: campo.files[j] });
+                    }
+                }
+            }
+            return seleccion;
         }
 
-        try {
-            jQuery(form).submit();
-            return true;
-        } catch (e) {
-            alert(
-                'No se pudo enviar el formulario de Compras. ' +
-                'Error: ' + (e && e.message ? e.message : e)
-            );
-            return false;
+        var archivos = obtenerArchivos();
+        var indice = 0;
+        function leerSiguiente() {
+            if (indice == archivos.length) {
+                var actuales = obtenerArchivos();
+                var i = 0;
+                while (i < archivos.length && actuales[i]
+                        && actuales[i].campo === archivos[i].campo
+                        && actuales[i].archivo === archivos[i].archivo) {
+                    i++;
+                }
+                if (i != archivos.length || actuales.length != archivos.length) {
+                    terminar('Los adjuntos cambiaron. Revise los archivos y vuelva a guardar.');
+                    return;
+                }
+                terminar('');
+                return;
+            }
+
+            var archivo = archivos[indice++].archivo;
+            if (archivo.size === 0) {
+                terminar('El archivo "' + archivo.name + '" est\u00e1 vac\u00edo. Seleccione otro archivo.');
+                return;
+            }
+            if (!window.FileReader || !window.FileReader.prototype.readAsArrayBuffer) {
+                leerSiguiente();
+                return;
+            }
+
+            var mensaje = 'No se pudo leer "' + archivo.name + '". Vuelva a seleccionar el archivo.';
+            try {
+                var lector = new window.FileReader();
+                lector.onloadend = function() {
+                    lector.onloadend = null;
+                    if (lector.result === null) {
+                        terminar(mensaje);
+                    } else {
+                        leerSiguiente();
+                    }
+                };
+                lector.readAsArrayBuffer(archivo.slice ? archivo.slice(0, 1) : archivo);
+            } catch (e) {
+                terminar(mensaje);
+            }
         }
+        leerSiguiente();
     }
 
     /*
@@ -1569,22 +1613,26 @@ String afiliadoAntecedentes = (String) request.getAttribute("compras.requerimien
                         '#<portlet:namespace />id_requerimiento_compra'
                 ).val();
 
+        function restaurarAdjuntosGuardado() {
+            if (typeof <portlet:namespace />restaurarCotizacionesEmpresa == 'function') {
+                <portlet:namespace />restaurarCotizacionesEmpresa(contextosCotizacionesEmpresa);
+            }
+
+            <c:if test="<%= modoEditableScriptsCompra
+            && puedeEditarEstructuraScriptsCompra %>">
+
+                <portlet:namespace />restaurarOrdenesMedicas(
+                        contextosOrdenesMedicas
+                );
+
+            </c:if>
+        }
+
         var opcionesGuardado = {
 
             complete: function(xhr, status) {
 
-                if (typeof <portlet:namespace />restaurarCotizacionesEmpresa == 'function') {
-                    <portlet:namespace />restaurarCotizacionesEmpresa(contextosCotizacionesEmpresa);
-                }
-
-                <c:if test="<%= modoEditableScriptsCompra
-                && puedeEditarEstructuraScriptsCompra %>">
-
-                    <portlet:namespace />restaurarOrdenesMedicas(
-                            contextosOrdenesMedicas
-                    );
-
-                </c:if>
+                restaurarAdjuntosGuardado();
 
                 var token =
                         jQuery(
@@ -1628,20 +1676,24 @@ String afiliadoAntecedentes = (String) request.getAttribute("compras.requerimien
                                 'data-compras-editar-url'
                         );
 
+                var enlaceEdicion = document.createElement('a');
+                enlaceEdicion.href = urlEdicion || '';
+                var destinoLocal = urlEdicion && enlaceEdicion.protocol == window.location.protocol
+                        && enlaceEdicion.host == window.location.host;
+                var esAlta = !(parseInt(idAntesGuardado, 10) > 0);
                 var mensajeServidor = '';
 
                 if (status == 'success'
                         && formularioRespuesta.length == 1) {
 
-                    if (!errorServidor
+                    if (formularioRespuesta.attr('data-compras-error') == 'false'
                             && formularioRespuesta.attr(
                                     'data-compras-guardado'
                             ) == 'true'
-                            && parseInt(
-                                    idRespuesta,
-                                    10
-                            ) > 0
-                            && urlEdicion) {
+                            && formularioRespuesta.attr('data-compras-operacion') == 'saveAll'
+                            && /^[1-9][0-9]*$/.test(String(idRespuesta))
+                            && (esAlta || String(idRespuesta) == String(idAntesGuardado))
+                            && destinoLocal) {
 
                         window.location.href =
                                 urlEdicion
@@ -1667,8 +1719,7 @@ String afiliadoAntecedentes = (String) request.getAttribute("compras.requerimien
                         }
 
                         if (mensajeServidor == '') {
-                            mensajeServidor = 'No se pudo guardar el requerimiento. '
-                                    + 'Verifique el requerimiento antes de volver a guardar.';
+                            mensajeServidor = 'No se pudo guardar el requerimiento.';
                         }
 
                         /*
@@ -1680,41 +1731,22 @@ String afiliadoAntecedentes = (String) request.getAttribute("compras.requerimien
                          * manera un alta que haya avanzado parcialmente no
                          * vuelve a enviarse accidentalmente como un alta nueva.
                          */
-                         if (reintentoSeguro
-                        	        && String(idRespuesta) == String(idAntesGuardado)
-                        	        && tokenRespuesta
-                        	        && jQuery.trim(tokenRespuesta) != ''
-                        	        && jQuery.trim(tokenRespuesta) != 'null') {
-
-                        	    token.val(
-                        	            jQuery.trim(
-                        	                    tokenRespuesta
-                        	            )
-                        	    );
-
-                        	    /*
-                             * Recién ahora sabemos que existe un nuevo envío válido
-                             * y que el intento anterior no llegó a persistencia.
-                        	     */
-                        	    <portlet:namespace />cancelarGuardadoCompra();
-
-                        	    if (mensajeServidor != '') {
-                        	        alert(
-                        	                mensajeServidor
-                        	        );
-                        	    } else {
-                        	        alert(
-                        	                'No se pudo guardar el requerimiento. '
-                        	                        + 'Revise los datos e intente nuevamente.'
-                        	        );
-                        	    }
-
-                        	    return;
-                        	}
+                        if (reintentoSeguro
+                                && String(idRespuesta) == String(idAntesGuardado)
+                                && tokenRespuesta
+                                && jQuery.trim(tokenRespuesta) != ''
+                                && jQuery.trim(tokenRespuesta) != 'null'
+                                && jQuery.trim(tokenRespuesta) != jQuery.trim(token.val())) {
+                            token.val(jQuery.trim(tokenRespuesta));
+                            <portlet:namespace />cancelarGuardadoCompra();
+                            alert(mensajeServidor);
+                            return;
+                        }
                     }
                 }
 
                 <portlet:namespace />guardandoCompra = false;
+                <portlet:namespace />operacionCompraIncierta = true;
 
                 var botonGuardar =
                         document.getElementById(
@@ -1753,11 +1785,8 @@ String afiliadoAntecedentes = (String) request.getAttribute("compras.requerimien
                         .addClass(errorServidor ? 'portlet-msg-error' : 'portlet-msg-info')
                         .attr('role', errorServidor ? 'alert' : 'status')
                         .text(mensajeServidor != '' ? mensajeServidor :
-                                'No se pudo confirmar automáticamente '
-                                        + 'el guardado. La información '
-                                        + 'cargada permanece en pantalla. '
-                                        + 'Verifique el requerimiento antes '
-                                        + 'de volver a guardar.'
+                                (esAlta ? 'Guardado sin confirmar. Busque el alta por fecha en Requerimientos.'
+                                        : 'Guardado sin confirmar. Consulte el requerimiento ' + idAntesGuardado + '.')
                         )
                         .attr('tabindex', '-1')
                         .show();
@@ -1810,43 +1839,33 @@ String afiliadoAntecedentes = (String) request.getAttribute("compras.requerimien
 
             finalizarEnvioGuardado({ responseXML: documentoRespuesta }, 'success');
         });
-        timeoutGuardado = window.setTimeout(function() {
-            finalizarEnvioGuardado(null, 'timeout');
-        }, 120000);
-        iframeGuardado.appendTo('body');
-        jQuery(form).attr('target', nombreIframeGuardado);
-
-        var envioIniciado;
-        try {
-            envioIniciado = <portlet:namespace />submitFormularioCompra(form);
-        } finally {
-            if (destinoAnterior) {
-                jQuery(form).attr('target', destinoAnterior);
-            } else {
-                jQuery(form).removeAttr('target');
-            }
-        }
-
-        if (!envioIniciado) {
-            cerrarEnvioGuardado();
-            if (typeof <portlet:namespace />restaurarCotizacionesEmpresa == 'function') {
-                <portlet:namespace />restaurarCotizacionesEmpresa(contextosCotizacionesEmpresa);
-            }
-
-            <c:if test="<%= modoEditableScriptsCompra
-        && puedeEditarEstructuraScriptsCompra %>">
-
-                if (contextosOrdenesMedicas) {
-
-                    <portlet:namespace />restaurarOrdenesMedicas(
-                            contextosOrdenesMedicas
-                    );
+        <portlet:namespace />comprobarAdjuntosGuardadoCompra(form, function(mensaje) {
+            if (!mensaje) {
+                timeoutGuardado = window.setTimeout(function() {
+                    finalizarEnvioGuardado(null, 'timeout');
+                }, 120000);
+                iframeGuardado.appendTo('body');
+                try {
+                    jQuery(form).attr('target', nombreIframeGuardado);
+                    form.submit();
+                } catch (e) {
+                    mensaje = 'No se pudo enviar el requerimiento. Vuelva a guardar.';
+                } finally {
+                    if (destinoAnterior) {
+                        jQuery(form).attr('target', destinoAnterior);
+                    } else {
+                        jQuery(form).removeAttr('target');
+                    }
                 }
+            }
 
-            </c:if>
-
-            return <portlet:namespace />cancelarGuardadoCompra();
-        }
+            if (mensaje) {
+                cerrarEnvioGuardado();
+                restaurarAdjuntosGuardado();
+                <portlet:namespace />cancelarGuardadoCompra();
+                alert(mensaje);
+            }
+        });
 
         return false;
     }

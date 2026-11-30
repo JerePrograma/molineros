@@ -17,6 +17,8 @@ import java.math.BigDecimal;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.util.List;
+import java.util.HashMap;
+import java.util.Map;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Types;
@@ -392,6 +394,63 @@ public class EditarRequerimientoCompraServiceImpl {
             stmt.setString(2, usuario);
             stmt.setInt(3, detalle.getIdRequerimientoCompra());
             stmt.setInt(4, detalle.getIdInt());
+            return FuncionesComprasJdbc.leerFilasAfectadas(stmt);
+        } finally {
+            ConnectionHelper.cerrar(stmt);
+        }
+    }
+
+    private Map<Integer, Integer> listarDetallesOmitidosPorAdjudicacion(
+            Connection con, int idRequerimiento, int idPrestador) throws Exception {
+        Map<Integer, Integer> omitidos = new HashMap<Integer, Integer>();
+        PreparedStatement stmt = null;
+        ResultSet rs = null;
+        try {
+            stmt = con.prepareStatement("SELECT * FROM compras.listar_detalles_omitidos_por_adjudicacion(?, ?)");
+            stmt.setInt(1, idRequerimiento);
+            stmt.setInt(2, idPrestador);
+            rs = stmt.executeQuery();
+            while (rs.next()) {
+                omitidos.put(Integer.valueOf(rs.getInt("id_detalle")), Integer.valueOf(rs.getInt("id_prestacion")));
+            }
+            return omitidos;
+        } finally {
+            cerrar(rs);
+            ConnectionHelper.cerrar(stmt);
+        }
+    }
+
+    private boolean tieneCantidadesAdjudicadas(Connection con, int idRequerimiento) throws Exception {
+        PreparedStatement stmt = null;
+        ResultSet rs = null;
+        try {
+            stmt = con.prepareStatement("SELECT * FROM compras.tiene_cantidades_adjudicadas(?)");
+            stmt.setInt(1, idRequerimiento);
+            rs = stmt.executeQuery();
+            if (!rs.next()) throw new SQLException("No se pudo verificar la cantidad adjudicada.");
+            boolean adjudicadas = rs.getBoolean(1);
+            if (rs.wasNull()) throw new SQLException("No se pudo verificar la cantidad adjudicada.");
+            return adjudicadas;
+        } finally {
+            cerrar(rs);
+            ConnectionHelper.cerrar(stmt);
+        }
+    }
+
+    private int persistirDetalleAdjudicado(
+            Connection con, RequerimientoCompraDetalle detalle,
+            String usuario) throws Exception {
+        usuario = resolverUsuarioAuditoria(con, usuario);
+        PreparedStatement stmt = null;
+        try {
+            stmt = con.prepareStatement("SELECT * FROM compras.actualizar_detalle_adjudicado(?, ?, ?, ?, ?, ?, ?)");
+            stmt.setInt(1, detalle.getCantidad().intValue());
+            stmt.setBigDecimal(2, detalle.getPrecioUnitarioEstimado());
+            stmt.setBigDecimal(3, detalle.getPrecioTotalEstimadoInformado());
+            stmt.setInt(4, detalle.getIdPrestadorInt());
+            stmt.setString(5, usuario);
+            stmt.setInt(6, detalle.getIdRequerimientoCompra());
+            stmt.setInt(7, detalle.getIdInt());
             return FuncionesComprasJdbc.leerFilasAfectadas(stmt);
         } finally {
             ConnectionHelper.cerrar(stmt);
@@ -1042,6 +1101,20 @@ public class EditarRequerimientoCompraServiceImpl {
         public int persistirTotalDetalle(RequerimientoCompraDetalle detalle,
                 String usuario) throws Exception {
             return service.persistirTotalDetalle(con, detalle, usuario);
+        }
+
+        public Map<Integer, Integer> listarDetallesOmitidosPorAdjudicacion(
+                int idRequerimiento, int idPrestador) throws Exception {
+            return service.listarDetallesOmitidosPorAdjudicacion(con, idRequerimiento, idPrestador);
+        }
+
+        public boolean tieneCantidadesAdjudicadas(int idRequerimiento) throws Exception {
+            return service.tieneCantidadesAdjudicadas(con, idRequerimiento);
+        }
+
+        public int persistirDetalleAdjudicado(RequerimientoCompraDetalle detalle,
+                String usuario) throws Exception {
+            return service.persistirDetalleAdjudicado(con, detalle, usuario);
         }
 
         public int persistirImportesDetalle(RequerimientoCompraDetalle detalle,

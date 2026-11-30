@@ -4,7 +4,15 @@
 
 PortletURL portletURL = renderResponse.createRenderURL();
 
-List<String> archivos=TraeListasServiceUtil.getInterbankingComprobantesTransferencias();
+List<String> archivos;
+try {
+	archivos = TraeListasServiceUtil.getInterbankingComprobantesTransferencias();
+} catch (SystemException e) {
+%>
+<span class="portlet-msg-error"><liferay-ui:message key="sistema-no-disponible" /></span>
+<%
+	return;
+}
 
 List<String> headerNames = new ArrayList<String>();
 headerNames.add("Fecha        --      Cantidad");

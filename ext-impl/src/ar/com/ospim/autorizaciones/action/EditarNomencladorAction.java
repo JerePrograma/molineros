@@ -441,6 +441,7 @@ public class EditarNomencladorAction extends PortletAction {
 		Boolean supra = ParamUtil.getBoolean(renderRequest, "supra",false);
 		Boolean cirugia = ParamUtil.getBoolean(renderRequest, "cirugia",false);
 		Boolean enviarWSTerce = ParamUtil.getBoolean(renderRequest, "enviarWSTercerizadora",false);
+		Boolean diabetes = ParamUtil.getBoolean(renderRequest, "diabetes", false);
 		
 		int troquel = ParamUtil.getInteger(renderRequest,"troquel", 0);
 		
@@ -506,7 +507,7 @@ public class EditarNomencladorAction extends PortletAction {
 		nomenclador.setSupra(supra);
 		nomenclador.setCirugia(cirugia);
 		nomenclador.setEnviarWSTercerizadora(enviarWSTerce);
-		
+		nomenclador.setDiabetes(diabetes);
 	}
 	
 	private void actualizaNomencladorContable(Nomenclador nomenclador,PrestacionConcepto prestacionConcepto,RenderRequest renderRequest){

@@ -48,11 +48,12 @@ public class SchedulerServiceImpl {
 		try {
 			String fn=getFunctionName(idJobs);
 			
-			conRun = ConnectionHelper.getReportesOspimConnection();
+			//conRun = ConnectionHelper.getReportesOspimConnection();
+			conRun = ConnectionHelper.getConnectionFromJavaApplicationPRODUCCION();
 			String sql  = "{call " + fn  +"()}";
 			stmtRun = conRun.prepareCall(sql.toString());
-			ResultSet rs = stmtRun.executeQuery();
-			
+			//ResultSet rs = stmtRun.executeQuery();
+			stmtRun.execute();
 		} catch (Exception e) {
 			logger.error("Error Run now - Jobs ", e);
 			throw new SystemException(e);

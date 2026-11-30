@@ -991,6 +991,16 @@ String afiliadoInicialAntecedentesFlag =
             return false;
         }
 
+        if (typeof <portlet:namespace />detallesCompra == 'undefined'
+                || !<portlet:namespace />detallesCompra) {
+
+            alert(
+                    'No se encontró la colección de detalles del requerimiento.'
+            );
+
+            return false;
+        }
+
         var detalles =
                 <portlet:namespace />obtenerDetallesHistoricosSeleccionados();
 
@@ -1023,8 +1033,13 @@ String afiliadoInicialAntecedentesFlag =
          * o enviarlo al servidor.
          */
         var configuracionesNomencladorLote = {};
+        var anteriores = <portlet:namespace />detallesCompra.slice(0);
         for (var j = 0; j < detalles.length; j++) {
             var detalle = detalles[j];
+            if (!<portlet:namespace />validarCodigoDetalleUnico(detalle, -1, anteriores)) {
+                return false;
+            }
+            anteriores.push(detalle);
 
             /*
              * Conservar tipo vacío únicamente cuando el sector
@@ -1061,16 +1076,6 @@ String afiliadoInicialAntecedentesFlag =
             return <portlet:namespace />postItemsHistoricosAfiliadoServidor(
                     detalles
             );
-        }
-
-        if (typeof <portlet:namespace />detallesCompra == 'undefined'
-                || !<portlet:namespace />detallesCompra) {
-
-            alert(
-                    'No se encontró la colección de detalles del requerimiento.'
-            );
-
-            return false;
         }
 
         if (typeof <portlet:namespace />renderDetallesCompra != 'function') {

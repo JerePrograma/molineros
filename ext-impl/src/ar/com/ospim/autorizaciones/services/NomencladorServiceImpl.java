@@ -361,7 +361,7 @@ public class NomencladorServiceImpl {
 		}
 		int id_nomenclador = 0;
 		try {
-			String sql = "{call autorizaciones.inserta_nomenclador(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)}";
+			String sql = "{call autorizaciones.inserta_nomenclador(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)}";
 
 			stmt = con.prepareCall(sql.toString());
 
@@ -389,6 +389,7 @@ public class NomencladorServiceImpl {
 			stmt.setBoolean(22, nomenclador.isSupra());
 			stmt.setBoolean(23, nomenclador.isCirugia());
 			stmt.setBoolean(24, nomenclador.isEnviarWSTercerizadora());
+			stmt.setBoolean(25, nomenclador.isDiabetes());
 			
 			ResultSet rs = stmt.executeQuery();
 			if (connectionParameter == null) {
@@ -593,7 +594,7 @@ public class NomencladorServiceImpl {
 		}
 		int id_nomenclador = nomenclador.getId_prestacion();
 		try {
-			String sql = "{call autorizaciones.update_nomenclador(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)}";
+			String sql = "{call autorizaciones.update_nomenclador(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)}";
 			stmt = con.prepareCall(sql.toString());
 
 			stmt.setInt(1, nomenclador.getId_prestacion());
@@ -622,6 +623,7 @@ public class NomencladorServiceImpl {
 			stmt.setBoolean(24, nomenclador.isSupra());
 			stmt.setBoolean(25, nomenclador.isCirugia());
 			stmt.setBoolean(26, nomenclador.isEnviarWSTercerizadora());
+			stmt.setBoolean(27, nomenclador.isDiabetes());
 			
 			ResultSet rs = stmt.executeQuery();
 			if (connectionParameter == null) {

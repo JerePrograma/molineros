@@ -227,7 +227,7 @@ for (Telefono t : tels) {
 <table class="lfr-table">
 	<tr>
 		<td>
-			<input type="button" name="aceptarCuil" value="Aceptar" onClick='javascript:confirmaActualizacionDomicilioAfiliado();'  >
+			<input type="button" id="<portlet:namespace />aceptarDomicilio" name="aceptarCuil" value="Aceptar" onClick='javascript:confirmaActualizacionDomicilioAfiliado();'  >
 		</td>
 		<td>
 		   <label style="color:red">*Cód.Area sin el 0</label>
@@ -257,6 +257,40 @@ for (Telefono t : tels) {
 </table>
 
 <script type="text/javascript" >
+function <portlet:namespace />guardarDomicilioConfirmado(url, datos, alGuardar) {
+	var idBoton = '<portlet:namespace />aceptarDomicilio';
+	var boton = document.getElementById(idBoton);
+	if (!boton || boton.disabled) {
+		return;
+	}
+	boton.disabled = true;
+	datos.confirmar_guardado_crm = '1';
+
+	function sinConfirmacion() {
+		if (document.getElementById(idBoton) === boton) {
+			alert("No se pudo confirmar el guardado. Cierre esta ventana y consulte los datos antes de volver a guardar.");
+		}
+	}
+
+	jQuery.ajax({
+		type: 'POST',
+		url: url,
+		data: datos,
+		dataType: 'json',
+		success: function(respuesta) {
+			if (document.getElementById(idBoton) !== boton) {
+				return;
+			}
+			if (respuesta && respuesta.domicilioGuardado === true) {
+				alGuardar();
+			} else {
+				sinConfirmacion();
+			}
+		},
+		error: sinConfirmacion
+	});
+}
+
 
 var integrante = "<%= inteParam %>";
 

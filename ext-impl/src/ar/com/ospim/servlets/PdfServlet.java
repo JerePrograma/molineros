@@ -1621,9 +1621,7 @@ public class PdfServlet extends HttpServlet {
 
             JasperPrint print = null;
 
-            int ancho = 802;
-            int inicioProveedores = 252 * ancho / 802;
-            int bloquesPorHoja = 4;
+            int bloquesPorHoja = 6;
 
             // Conserva un ancho minimo legible; los proveedores restantes
             // continuan en otra hoja.
@@ -1650,10 +1648,6 @@ public class PdfServlet extends HttpServlet {
 
                 in.close();
                 in = null;
-
-                diseno.setPageWidth(ancho + 40);
-                diseno.setPageHeight(595);
-                diseno.setColumnWidth(ancho);
 
                 JRBand[] bandas = {
                         diseno.getPageHeader(),
@@ -1684,17 +1678,9 @@ public class PdfServlet extends HttpServlet {
                                 String prestador =
                                         ids.get(indice);
 
-                                int x =
-                                        inicioProveedores
-                                                + (ancho - inicioProveedores)
-                                                * (indice - desde)
-                                                / cantidad;
-
-                                int fin =
-                                        inicioProveedores
-                                                + (ancho - inicioProveedores)
-                                                * (indice - desde + 1)
-                                                / cantidad;
+                                int anchoProveedores = elemento.getWidth();
+                                int x = elemento.getX() + anchoProveedores * (indice - desde) / cantidad;
+                                int fin = elemento.getX() + anchoProveedores * (indice - desde + 1) / cantidad;
 
                                 JRDesignFrame bloque =
                                         (JRDesignFrame) elemento.clone();
@@ -1705,19 +1691,10 @@ public class PdfServlet extends HttpServlet {
                                 for (JRElement celda :
                                         bloque.getElements()) {
 
-                                    int derecha =
-                                            (celda.getX()
-                                                    + celda.getWidth())
-                                                    * (fin - x)
-                                                    / 550;
-
-                                    celda.setX(
-                                            celda.getX()
-                                                    * (fin - x)
-                                                    / 550);
-
-                                    celda.setWidth(
-                                            derecha - celda.getX());
+                                    int anchoBloque = bloque.getWidth();
+                                    int derecha = (celda.getX() + celda.getWidth()) * anchoBloque / anchoProveedores;
+                                    celda.setX(celda.getX() * anchoBloque / anchoProveedores);
+                                    celda.setWidth(derecha - celda.getX());
 
                                     if ("true".equals(
                                             proveedores
@@ -1754,20 +1731,6 @@ public class PdfServlet extends HttpServlet {
                                 bandaDiseno.addElement(bloque);
                             }
 
-                        } else {
-                            int derecha =
-                                    (elemento.getX()
-                                            + elemento.getWidth())
-                                            * ancho
-                                            / 802;
-
-                            elemento.setX(
-                                    elemento.getX()
-                                            * ancho
-                                            / 802);
-
-                            elemento.setWidth(
-                                    derecha - elemento.getX());
                         }
                     }
                 }

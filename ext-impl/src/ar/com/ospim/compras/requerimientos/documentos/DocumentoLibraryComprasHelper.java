@@ -39,6 +39,8 @@ import com.liferay.portlet.documentlibrary.service.DLFolderLocalServiceUtil;
 import javax.portlet.ActionRequest;
 
 import java.awt.image.BufferedImage;
+import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
 import java.util.Iterator;
 import javax.imageio.ImageIO;
 import javax.imageio.ImageReader;
@@ -212,8 +214,7 @@ public class DocumentoLibraryComprasHelper
      * Recupera la entrada de Document Library y comprueba toda la identidad
      * persistida de la Orden médica.
      *
-     * No abre el contenido. Eso permite que un Action de descarga realice
-     * primero su DLFileEntryPermission.check().
+     * El llamador puede validar el sitio y el acceso al registro antes de leer los bytes.
      */
     public static DLFileEntry obtenerEntradaOrdenMedicaValidada(
             RequerimientoCompraPresupuesto ordenMedica,
@@ -463,9 +464,8 @@ public class DocumentoLibraryComprasHelper
      * y puede impedir la lectura de un archivo válido por un fallo ajeno
      * al almacenamiento del documento.
      *
-     * La identidad de la entrada debe haber sido validada previamente y
-     * el Action de descarga debe comprobar DLFileEntryPermission VIEW antes
-     * de invocar este método.
+     * El llamador debe verificar el acceso funcional al registro y validar
+     * la identidad y el sitio de la entrada antes de invocar este método.
      */
     public static OrdenMedicaContenido leerOrdenMedicaValidada(
             DLFileEntry entry,
@@ -594,7 +594,7 @@ public class DocumentoLibraryComprasHelper
             if (lector != null) lector.close();
         }
     }
-    /** Decodifica imagenes del correo sin modificar originales ni las validaciones de carga. */
+    /** Valida la imagen de la orden tanto al cargarla como al adjuntarla al aviso. */
     public static void validarImagenParaCorreoAutorizacion(
             byte[] contenido, String nombre, String tipo) throws Exception {
         if (!CONTENT_TYPE_PNG.equals(tipo) && !CONTENT_TYPE_JPEG.equals(tipo)) {
@@ -604,15 +604,12 @@ public class DocumentoLibraryComprasHelper
             throw new Exception("La imagen " + nombre + " esta vacia o incompleta.");
         }
         validarFirmaImagen(contenido, tipo);
-        byte[] cierre = CONTENT_TYPE_PNG.equals(tipo)
-                ? new byte[] {0, 0, 0, 0, 'I', 'E', 'N', 'D', (byte) 0xAE, 0x42, 0x60, (byte) 0x82}
-                : new byte[] {(byte) 0xFF, (byte) 0xD9};
-        if (contenido.length < cierre.length) {
-            throw new Exception("La imagen " + nombre + " esta incompleta: falta su cierre.");
-        }
-        for (int i = 0; i < cierre.length; i++) {
-            if (contenido[contenido.length - cierre.length + i] != cierre[i]) {
-                throw new Exception("La imagen " + nombre + " esta incompleta: falta su cierre.");
+        if (CONTENT_TYPE_PNG.equals(tipo)) {
+            byte[] cierre = {0, 0, 0, 0, 'I', 'E', 'N', 'D', (byte) 0xAE, 0x42, 0x60, (byte) 0x82};
+            for (int i = 0; i < cierre.length; i++) {
+                if (contenido.length < cierre.length || contenido[contenido.length - cierre.length + i] != cierre[i]) {
+                    throw new Exception("La imagen " + nombre + " esta incompleta: falta su cierre.");
+                }
             }
         }
         MemoryCacheImageInputStream entrada = new MemoryCacheImageInputStream(new ByteArrayInputStream(contenido));
@@ -631,15 +628,26 @@ public class DocumentoLibraryComprasHelper
             int alto = lector.getHeight(0);
             if (ancho <= 0 || alto <= 0) throw new Exception("La imagen " + nombre + " no tiene dimensiones validas.");
             long pixeles = (long) ancho * (long) alto;
-            Runtime memoria = Runtime.getRuntime();
-            long disponible = memoria.freeMemory() + memoria.maxMemory() - memoria.totalMemory();
             // Hasta ocho bytes por pixel PNG de 16 bits, con reserva equivalente para el decoder.
-            if (pixeles > disponible / 16L) {
+            if (pixeles > memoriaDisponibleParaImagen() / 16L) {
                 throw new Exception("No hay memoria suficiente para validar la imagen " + nombre + " con sus dimensiones actuales.");
             }
             imagen = lector.read(0);
             if (imagen == null || imagen.getWidth() != ancho || imagen.getHeight() != alto || advertencia[0]) {
                 throw new Exception("La imagen " + nombre + " contiene datos incompletos o inconsistentes.");
+            }
+            if (CONTENT_TYPE_JPEG.equals(tipo)) {
+                // El lector JPEG del JDK queda tras el EOI de la imagen principal, incluso con miniaturas.
+                long finImagen = entrada.getStreamPosition();
+                if (finImagen < 2 || finImagen > contenido.length
+                        || contenido[(int) finImagen - 2] != (byte) 0xFF
+                        || contenido[(int) finImagen - 1] != (byte) 0xD9) {
+                    throw new Exception("La imagen " + nombre + " esta incompleta: falta su cierre.");
+                }
+                if (finImagen < contenido.length && !tieneMetadatosSefCompletos(contenido, (int) finImagen)) {
+                    throw new Exception("La imagen " + nombre + " contiene datos adicionales no reconocidos. "
+                            + "Exporte una copia como JPG o PNG y vuelva a cargarla.");
+                }
             }
         } catch (java.io.IOException e) {
             throw new Exception("La imagen " + nombre + " no puede decodificarse completamente.", e);
@@ -649,6 +657,40 @@ public class DocumentoLibraryComprasHelper
             try { entrada.close(); }
             catch (java.io.IOException e) { _log.warn("No se pudo cerrar el lector de imagen del correo.", e); }
         }
+    }
+
+    private static long memoriaDisponibleParaImagen() {
+        Runtime memoria = Runtime.getRuntime();
+        return memoria.maxMemory() - memoria.totalMemory() + memoria.freeMemory();
+    }
+
+    /** Samsung Extended Format: los bloques de datos siguen al JPEG y terminan en un directorio. */
+    private static boolean tieneMetadatosSefCompletos(byte[] contenido, int finImagen)
+            throws java.io.UnsupportedEncodingException {
+        int finDirectorio = contenido.length - 8;
+        if (finDirectorio - finImagen < 24
+                || !"SEFT".equals(new String(contenido, finDirectorio + 4, 4, "US-ASCII"))) {
+            return false;
+        }
+        ByteBuffer datos = ByteBuffer.wrap(contenido).order(ByteOrder.LITTLE_ENDIAN);
+        int largoDirectorio = datos.getInt(finDirectorio);
+        if (largoDirectorio < 24 || largoDirectorio > finDirectorio - finImagen) return false;
+        int directorio = finDirectorio - largoDirectorio;
+        int cantidad = datos.getInt(directorio + 8);
+        if (!"SEFH".equals(new String(contenido, directorio, 4, "US-ASCII"))
+                || largoDirectorio != 12L + 12L * cantidad) return false;
+
+        int bloque = finImagen;
+        for (int entrada = directorio + 12; entrada < finDirectorio; entrada += 12) {
+            int distancia = datos.getInt(entrada + 4);
+            int largo = datos.getInt(entrada + 8);
+            if (distancia != directorio - bloque || largo < 9 || largo > distancia) return false;
+            int largoNombre = datos.getInt(bloque + 4);
+            if (datos.getInt(entrada) != datos.getInt(bloque)
+                    || largoNombre <= 0 || largoNombre > largo - 8) return false;
+            bloque += largo;
+        }
+        return bloque == directorio;
     }
 
     public static DocumentoLibraryComprasHelper crear(
@@ -706,7 +748,7 @@ public class DocumentoLibraryComprasHelper
             );
         }
 
-        validarOrdenMedicaPreparada(
+        byte[] contenidoValidado = validarOrdenMedicaPreparada(
                 ordenMedica
         );
 
@@ -731,17 +773,9 @@ public class DocumentoLibraryComprasHelper
                         identificador
                 );
 
-        DLFileEntry entry =
-                DLFileEntryLocalServiceUtil.addFileEntry(
-                        userId,
-                        folder.getFolderId(),
-                        nombrePersistido,
-                        tituloPersistido,
-                        DESCRIPCION_ORDEN_MEDICA,
-                        "",
-                        ordenMedica.getArchivo(),
-                        serviceContext
-                );
+        DLFileEntry entry = DLFileEntryLocalServiceUtil.addFileEntry(
+                userId, folder.getFolderId(), nombrePersistido, tituloPersistido,
+                DESCRIPCION_ORDEN_MEDICA, "", contenidoValidado, serviceContext);
 
         try {
             if (entry == null
@@ -1362,7 +1396,7 @@ public class DocumentoLibraryComprasHelper
         }
     }
 
-    private void validarOrdenMedicaPreparada(
+    private byte[] validarOrdenMedicaPreparada(
             OrdenMedicaValidada ordenMedica)
             throws Exception {
 
@@ -1451,10 +1485,8 @@ public class DocumentoLibraryComprasHelper
                 contentTypeEsperado
         );
 
-        validarFirmaImagen(
-                ordenMedica.getArchivo(),
-                contentTypeEsperado
-        );
+        return validarArchivoOrdenMedica(ordenMedica.getArchivo(), nombreOriginal,
+                contentTypeEsperado, maximoTamanoArchivo);
     }
 
     /**
@@ -1678,10 +1710,7 @@ public class DocumentoLibraryComprasHelper
                                 ? CONTENT_TYPE_PNG
                                 : CONTENT_TYPE_JPEG);
 
-        validarFirmaImagen(
-                archivo,
-                contentTypeEsperado
-        );
+        validarArchivoOrdenMedica(archivo, nombreOriginal, contentTypeEsperado, maximoTamanoArchivo);
 
         return new OrdenMedicaValidada(
                 archivo,
@@ -1691,6 +1720,40 @@ public class DocumentoLibraryComprasHelper
                 fechaDocumento,
                 numeroReceta
         );
+    }
+
+    /** Devuelve los mismos bytes de la orden validados para el aviso y el alta en DL. */
+    private byte[] validarArchivoOrdenMedica(File archivo, String nombre, String tipo, long maximo)
+            throws Exception {
+        byte[] contenido;
+        try {
+            java.io.RandomAccessFile entrada = new java.io.RandomAccessFile(archivo, "r");
+            try {
+                long tamano = entrada.length();
+                if (tamano <= 0 || tamano > maximo || tamano > Integer.MAX_VALUE) {
+                    throw new Exception("El tamaño del archivo " + nombre + " no es válido.");
+                }
+                // El limite de DL puede estar desactivado. Reservar espacio para procesar el adjunto.
+                if (tamano > memoriaDisponibleParaImagen() / 2L) {
+                    throw new Exception("No hay memoria suficiente para validar el archivo " + nombre + ".");
+                }
+                contenido = new byte[(int) tamano];
+                entrada.readFully(contenido);
+                if (entrada.read() != -1) {
+                    throw new Exception("El archivo " + nombre + " cambió durante la carga.");
+                }
+            } finally {
+                entrada.close();
+            }
+        } catch (java.io.IOException e) {
+            throw new Exception("No se pudo leer el archivo " + nombre + ". Volvé a seleccionarlo.", e);
+        }
+        if (CONTENT_TYPE_PDF.equals(tipo)) {
+            validarPdfParaCorreoAutorizacion(contenido, nombre, true);
+        } else {
+            validarImagenParaCorreoAutorizacion(contenido, nombre, tipo);
+        }
+        return contenido;
     }
 
     public static final class OrdenMedicaContenido {

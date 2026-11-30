@@ -128,6 +128,11 @@ if (portlet_name == null || portlet_name.trim().equals("")){
 	}
 	
 	function <portlet:namespace />validarCampos() {
+		
+		if (!<portlet:namespace/>validarAntecedenteJudicial()) {
+	        return false;
+	    }
+	
 		var cuil_titular=jQuery('#<portlet:namespace />cuil_titular').val();
 		var cuil=jQuery('#<portlet:namespace />cuil').val();
 		var inte=<%=inte%>;

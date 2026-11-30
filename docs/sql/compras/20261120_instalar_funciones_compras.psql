@@ -24,4 +24,10 @@
 \ir 20261120_10_prestador_email_orden_compra.sql
 \echo Descripciones de productos de la Orden de Compra
 \ir 20261120_11_descripciones_productos_orden.sql
+\echo Busqueda de requerimientos por RP
+\ir 20261125_busqueda_requerimientos_por_rp.sql
+\echo Cantidades adjudicadas en el detalle del requerimiento
+\ir 20261126_cantidad_adjudicada.sql
+\echo Reapertura por baja de RP desde cualquier estado activo
+\ir 20261128_reapertura_rp_estados.sql
 \echo Se completo la instalacion de Compras.

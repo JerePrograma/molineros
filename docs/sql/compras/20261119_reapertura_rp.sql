@@ -176,6 +176,8 @@ DECLARE
     fecha_baja timestamp without time zone;
     usuario_baja varchar;
     estado_actual integer;
+    estado_autorizacion boolean;
+    aviso compras.requerimiento_autorizacion_notificacion%ROWTYPE;
     detalles jsonb;
     empresas jsonb;
     cantidad integer;
@@ -215,9 +217,25 @@ BEGIN
     END IF;
     SELECT estado INTO estado_actual FROM compras.requerimiento
      WHERE id_requerimiento = p_req AND baja_fecha IS NULL FOR UPDATE;
-    IF NOT FOUND OR estado_actual IS NULL OR (estado_actual <> p_estado_rp
+    estado_autorizacion := EXISTS (SELECT 1 FROM compras.listar_estados_requerimiento()
+        WHERE id = estado_actual AND descripcion IN ('PARA AUTORIZAR', 'AUTORIZADO'));
+    IF estado_actual IS NULL OR (estado_actual <> p_estado_rp AND NOT estado_autorizacion
        AND (p_recuperacion IS DISTINCT FROM true OR estado_actual <> p_estado_cotizar)) THEN
-        RAISE EXCEPTION 'El requerimiento no esta activo en el estado de RP.' USING ERRCODE = 'P4002';
+        RAISE EXCEPTION 'El requerimiento no esta activo en un estado que admita la reapertura del RP.' USING ERRCODE = 'P4002';
+    END IF;
+    -- Igual que la baja de OC: un aviso confirmado pasa al historial del ciclo;
+    -- un envio abierto o incierto impide la baja. Todo se revierte ante otra dependencia.
+    IF estado_autorizacion THEN
+        SELECT * INTO aviso FROM compras.requerimiento_autorizacion_notificacion
+         WHERE id_requerimiento = p_req FOR UPDATE;
+        IF FOUND THEN
+            IF aviso.estado_envio IS DISTINCT FROM 'ENVIADO' OR aviso.fecha_resultado IS NULL
+               OR (aviso.resultado_smtp IS NOT NULL AND aviso.resultado_smtp <> 'ACEPTADO') THEN
+                RAISE EXCEPTION 'El resultado del correo de autorizacion requiere conciliacion.' USING ERRCODE = 'P4006';
+            END IF;
+            DELETE FROM compras.requerimiento_autorizacion_notificacion
+             WHERE id_requerimiento = p_req AND token = aviso.token;
+        END IF;
     END IF;
     PERFORM compras.validar_dependencias_reapertura_rp(p_req, p_rp);
     PERFORM compras.ciclo_recreacion_rp(p_req);
@@ -232,7 +250,7 @@ BEGIN
            count(DISTINCT id_prestador)
       INTO detalles,cantidad FROM compras.requerimiento_detalle
      WHERE id_requerimiento = p_req AND baja_fecha IS NULL;
-    IF detalles IS NULL OR cantidad > 1 OR (cantidad = 0 AND estado_actual = p_estado_rp)
+    IF detalles IS NULL OR cantidad > 1 OR (cantidad = 0 AND estado_actual <> p_estado_cotizar)
        OR (cantidad = 1 AND EXISTS (SELECT 1 FROM compras.requerimiento_detalle
                                      WHERE id_requerimiento = p_req AND baja_fecha IS NULL
                                        AND (id_prestador IS NULL OR id_prestador <= 0))) THEN
@@ -262,7 +280,9 @@ BEGIN
 
     INSERT INTO compras.requerimiento_reclamo_prestacional_historial
         SELECT relacion.*, clock_timestamp(), usuario, estado_actual, p_estado_cotizar, txid_current(),
-               jsonb_build_object('detalles', detalles, 'presupuestos_empresa', empresas);
+               jsonb_build_object('detalles', detalles, 'presupuestos_empresa', empresas)
+               || CASE WHEN aviso.id_requerimiento IS NULL THEN '{}'::jsonb
+                       ELSE jsonb_build_object('notificacion_autorizacion', to_jsonb(aviso)) END;
     UPDATE compras.requerimiento SET estado = p_estado_cotizar, modi_fecha = now(), modi_usr = usuario
      WHERE id_requerimiento = p_req AND estado = estado_actual AND baja_fecha IS NULL;
     IF NOT FOUND THEN
@@ -291,7 +311,7 @@ BEGIN
 END;
 $reabrir$;
 
--- Eliminar en Autorizaciones exige un requerimiento todavia en estado de RP.
+-- Baja por Autorizaciones desde RP, PARA AUTORIZAR o AUTORIZADO.
 CREATE OR REPLACE FUNCTION compras.reabrir_por_baja_rp(integer, integer, varchar, integer, integer)
 RETURNS boolean LANGUAGE sql AS $normal$
     SELECT compras.reabrir_baja_rp_verificada($1, $2, $3, $4, $5, false);

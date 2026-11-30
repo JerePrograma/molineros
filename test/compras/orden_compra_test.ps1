@@ -33,6 +33,7 @@ $sources = @(
     'ext-impl\src\ar\com\ospim\compras\requerimientos\service\RequerimientoCompraOrdenSeguimientoServiceUtil.java',
     'ext-impl\src\ar\com\ospim\compras\requerimientos\service\RequerimientoCompraOrdenSeguimientoServiceImpl.java',
     'ext-impl\src\ar\com\ospim\compras\requerimientos\helper\RequerimientoCompraOrdenPdfHelper.java',
+    'ext-impl\src\ar\com\ospim\compras\requerimientos\service\RequerimientoCompraComparativaServiceImpl.java',
     'ext-impl\src\ar\com\ospim\compras\requerimientos\service\RequerimientoCompraOrdenServiceImpl.java',
     'ext-impl\src\ar\com\ospim\compras\requerimientos\service\RequerimientoCompraOrdenServiceUtil.java',
     'ext-impl\src\ar\com\ospim\servlets\PdfServlet.java',

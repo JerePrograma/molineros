@@ -10,7 +10,7 @@
 	<queryString>
 		<![CDATA[select td_id as td_id_tratamiento,  a_nombre  || ', ' || a_apellido  as afiliado_string,  TO_CHAR(localtimestamp, 'DD/MM/YYYY') as fecha_actual, prestador_string,
 cast (a_docu_numero as character varying) as a_id_ospim, s_descripcion, cast(TO_CHAR(td_periodo_desde,'YYYY') as character varying) as anio_actual,
-cast (td_cantidad as numeric) as td_cantidad, TO_CHAR(td_periodo_desde, 'DD/MM/YYYY') as td_periodo_desde,
+TO_CHAR(td_periodo_desde, 'DD/MM/YYYY') as td_periodo_desde,
 TO_CHAR(td_periodo_hasta, 'DD/MM/YYYY') as td_periodo_hasta, '(' || td_periodicidad || ')' as td_periodicidad,td_alta_fecha,
 coalesce(p.descripcion,'') as plan_molineros,coalesce(po.descripcion_prevencion,'') as plan_tercerizadora,td_cuit,td_razon_soc,td_observaciones,td_nro_autorizacion,td_dependencia,td_discapacitado,
 coalesce(td_copago,0) as td_copago,

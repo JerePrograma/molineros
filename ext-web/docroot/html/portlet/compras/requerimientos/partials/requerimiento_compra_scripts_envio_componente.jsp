@@ -37,6 +37,7 @@
                     .attr('name', '<portlet:namespace />compras_conservar_campos').appendTo(form);
         }
         flag.val('true');
+        var comandoEditor = jQuery(form).find('#<portlet:namespace />compras_cmd').val();
         var idAntes = jQuery(form).find('input[name="<portlet:namespace />id_requerimiento_compra"]').val();
         var selectorToken = 'input[name="<portlet:namespace />compras_save_token"]';
         var campoToken = jQuery(form).find(selectorToken);
@@ -57,33 +58,62 @@
             var marca = respuesta.find('#<portlet:namespace />respuestaOperacionCompra');
             var mismoId = marca.length == 1 && parseInt(idAntes, 10) > 0
                     && String(marca.attr('data-compras-id')) == String(idAntes);
-            var errorServidor = mismoId && marca.attr('data-compras-error') == 'true';
-            var url = mismoId ? marca.attr('data-compras-destino') : '';
+            var fichaAutorizada = jQuery(form).attr('data-compras-ficha-autorizada');
+            var operacion = comandoEditor || jQuery(form).attr('data-compras-operacion') || (fichaAutorizada ? 'autorizar' : '');
+            var esAviso = operacion == 'enviar_a_autorizar' || operacion == 'reintentar_aviso';
+            var ficha = esAviso ? jQuery(form).attr('data-compras-ficha-aviso') : fichaAutorizada;
+            var baja = opciones.detalleBaja;
+            var mismaOperacion = mismoId && (!operacion || marca.attr('data-compras-operacion') == operacion);
+            if (baja) { mismaOperacion = mismaOperacion && marca.attr('data-compras-operacion') == 'deleteItem'; }
+            var errorServidor = mismaOperacion && marca.attr('data-compras-error') == 'true'
+                    && (!esAviso || marca.attr('data-compras-guardado') == 'false');
+            var url = operacion && !comandoEditor ? ficha : (mismaOperacion ? marca.attr('data-compras-destino') : '');
             var enlace = document.createElement('a');
             enlace.href = url || '';
-            var exito = mismoId && marca.attr('data-compras-error') == 'false'
-                    && marca.attr('data-compras-guardado') == 'true' && url
-                    && enlace.protocol == window.location.protocol && enlace.host == window.location.host;
-            <portlet:namespace />enviandoOperacionCompra = exito;
+            var destinoLocal = !!url && enlace.protocol == window.location.protocol && enlace.host == window.location.host;
+            var exito = mismaOperacion && marca.attr('data-compras-error') == 'false'
+                    && marca.attr('data-compras-guardado') == 'true' && destinoLocal;
+            if (baja && exito) {
+                exito = String(marca.attr('data-compras-detalle-baja')) == String(baja);
+                if (exito && opciones.alQuitar) {
+                    var nuevo = respuesta.find('#<portlet:namespace />compras_save_token');
+                    var valorNuevo = jQuery.trim(nuevo.val() || '');
+                    exito = campoToken.length == 1 && tokenEnviado != '' && nuevo.length == 1
+                            && valorNuevo != '' && valorNuevo != 'null' && valorNuevo != tokenEnviado;
+                    if (exito) {
+                        jQuery(selectorToken).each(function() {
+                            if (this.value == tokenEnviado) { this.value = valorNuevo; }
+                        });
+                    }
+                }
+            }
+            <portlet:namespace />enviandoOperacionCompra = exito && !opciones.alQuitar;
             var reintentoSeguro = errorServidor && marca.attr('data-compras-reintento-seguro') == 'true';
+            var tokensRespuesta = respuesta.find(selectorToken);
+            if (esAviso) reintentoSeguro = reintentoSeguro && destinoLocal && campoToken.length == 1
+                    && tokenEnviado != '' && tokenEnviado != 'null' && tokensRespuesta.length == 1;
             if (reintentoSeguro && campoToken.length) {
-                var token = jQuery.trim(respuesta.find(selectorToken).eq(0).val() || '');
+                var token = jQuery.trim(tokensRespuesta.eq(0).val() || '');
                 if (token && token != 'null' && token != tokenEnviado) {
                     jQuery(selectorToken).each(function() {
-                        if (this.value == tokenEnviado) this.value = token;
+                        if (this.value == tokenEnviado && (!esAviso || this == campoToken[0] ||
+                                String(jQuery(this.form).find('input[name="<portlet:namespace />id_requerimiento_compra"]').val()) == String(idAntes))) {
+                            this.value = token;
+                        }
                     });
                 } else { reintentoSeguro = false; }
             }
             if (!exito) {
-                var mensaje = mismoId ? jQuery.trim(marca.attr('data-compras-error-mensaje') || '') : '';
-                if (mensaje == '') { mensaje = jQuery.trim(respuesta.find('.portlet-msg-error').eq(0).text()); }
-                if (mensaje == '') {
+                var mensaje = mismaOperacion ? jQuery.trim(marca.attr('data-compras-error-mensaje') || '') : '';
+                if (!operacion && mensaje == '') { mensaje = jQuery.trim(respuesta.find('.portlet-msg-error').eq(0).text()); }
+                if (!operacion && mensaje == '') {
                     mensaje = jQuery.trim(respuesta.find('.compras-notificacion-resumen, .portlet-msg-alert').eq(0).text()).replace(/\s+/g, ' ');
                 }
                 if (mensaje == '') {
                     mensaje = 'No se pudo confirmar la operaci\u00f3n.';
                 }
-                var necesitaConsulta = !errorServidor || (campoToken.length > 0 && !reintentoSeguro);
+                var necesitaConsulta = !!fichaAutorizada || !errorServidor ||
+                        ((esAviso || campoToken.length > 0) && !reintentoSeguro);
                 form.comprasResultadoIncierto = necesitaConsulta;
                 <portlet:namespace />operacionCompraIncierta = necesitaConsulta;
                 if (!necesitaConsulta) {
@@ -98,10 +128,19 @@
                     var posicion = jQuery('#<portlet:namespace />compras_layout');
                     aviso.insertBefore(posicion.length > 0 ? posicion : form);
                 }
-                aviso.addClass('portlet-msg-error').attr('role', 'alert').attr('tabindex', '-1').text(mensaje).show().focus();
+                aviso.addClass('portlet-msg-error').attr('role', 'alert').attr('tabindex', '-1').text(mensaje);
+                if (baja && necesitaConsulta && destinoLocal) { ficha = url; }
+                if (ficha && destinoLocal) {
+                    jQuery('<a></a>').attr('href', ficha).attr('style', 'margin-left:0.5em;')
+                            .text('Consultar estado').appendTo(aviso);
+                }
+                aviso.show().focus();
             }
             if (opciones.alFinalizar) { opciones.alFinalizar(); }
-            if (exito) { window.location.href = url; }
+            if (exito) {
+                if (opciones.alQuitar) { opciones.alQuitar(); }
+                else { window.location.href = url; }
+            }
         }
 
         iframe.bind('load', function() {

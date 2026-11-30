@@ -125,12 +125,15 @@ public class EditarRequerimientoCompraDetalleAction extends PortletAction {
 
             } else if ("deleteItem".equals(cmd)) {
 
+                RequerimientoCompraGuardadoToken.consumir(actionRequest,
+                        detalleHelper.getParametroTrim(actionRequest, RequerimientoCompraGuardadoToken.PARAMETRO));
                 detalleHelper.borrarDetalleDesdeRequest(
                         actionRequest,
                         actionResponse,
                         usuario
                 );
 
+                actionResponse.setRenderParameter("compras_operacion", cmd);
                 actionResponse.setRenderParameter("compras_guardado", "true");
                 SessionMessages.add(
                         actionRequest,

@@ -32,6 +32,7 @@ public class ComprasFechasRequerimientoTest {
     private static final RequerimientoCompraComparativaHelper COMPARATIVA = new RequerimientoCompraComparativaHelper();
 
     public static void main(String[] args) throws Exception {
+        ConfiguracionComprasDatosFixture.instalar();
         ServiceContext contexto = new ServiceContext();
         contexto.setScopeGroupId(1L);
         contexto.setUserId(1L);

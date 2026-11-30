@@ -135,7 +135,7 @@ for (String tipoVademecum : tiposVademecum) {
                                         <td>
                                             <% if (fila.isActual()) { %>
                                                 <portlet:actionURL var="descargarActualURL"
-                                                    windowState="<%= LiferayWindowState.MAXIMIZED.toString() %>">
+                                                    windowState="<%= LiferayWindowState.EXCLUSIVE.toString() %>">
                                                     <portlet:param name="struts_action"
                                                         value="/farmaciaospim/vademecum_admifarm" />
                                                     <portlet:param name="operacion" value="descargarActual" />
@@ -145,7 +145,7 @@ for (String tipoVademecum : tiposVademecum) {
                                             <% } %>
                                             <% if (fecha != null) { %>
                                                 <portlet:actionURL var="descargarVademecumURL"
-                                                    windowState="<%= LiferayWindowState.MAXIMIZED.toString() %>">
+                                                    windowState="<%= LiferayWindowState.EXCLUSIVE.toString() %>">
                                                     <portlet:param name="struts_action"
                                                         value="/farmaciaospim/vademecum_admifarm" />
                                                     <portlet:param name="operacion" value="descargar" />

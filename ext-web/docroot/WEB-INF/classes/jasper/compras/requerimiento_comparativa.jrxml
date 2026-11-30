@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="ISO-8859-1"?>
-<jasperReport xmlns="http://jasperreports.sourceforge.net/jasperreports" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://jasperreports.sourceforge.net/jasperreports http://jasperreports.sourceforge.net/xsd/jasperreport.xsd" name="requerimiento_comparativa" pageWidth="842" pageHeight="595" orientation="Landscape" columnWidth="802" leftMargin="20" rightMargin="20" topMargin="20" bottomMargin="20">
+<jasperReport xmlns="http://jasperreports.sourceforge.net/jasperreports" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://jasperreports.sourceforge.net/jasperreports http://jasperreports.sourceforge.net/xsd/jasperreport.xsd" name="requerimiento_comparativa" pageWidth="842" pageHeight="595" orientation="Landscape" columnWidth="802" leftMargin="20" rightMargin="20" topMargin="14" bottomMargin="14">
     <style name="Celda" isDefault="true" mode="Opaque" forecolor="#000000" backcolor="#FFFFFF" fontName="SansSerif" fontSize="9">
-        <box padding="4"><pen lineWidth="0.5" lineColor="#000000"/></box>
+        <box padding="2" topPadding="1" bottomPadding="1"><pen lineWidth="0.5" lineColor="#000000"/></box>
     </style>
     <style name="CeldaProveedor" style="Celda">
         <conditionalStyle>
@@ -35,7 +35,7 @@
         <groupExpression><![CDATA["detalle".equals($F{tipo}) ? $V{REPORT_COUNT} : Integer.valueOf(-1)]]></groupExpression>
     </group>
     <pageHeader>
-        <band height="24">
+        <band height="22">
             <textField>
                 <reportElement x="0" y="0" width="802" height="22"/>
                 <box padding="0"><pen lineWidth="0.0"/></box>
@@ -45,43 +45,43 @@
         </band>
     </pageHeader>
     <columnHeader>
-        <band height="82" splitType="Prevent">
+        <band height="58" splitType="Prevent">
             <textField>
-                <reportElement x="0" y="0" width="252" height="60" stretchType="RelativeToBandHeight"/>
+                <reportElement x="0" y="0" width="200" height="42" stretchType="RelativeToBandHeight"/>
                 <textElement verticalAlignment="Middle"><font isBold="true"/></textElement>
                 <textFieldExpression class="java.lang.String"><![CDATA["Requerimiento #" + $P{REQUERIMIENTO}]]></textFieldExpression>
             </textField>
             <staticText>
-                <reportElement x="252" y="0" width="550" height="18" backcolor="#EAD1DC"/>
+                <reportElement x="200" y="0" width="602" height="16" backcolor="#EAD1DC"/>
                 <box topPadding="2" bottomPadding="2"/>
                 <textElement textAlignment="Center" verticalAlignment="Middle"><font isBold="true"/></textElement>
                 <text><![CDATA[Proveedores]]></text>
             </staticText>
             <staticText>
-                <reportElement positionType="FixRelativeToBottom" x="0" y="60" width="210" height="22"/>
+                <reportElement positionType="FixRelativeToBottom" x="0" y="42" width="166" height="16"/>
                 <textElement verticalAlignment="Middle"><font isBold="true"/></textElement>
                 <text><![CDATA[Ítem]]></text>
             </staticText>
             <staticText>
-                <reportElement positionType="FixRelativeToBottom" x="210" y="60" width="42" height="22"/>
+                <reportElement positionType="FixRelativeToBottom" x="166" y="42" width="34" height="16"/>
                 <textElement textAlignment="Center" verticalAlignment="Middle"><font size="8" isBold="true"/></textElement>
                 <text><![CDATA[Unidad]]></text>
             </staticText>
             <frame>
-                <reportElement key="proveedor" x="252" y="18" width="550" height="64" stretchType="RelativeToBandHeight"/>
+                <reportElement key="proveedor" x="200" y="16" width="602" height="42" stretchType="RelativeToBandHeight"/>
                 <box padding="0"><pen lineWidth="0.0"/></box>
                 <textField isStretchWithOverflow="true">
-                    <reportElement x="0" y="0" width="550" height="42" backcolor="#FFFF00" stretchType="RelativeToBandHeight"/>
+                    <reportElement x="0" y="0" width="602" height="26" backcolor="#FFFF00" stretchType="RelativeToBandHeight"/>
                     <textElement textAlignment="Center" verticalAlignment="Middle"><font isBold="true"/></textElement>
                     <textFieldExpression class="java.lang.String"><![CDATA[(String)((java.util.Map)$P{PROVEEDORES}.get($P{PROVEEDOR})).get("prestador")]]></textFieldExpression>
                 </textField>
                 <staticText>
-                    <reportElement positionType="FixRelativeToBottom" x="0" y="42" width="275" height="22"/>
+                    <reportElement positionType="FixRelativeToBottom" x="0" y="26" width="301" height="16"/>
                     <textElement textAlignment="Center" verticalAlignment="Middle"><font isBold="true"/></textElement>
                     <text><![CDATA[$/ unit]]></text>
                 </staticText>
                 <staticText>
-                    <reportElement positionType="FixRelativeToBottom" x="275" y="42" width="275" height="22"/>
+                    <reportElement positionType="FixRelativeToBottom" x="301" y="26" width="301" height="16"/>
                     <textElement textAlignment="Center" verticalAlignment="Middle"><font isBold="true"/></textElement>
                     <text><![CDATA[Subtotal]]></text>
                 </staticText>
@@ -89,54 +89,56 @@
         </band>
     </columnHeader>
     <detail>
-        <band height="34" splitType="Prevent">
+        <band height="15" splitType="Prevent">
             <textField isStretchWithOverflow="true">
-                <reportElement x="0" y="0" width="210" height="34" stretchType="RelativeToBandHeight">
+                <reportElement x="0" y="0" width="166" height="15" stretchType="RelativeToBandHeight">
                     <printWhenExpression><![CDATA["detalle".equals($F{tipo})]]></printWhenExpression>
                 </reportElement>
                 <textElement verticalAlignment="Middle"/>
                 <textFieldExpression class="java.lang.String"><![CDATA[$F{etiqueta}]]></textFieldExpression>
             </textField>
             <textField isStretchWithOverflow="true">
-                <reportElement x="210" y="0" width="42" height="34" stretchType="RelativeToBandHeight">
+                <reportElement x="166" y="0" width="34" height="15" stretchType="RelativeToBandHeight">
                     <printWhenExpression><![CDATA["detalle".equals($F{tipo})]]></printWhenExpression>
                 </reportElement>
                 <textElement textAlignment="Right" verticalAlignment="Middle"/>
                 <textFieldExpression class="java.lang.String"><![CDATA[$F{unidad}]]></textFieldExpression>
             </textField>
             <textField isStretchWithOverflow="true">
-                <reportElement style="CeldaProveedor" x="0" y="0" width="252" height="34" stretchType="RelativeToBandHeight">
+                <reportElement style="CeldaProveedor" x="0" y="0" width="200" height="15" stretchType="RelativeToBandHeight">
                     <printWhenExpression><![CDATA[!"detalle".equals($F{tipo})]]></printWhenExpression>
                 </reportElement>
                 <textElement verticalAlignment="Middle"><font isBold="true"/></textElement>
                 <textFieldExpression class="java.lang.String"><![CDATA[$F{etiqueta}]]></textFieldExpression>
             </textField>
             <frame>
-                <reportElement key="proveedor" x="252" y="0" width="550" height="34" stretchType="RelativeToBandHeight"/>
+                <reportElement key="proveedor" x="200" y="0" width="602" height="15" stretchType="RelativeToBandHeight"/>
                 <box padding="0"><pen lineWidth="0.0"/></box>
                 <textField isStretchWithOverflow="true">
-                    <reportElement style="CeldaProveedor" x="0" y="0" width="275" height="34" stretchType="RelativeToBandHeight">
+                    <reportElement style="CeldaProveedor" x="0" y="0" width="301" height="15" stretchType="RelativeToBandHeight">
                         <printWhenExpression><![CDATA["detalle".equals($F{tipo})]]></printWhenExpression>
                     </reportElement>
-                    <textElement textAlignment="Right" verticalAlignment="Middle"/>
+                    <box leftPadding="0" rightPadding="1"/>
+                    <textElement textAlignment="Right" verticalAlignment="Middle"><font size="8"/></textElement>
                     <textFieldExpression class="java.lang.String"><![CDATA[$F{proveedores}.get($P{PROVEEDOR}) == null ? "" : (((String)((java.util.Map)$F{proveedores}.get($P{PROVEEDOR})).get("importe")) == null || "".equals((String)((java.util.Map)$F{proveedores}.get($P{PROVEEDOR})).get("importe")) ? "" : "$ " + new java.text.DecimalFormat("#,##0.00", new java.text.DecimalFormatSymbols(new java.util.Locale("es", "AR"))).format(new java.math.BigDecimal((String)((java.util.Map)$F{proveedores}.get($P{PROVEEDOR})).get("importe"))))]]></textFieldExpression>
                 </textField>
                 <textField isStretchWithOverflow="true">
-                    <reportElement style="CeldaProveedor" x="275" y="0" width="275" height="34" stretchType="RelativeToBandHeight">
+                    <reportElement style="CeldaProveedor" x="301" y="0" width="301" height="15" stretchType="RelativeToBandHeight">
                         <printWhenExpression><![CDATA["detalle".equals($F{tipo})]]></printWhenExpression>
                     </reportElement>
-                    <textElement textAlignment="Right" verticalAlignment="Middle"/>
+                    <box leftPadding="0" rightPadding="1"/>
+                    <textElement textAlignment="Right" verticalAlignment="Middle"><font size="8"/></textElement>
                     <textFieldExpression class="java.lang.String"><![CDATA[$F{proveedores}.get($P{PROVEEDOR}) == null ? "" : (((String)((java.util.Map)$F{proveedores}.get($P{PROVEEDOR})).get("subtotal")) == null || "".equals((String)((java.util.Map)$F{proveedores}.get($P{PROVEEDOR})).get("subtotal")) ? "" : "$ " + new java.text.DecimalFormat("#,##0.00", new java.text.DecimalFormatSymbols(new java.util.Locale("es", "AR"))).format(new java.math.BigDecimal((String)((java.util.Map)$F{proveedores}.get($P{PROVEEDOR})).get("subtotal"))))]]></textFieldExpression>
                 </textField>
                 <textField isStretchWithOverflow="true">
-                    <reportElement style="CeldaProveedor" x="0" y="0" width="550" height="34" stretchType="RelativeToBandHeight">
+                    <reportElement style="CeldaProveedor" x="0" y="0" width="602" height="15" stretchType="RelativeToBandHeight">
                         <printWhenExpression><![CDATA["resumen".equals($F{tipo}) || "total".equals($F{tipo})]]></printWhenExpression>
                     </reportElement>
                     <textElement textAlignment="Right" verticalAlignment="Middle"/>
                     <textFieldExpression class="java.lang.String"><![CDATA[!("resumen".equals($F{tipo}) || "total".equals($F{tipo})) || $F{proveedores}.get($P{PROVEEDOR}) == null ? "" : ("total".equals($F{tipo}) && "true".equals((String)((java.util.Map)$F{proveedores}.get($P{PROVEEDOR})).get("incompleto")) ? "Parcial: " : "") + (((String)((java.util.Map)$F{proveedores}.get($P{PROVEEDOR})).get("valor")) == null || "".equals((String)((java.util.Map)$F{proveedores}.get($P{PROVEEDOR})).get("valor")) ? "" : "$ " + new java.text.DecimalFormat("#,##0.00", new java.text.DecimalFormatSymbols(new java.util.Locale("es", "AR"))).format(new java.math.BigDecimal((String)((java.util.Map)$F{proveedores}.get($P{PROVEEDOR})).get("valor"))))]]></textFieldExpression>
                 </textField>
                 <textField isStretchWithOverflow="true">
-                    <reportElement style="CeldaProveedor" x="0" y="0" width="550" height="34" stretchType="RelativeToBandHeight">
+                    <reportElement style="CeldaProveedor" x="0" y="0" width="602" height="15" stretchType="RelativeToBandHeight">
                         <printWhenExpression><![CDATA["condicion".equals($F{tipo}) || "dictamen".equals($F{tipo})]]></printWhenExpression>
                     </reportElement>
                     <textElement textAlignment="Center" verticalAlignment="Middle"><font isBold="true"/></textElement>
@@ -146,9 +148,9 @@
         </band>
     </detail>
     <pageFooter>
-        <band height="30">
+        <band height="24">
             <staticText>
-                <reportElement x="0" y="2" width="802" height="28"/>
+                <reportElement x="0" y="2" width="802" height="22"/>
                 <box padding="0"><pen lineWidth="0.0"/></box>
                 <textElement><font size="8"/></textElement>
                 <text><![CDATA[Unidad: cantidad adjudicada cuando hay una oferta ganadora desglosada. En los demás casos, cantidad solicitada.

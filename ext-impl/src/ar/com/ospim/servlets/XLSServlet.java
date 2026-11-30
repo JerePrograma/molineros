@@ -861,6 +861,8 @@ public class XLSServlet extends HttpServlet {
 				tercerizadoraNombre = "MONOTRIBUTO";
 			}else if ("MCE".equalsIgnoreCase(tercerizadora)) {
 				tercerizadoraNombre = "MOLINEROS POR CES";
+			}else if ("MAV".equalsIgnoreCase(tercerizadora)) {
+				tercerizadoraNombre = "MOLINEROS POR AVALIAN";
 			}
 			String periodo = ParamUtil.getString(req, "periodo") + ".xls";
 			wb = ReporteDebitosaTercerizadorasExcel.generaReporte(req, res);

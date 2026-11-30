@@ -3,7 +3,7 @@ ALTER TABLE compras.requerimiento_reclamo_prestacional ADD PRIMARY KEY (id_reque
  ADD UNIQUE (id_reclamo_prestacional), ADD token_reserva varchar(100),
  ADD reserva_fecha timestamp, ADD ultimo_error text, ADD alta_fecha timestamp DEFAULT now(),
  ADD alta_usr varchar(100), ADD modi_fecha timestamp, ADD modi_usr varchar(100);
-ALTER TABLE compras.requerimiento_detalle ADD modi_fecha timestamp, ADD modi_usr varchar(100), ADD alta_fecha timestamp DEFAULT now();
+ALTER TABLE compras.requerimiento_detalle ADD modi_fecha timestamp, ADD modi_usr varchar(100), ADD alta_fecha timestamp DEFAULT now(), ADD baja_usr varchar(100);
 ALTER TABLE compras.requerimiento_presupuesto ADD id_requerimiento_presupuesto serial PRIMARY KEY,
  ADD modi_fecha timestamp, ADD modi_usr varchar(100);
 ALTER TABLE autorizaciones.reclamos_prestacionales ADD baja_usr varchar(100);
@@ -11,9 +11,11 @@ CREATE TABLE compras.requerimiento_orden_compra (
  id_orden_compra serial PRIMARY KEY, id_requerimiento integer, id_reclamo_prestacional integer
 );
 CREATE TABLE public.system_config (id varchar PRIMARY KEY, valor varchar);
-INSERT INTO public.system_config VALUES ('COMPRAS_ESTADOS_IDS','A_COTIZAR=2;COTIZADO=3;RECLAMO_RP=4');
+INSERT INTO public.system_config VALUES ('COMPRAS_ESTADOS_IDS','PENDIENTE=1;A_COTIZAR=2;COTIZADO=3;RECLAMO_RP=4;ORDEN_COMPRA=5;PARA_AUTORIZAR=6;AUTORIZADO=7;ANULADO=99');
 CREATE FUNCTION compras.listar_estados_requerimiento() RETURNS TABLE(id integer, descripcion varchar)
-LANGUAGE sql AS $$SELECT * FROM (VALUES (2,'A COTIZAR'::varchar),(3,'COTIZADO'::varchar),(4,'RECLAMO (RP)'::varchar)) s$$;
+LANGUAGE sql AS $$SELECT * FROM (VALUES
+ (1,'PENDIENTE'::varchar),(2,'A COTIZAR'),(3,'COTIZADO'),(4,'RECLAMO (RP)'),
+ (5,'ORDEN DE COMPRA'),(6,'PARA AUTORIZAR'),(7,'AUTORIZADO'),(99,'ANULADO')) s$$;
 CREATE FUNCTION compras.bloquear_requerimiento_reclamo_prestacional(integer) RETURNS void
 LANGUAGE sql AS $$SELECT pg_advisory_xact_lock(60001,$1)$$;
 -- Contrato efectivo de la rutina legacy auditada en QA el 2026-11-02.
@@ -109,3 +111,16 @@ INSERT INTO compras.requerimiento_reclamo_prestacional
  (id_requerimiento,id_reclamo_prestacional,estado,baja_fecha,baja_usr,alta_usr)
  SELECT 15,id,'BAJA',baja_fecha,baja_usr,'alta_fixture' FROM autorizaciones.reclamos_prestacionales WHERE id=1515;
 UPDATE compras.requerimiento SET estado=4 WHERE id_requerimiento=15;
+
+-- Ciclos ya vinculados en cada estado antes de instalar el validador de cabecera.
+INSERT INTO compras.requerimiento (id_requerimiento,estado,id_sector,afiliado_cuil_titular,afiliado_int)
+ SELECT 30+id,id,1,'00000000000',0 FROM compras.listar_estados_requerimiento();
+INSERT INTO autorizaciones.reclamos_prestacionales(id)
+ SELECT 30000+id FROM compras.listar_estados_requerimiento();
+INSERT INTO compras.requerimiento_reclamo_prestacional(id_requerimiento,id_reclamo_prestacional,estado,alta_usr)
+ SELECT 30+id,30000+id,'VINCULADO','alta_fixture' FROM compras.listar_estados_requerimiento();
+INSERT INTO compras.requerimiento_detalle (id_detalle,id_requerimiento,cantidad)
+ SELECT 3000+id,30+id,7 FROM compras.listar_estados_requerimiento();
+-- Dos lineas extra para distinguir la omision del ganador de una baja manual.
+INSERT INTO compras.requerimiento_detalle (id_detalle,id_requerimiento,cantidad,baja_fecha,baja_usr)
+ VALUES (3102,32,3,NULL,NULL),(3202,32,4,'2026-01-10','baja_manual');

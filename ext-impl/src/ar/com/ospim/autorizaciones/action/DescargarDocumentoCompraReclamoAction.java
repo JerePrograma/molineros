@@ -1,9 +1,7 @@
 package ar.com.ospim.autorizaciones.action;
 
-import ar.com.ospim.autorizaciones.beans.ReclamoPrestacional;
-import ar.com.ospim.autorizaciones.services.ReclamosPrestacionesServiceUtil;
-import ar.com.ospim.autorizaciones.services.WebKeysAutorizaciones;
 import ar.com.ospim.compras.WebKeysCompras;
+import ar.com.ospim.compras.requerimientos.action.RespuestaDocumentoCompraUtil;
 import ar.com.ospim.compras.requerimientos.beans.RequerimientoCompraPedidoCotizacion;
 import ar.com.ospim.compras.requerimientos.beans.RequerimientoCompraPresupuesto;
 import ar.com.ospim.compras.requerimientos.beans.RequerimientoCompraReclamoPrestacional;
@@ -11,12 +9,11 @@ import ar.com.ospim.compras.requerimientos.documentos.DocumentoLibraryComprasHel
 import ar.com.ospim.compras.requerimientos.helper.RequerimientoCompraReclamoPrestacionalHelper;
 import ar.com.ospim.compras.requerimientos.service.BusquedaRequerimientoCompraServiceUtil;
 import ar.com.ospim.compras.requerimientos.service.RequerimientoCompraReclamoPrestacionalServiceUtil;
-import ar.com.ospim.util.PermissionUtil;
 
 import com.liferay.portal.kernel.log.Log;
 import com.liferay.portal.kernel.log.LogFactoryUtil;
 import com.liferay.portal.kernel.util.ParamUtil;
-import com.liferay.portal.model.User;
+import com.liferay.portal.security.auth.PrincipalException;
 import com.liferay.portal.security.permission.ActionKeys;
 import com.liferay.portal.struts.ActionConstants;
 import com.liferay.portal.struts.PortletAction;
@@ -26,13 +23,10 @@ import com.liferay.portal.util.WebKeys;
 import com.liferay.portlet.documentlibrary.model.DLFileEntry;
 import com.liferay.portlet.documentlibrary.service.DLFileEntryLocalServiceUtil;
 import com.liferay.portlet.documentlibrary.service.permission.DLFileEntryPermission;
-import com.liferay.util.servlet.ServletResponseUtil;
 
 import org.apache.struts.action.ActionForm;
 import org.apache.struts.action.ActionMapping;
 
-import java.io.ByteArrayInputStream;
-import java.io.InputStream;
 import java.util.List;
 import java.util.Locale;
 
@@ -57,21 +51,19 @@ public class DescargarDocumentoCompraReclamoAction
             ActionResponse actionResponse)
             throws Exception {
 
-        InputStream input = null;
-
         int idReclamoPrestacional = 0;
         int idRequerimientoPresupuesto = 0;
         String tipoDocumentoCompra = "";
 
         try {
-            User user =
-                    PortalUtil.getUser(
-                            actionRequest
-                    );
-
-            validarPermisoReclamoPrestacional(
-                    user
-            );
+            ThemeDisplay themeDisplay = (ThemeDisplay) actionRequest.getAttribute(WebKeys.THEME_DISPLAY);
+            if (themeDisplay == null) {
+                throw new PrincipalException();
+            }
+            boolean requierePermisoIndividual = RequerimientoCompraReclamoPrestacionalHelper
+                    .requierePermisoIndividualReclamo(PortalUtil.getUser(actionRequest),
+                            themeDisplay.getScopeGroupId(), themeDisplay.getCompanyId(),
+                            themeDisplay.getPermissionChecker());
 
             idReclamoPrestacional =
                     ParamUtil.getInteger(
@@ -140,12 +132,9 @@ public class DescargarDocumentoCompraReclamoAction
                     idReclamoPrestacional
             );
 
-            validarReclamoPersistido(
-                    idReclamoPrestacional
-            );
-
-            int idRequerimientoCompra =
-                    relacion.getIdRequerimientoCompra();
+            int idRequerimientoCompra = relacion.getIdRequerimientoCompra();
+            new RequerimientoCompraReclamoPrestacionalHelper().validarVinculoDocumentoVigente(
+                    idRequerimientoCompra, idReclamoPrestacional);
 
             if (esComparativa) {
                 descargarComparativa(
@@ -155,12 +144,8 @@ public class DescargarDocumentoCompraReclamoAction
             }
 
             if (esPedidoCotizacion) {
-                descargarPedidoCotizacion(
-                        actionRequest,
-                        actionResponse,
-                        idRequerimientoCompra,
-                        idReclamoPrestacional
-                );
+                descargarPedidoCotizacion(actionRequest, actionResponse, idRequerimientoCompra,
+                        idReclamoPrestacional, themeDisplay, requierePermisoIndividual);
 
                 return;
             }
@@ -175,18 +160,6 @@ public class DescargarDocumentoCompraReclamoAction
                     documento,
                     idRequerimientoCompra
             );
-
-            ThemeDisplay themeDisplay =
-                    (ThemeDisplay)
-                            actionRequest.getAttribute(
-                                    WebKeys.THEME_DISPLAY
-                            );
-
-            if (themeDisplay == null) {
-                throw new Exception(
-                        "No se pudo determinar el contexto del portal."
-                );
-            }
 
             DLFileEntry entry =
                     DLFileEntryLocalServiceUtil
@@ -225,13 +198,10 @@ public class DescargarDocumentoCompraReclamoAction
                 );
             }
 
-            DLFileEntryPermission.check(
-                    themeDisplay.getPermissionChecker(),
-                    entry.getFolderId(),
-                    entry.getName(),
-                    ActionKeys.VIEW
-            );
-
+            if (requierePermisoIndividual) {
+                DLFileEntryPermission.check(themeDisplay.getPermissionChecker(),
+                        entry.getFolderId(), entry.getName(), ActionKeys.VIEW);
+            }
             String nombreDescarga =
                     validarNombreDescarga(
                             documento.getNombreOriginal()
@@ -254,11 +224,6 @@ public class DescargarDocumentoCompraReclamoAction
                             contenido
                     );
 
-            input =
-                    new ByteArrayInputStream(
-                            contenido
-                    );
-
             HttpServletResponse response =
                     PortalUtil.getHttpServletResponse(
                             actionResponse
@@ -270,15 +235,15 @@ public class DescargarDocumentoCompraReclamoAction
                 );
             }
 
+            RequerimientoCompraPresupuesto vigente = resolverDocumentoAutorizado(
+                    idRequerimientoCompra, idRequerimientoPresupuesto);
+            validarDocumento(vigente, idRequerimientoCompra);
+            if (!DocumentoLibraryComprasHelper.coincideIdentidadAsociacionDocumento(vigente, entry)) {
+                throw new IllegalStateException("El documento del RP cambio durante la lectura.");
+            }
             new RequerimientoCompraReclamoPrestacionalHelper().validarVinculoDocumentoVigente(
                     idRequerimientoCompra, idReclamoPrestacional);
-            ServletResponseUtil.sendFile(
-                    response,
-                    nombreDescarga,
-                    input,
-                    contenido.length,
-                    contentType
-            );
+            RespuestaDocumentoCompraUtil.enviar(response, contenido, contentType, nombreDescarga, false);
 
             setForward(
                     actionRequest,
@@ -301,10 +266,6 @@ public class DescargarDocumentoCompraReclamoAction
                     actionResponse
             );
 
-        } finally {
-            ServletResponseUtil.cleanUp(
-                    input
-            );
         }
     }
 
@@ -520,28 +481,6 @@ public class DescargarDocumentoCompraReclamoAction
         }
     }
 
-    private void validarReclamoPersistido(
-            int idReclamoPrestacional)
-            throws Exception {
-
-        ReclamoPrestacional reclamo =
-                ReclamosPrestacionesServiceUtil
-                        .getReclamoPrestacional(
-                                idReclamoPrestacional
-                        );
-
-        if (reclamo == null
-                || reclamo.getId_reclamo()
-                != idReclamoPrestacional
-                || reclamo.getBaja_fecha() != null) {
-
-            throw new Exception(
-                    "El Reclamo Prestacional informado "
-                            + "no existe o no esta activo."
-            );
-        }
-    }
-
     private boolean tieneId(
             RequerimientoCompraPresupuesto documento,
             int idRequerimientoPresupuesto) {
@@ -578,41 +517,6 @@ public class DescargarDocumentoCompraReclamoAction
         return nombre;
     }
 
-    private void validarPermisoReclamoPrestacional(
-            User user)
-            throws Exception {
-
-        if (user == null) {
-            throw new Exception(
-                    "No se pudo determinar el usuario actual."
-            );
-        }
-
-        boolean permitido =
-                PermissionUtil.userContainsRole(
-                        user,
-                        WebKeysAutorizaciones
-                                .ROL_ABM_RECLAM_PREST
-                )
-                        || PermissionUtil.userContainsRole(
-                        user,
-                        WebKeysAutorizaciones
-                                .ROL_CONSULTA_RECLAMOS_PRESTACIONALES
-                )
-                        || PermissionUtil.userContainsRole(
-                        user,
-                        WebKeysAutorizaciones
-                                .ROL_REABRIR_RECLAMO_PRESTACIONAL
-                );
-
-        if (!permitido) {
-            throw new Exception(
-                    "No posee permisos para consultar "
-                            + "documentos del Reclamo Prestacional."
-            );
-        }
-    }
-
     protected boolean isCheckMethodOnProcessAction() {
         return false;
     }
@@ -629,9 +533,9 @@ public class DescargarDocumentoCompraReclamoAction
         }
 
         byte[] contenido = new RequerimientoCompraReclamoPrestacionalHelper()
-                .consultarComparativaVinculada(idRequerimientoCompra, idReclamoPrestacional,
+                .consultarComparativaDesdeReclamo(idRequerimientoCompra, idReclamoPrestacional,
                         themeDisplay.getScopeGroupId(), themeDisplay.getCompanyId(),
-                        themeDisplay.getPermissionChecker());
+                        themeDisplay.getPermissionChecker(), PortalUtil.getUser(actionRequest));
         String nombreDescarga = validarNombreDescarga(idReclamoPrestacional
                 + "-ComparativaCompra_" + idRequerimientoCompra + ".pdf");
         validarContenidoPdf(contenido, nombreDescarga);
@@ -641,12 +545,7 @@ public class DescargarDocumentoCompraReclamoAction
             throw new Exception("No se pudo preparar la respuesta de descarga.");
         }
 
-        response.setContentType("application/pdf");
-        response.setHeader("Content-Disposition", "attachment; filename=\"" + nombreDescarga + "\"");
-        response.setHeader("Cache-Control", "private, no-store, no-cache, must-revalidate");
-        response.setHeader("Pragma", "no-cache");
-        response.setDateHeader("Expires", 0L);
-        ServletResponseUtil.write(response, contenido);
+        RespuestaDocumentoCompraUtil.enviar(response, contenido, "application/pdf", nombreDescarga, false);
         setForward(actionRequest, ActionConstants.COMMON_NULL);
     }
 
@@ -654,134 +553,105 @@ public class DescargarDocumentoCompraReclamoAction
             ActionRequest actionRequest,
             ActionResponse actionResponse,
             int idRequerimientoCompra,
-            int idReclamoPrestacional)
+            int idReclamoPrestacional, ThemeDisplay themeDisplay, boolean requierePermisoIndividual)
             throws Exception {
 
-        InputStream input =
-                null;
+        RequerimientoCompraPedidoCotizacion pedido =
+                BusquedaRequerimientoCompraServiceUtil
+                        .getPedidoCotizacionAdjudicado(
+                                idRequerimientoCompra
+                        );
 
-        try {
-            RequerimientoCompraPedidoCotizacion pedido =
-                    BusquedaRequerimientoCompraServiceUtil
-                            .getPedidoCotizacionAdjudicado(
-                                    idRequerimientoCompra
-                            );
+        validarPedidoCotizacion(
+                pedido,
+                idRequerimientoCompra
+        );
 
-            validarPedidoCotizacion(
-                    pedido,
-                    idRequerimientoCompra
-            );
+        DLFileEntry entry =
+                DLFileEntryLocalServiceUtil
+                        .getDLFileEntry(
+                                pedido
+                                        .getDlFileEntryId()
+                                        .longValue()
+                        );
 
-            ThemeDisplay themeDisplay =
-                    (ThemeDisplay)
-                            actionRequest.getAttribute(
-                                    WebKeys.THEME_DISPLAY
-                            );
-
-            if (themeDisplay == null) {
-                throw new Exception(
-                        "No se pudo determinar "
-                                + "el contexto del portal."
+        DocumentoLibraryComprasHelper
+                .validarIdentidadAsociacionDocumento(
+                        pedido
                 );
-            }
 
-            DLFileEntry entry =
-                    DLFileEntryLocalServiceUtil
-                            .getDLFileEntry(
-                                    pedido
-                                            .getDlFileEntryId()
-                                            .longValue()
-                            );
+        if (entry == null
+                || entry.getCompanyId()
+                != themeDisplay.getCompanyId()
+                || !DocumentoLibraryComprasHelper
+                .coincideIdentidadAsociacionDocumento(
+                        pedido,
+                        entry
+                )) {
 
-            DocumentoLibraryComprasHelper
-                    .validarIdentidadAsociacionDocumento(
-                            pedido
-                    );
-
-            if (entry == null
-                    || entry.getCompanyId()
-                    != themeDisplay.getCompanyId()
-                    || !DocumentoLibraryComprasHelper
-                    .coincideIdentidadAsociacionDocumento(
-                            pedido,
-                            entry
-                    )) {
-
-                throw new Exception(
-                        "La identidad del pedido de cotizacion "
-                                + "no coincide con Document Library."
-                );
-            }
-
-            if (entry.getGroupId()
-                    != themeDisplay.getScopeGroupId()) {
-
-                throw new Exception(
-                        "El pedido de cotizacion "
-                                + "no pertenece al sitio actual."
-                );
-            }
-
-            DLFileEntryPermission.check(
-                    themeDisplay.getPermissionChecker(),
-                    entry.getFolderId(),
-                    entry.getName(),
-                    ActionKeys.VIEW
-            );
-
-            String nombreDescarga =
-                    validarNombreDescarga(
-                            pedido.getNombreOriginal()
-                    );
-
-            byte[] contenido =
-                    DocumentoLibraryComprasHelper
-                            .leerContenidoDocumentLibrary(
-                                    entry
-                            );
-
-            validarContenidoPdf(
-                    contenido,
-                    nombreDescarga
-            );
-
-            input =
-                    new ByteArrayInputStream(
-                            contenido
-                    );
-
-            HttpServletResponse response =
-                    PortalUtil.getHttpServletResponse(
-                            actionResponse
-                    );
-
-            if (response == null) {
-                throw new Exception(
-                        "No se pudo preparar "
-                                + "la respuesta de descarga."
-                );
-            }
-
-            new RequerimientoCompraReclamoPrestacionalHelper().validarVinculoDocumentoVigente(
-                    idRequerimientoCompra, idReclamoPrestacional);
-            ServletResponseUtil.sendFile(
-                    response,
-                    nombreDescarga,
-                    input,
-                    contenido.length,
-                    "application/pdf"
-            );
-
-            setForward(
-                    actionRequest,
-                    ActionConstants.COMMON_NULL
-            );
-
-        } finally {
-            ServletResponseUtil.cleanUp(
-                    input
+            throw new Exception(
+                    "La identidad del pedido de cotizacion "
+                            + "no coincide con Document Library."
             );
         }
+
+        if (entry.getGroupId()
+                != themeDisplay.getScopeGroupId()) {
+
+            throw new Exception(
+                    "El pedido de cotizacion "
+                            + "no pertenece al sitio actual."
+            );
+        }
+
+        if (requierePermisoIndividual) {
+            DLFileEntryPermission.check(themeDisplay.getPermissionChecker(),
+                    entry.getFolderId(), entry.getName(), ActionKeys.VIEW);
+        }
+        String nombreDescarga =
+                validarNombreDescarga(
+                        pedido.getNombreOriginal()
+                );
+
+        byte[] contenido =
+                DocumentoLibraryComprasHelper
+                        .leerContenidoDocumentLibrary(
+                                entry
+                        );
+
+        validarContenidoPdf(
+                contenido,
+                nombreDescarga
+        );
+
+        HttpServletResponse response =
+                PortalUtil.getHttpServletResponse(
+                        actionResponse
+                );
+
+        if (response == null) {
+            throw new Exception(
+                    "No se pudo preparar "
+                            + "la respuesta de descarga."
+            );
+        }
+
+        RequerimientoCompraPedidoCotizacion vigente =
+                BusquedaRequerimientoCompraServiceUtil.getPedidoCotizacionAdjudicado(idRequerimientoCompra);
+        validarPedidoCotizacion(vigente, idRequerimientoCompra);
+        if (!pedido.getIdPrestador().equals(vigente.getIdPrestador())
+                || !pedido.getIntento().equals(vigente.getIntento())
+                || !DocumentoLibraryComprasHelper.coincideIdentidadAsociacionDocumento(vigente, entry)) {
+            throw new IllegalStateException("El pedido adjudicado del RP cambio durante la lectura.");
+        }
+        new RequerimientoCompraReclamoPrestacionalHelper().validarVinculoDocumentoVigente(
+                idRequerimientoCompra, idReclamoPrestacional);
+        RespuestaDocumentoCompraUtil.enviar(response, contenido, "application/pdf", nombreDescarga, false);
+
+        setForward(
+                actionRequest,
+                ActionConstants.COMMON_NULL
+        );
     }
 
     private void validarPedidoCotizacion(

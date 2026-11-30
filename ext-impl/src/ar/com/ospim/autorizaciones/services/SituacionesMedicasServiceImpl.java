@@ -447,6 +447,7 @@ public boolean tieneDiabetesVigente(
             "Error verificando diabetes vigente",
             e
         );
+        throw new SystemException(e);
 
     } finally {
         ConnectionHelper.cerrar(stmt, con);

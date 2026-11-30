@@ -1,6 +1,7 @@
 package ar.com.ospim.compras.requerimientos.action;
 
 import ar.com.ospim.compras.requerimientos.helper.ConfiguracionComprasHelper;
+import ar.com.ospim.compras.requerimientos.helper.ExportarRequerimientosCompraHelper;
 
 import ar.com.ospim.afiliados.beans.Afiliado;
 import ar.com.ospim.afiliados.services.BusquedaAfiliadoServiceUtil;
@@ -259,29 +260,7 @@ public class VerRequerimientoCompraAction extends PortletAction {
             );
         }
 
-        boolean permitido =
-                PermissionUtil.userContainsRole(
-                        user,
-                        ConfiguracionComprasHelper.getRolViewCompras()
-                )
-                        || PermissionUtil.userContainsRole(
-                        user,
-                        ConfiguracionComprasHelper.getRolAbmCompras()
-                )
-                        || PermissionUtil.userContainsRole(
-                        user,
-                        ConfiguracionComprasHelper.getRolCotizarCompras()
-                )
-                        || PermissionUtil.userContainsRole(
-                        user,
-                        ConfiguracionComprasHelper.getRolAutorizarCompras()
-                )
-                        || PermissionUtil.userContainsRole(
-                        user,
-                        ConfiguracionComprasHelper.getRolAnularCompras()
-                );
-
-        if (!permitido) {
+        if (!ExportarRequerimientosCompraHelper.puedeConsultar(user)) {
             throw new Exception(
                     "No posee permisos para consultar requerimientos de compras."
             );

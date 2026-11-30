@@ -705,6 +705,13 @@ public class RequerimientoCompraDetalle {
         ) >= 0;
     }
 
+    /** Los detalles omitidos conservan su fila. El total puede ser nulo en datos anteriores. */
+    public boolean sinCantidadAdjudicada() {
+        return cantidad != null && cantidad.intValue() == 0
+                && precioUnitarioEstimado != null && precioUnitarioEstimado.signum() == 0
+                && (precioTotalEstimado == null || precioTotalEstimado.signum() == 0);
+    }
+
     public boolean estaCompletoParaCarga() {
         return cantidad != null
                 && cantidad.intValue() > 0

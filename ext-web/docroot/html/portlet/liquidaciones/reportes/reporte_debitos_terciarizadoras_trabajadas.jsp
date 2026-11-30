@@ -365,6 +365,7 @@
                         <option value="CEM" <%= "CEM".equals(ptwTerc) ? "selected" : "" %>>CEMIC</option>
                         <option value="MIM" <%= "MIM".equals(ptwTerc) ? "selected" : "" %>>IMESA</option>
                         <option value="MON" <%= "MON".equals(ptwTerc) ? "selected" : "" %>>MONOTRIBUTO</option>
+                        <option value="MAV" <%= "MAV".equals(ptwTerc) ? "selected" : "" %>>MOLINEROS POR AVALIAN</option>
                     </select>
                 </td>
 
@@ -621,6 +622,7 @@
                         <option value="CEM" <%= "CEM".equals(ptpTerc) ? "selected" : "" %>>CEMIC</option>
                         <option value="MIM" <%= "MIM".equals(ptpTerc) ? "selected" : "" %>>IMESA</option>
                         <option value="MON" <%= "MON".equals(ptpTerc) ? "selected" : "" %>>MONOTRIBUTO</option>
+                        <option value="MAV" <%= "MAV".equals(ptwTerc) ? "selected" : "" %>>MOLINEROS POR AVALIAN</option>
                     </select>
                 </td>
 

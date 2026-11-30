@@ -7290,6 +7290,10 @@
 				type="ar.com.ospim.compras.requerimientos.action.DescargarOrdenMedicaCompraAction" />
 
 		<action
+				path="/compras/descargar_presupuesto"
+				type="ar.com.ospim.compras.requerimientos.action.DescargarPresupuestoCompraAction" />
+
+		<action
 				path="/compras/tiene_situacion_medica_vigente"
 				type="ar.com.ospim.compras.requerimientos.action.TieneSituacionMedicaVigenteCompraAction" />
 

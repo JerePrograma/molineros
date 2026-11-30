@@ -7,6 +7,7 @@ import java.util.UUID;
 
 import javax.portlet.ActionRequest;
 import javax.portlet.PortletSession;
+import javax.portlet.PortletRequest;
 import javax.portlet.RenderRequest;
 
 public final class RequerimientoCompraGuardadoToken {
@@ -27,8 +28,11 @@ public final class RequerimientoCompraGuardadoToken {
             return;
         }
 
-        String token =
-                UUID.randomUUID().toString();
+        request.setAttribute(ATRIBUTO, emitir(request));
+    }
+
+    static String emitir(PortletRequest request) {
+        String token = UUID.randomUUID().toString();
 
         PortletSession session =
                 request.getPortletSession();
@@ -61,10 +65,7 @@ public final class RequerimientoCompraGuardadoToken {
             );
         }
 
-        request.setAttribute(
-                ATRIBUTO,
-                token
-        );
+        return token;
     }
 
     public static void consumir(

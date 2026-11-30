@@ -16,6 +16,10 @@ public class BusquedaRequerimientoCompraServiceUtil {
         if (con != esperada) throw new IllegalStateException("Otra conexion en lectura.");
         lecturas++;
     }
+    public static String getHuellaPreparacionAutorizacion(Connection con, int id) {
+        verificar(con);
+        return "huella-fixture-" + id;
+    }
     public static boolean existeRequerimientoDuplicado(Connection con, String cuil,
             int inte, int prestacion, java.util.Date fecha, int excluir) {
         verificar(con); return false;

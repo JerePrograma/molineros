@@ -217,13 +217,42 @@ if (fechaNacimientoAfil == null) {
 					<%	}	%>
 				</select>
 			</td>
-			<td colspan="2" ><label><liferay-ui:message key="tieneAntJud" />:</label>&nbsp;
-				<select name="<portlet:namespace/>tiene_antecedentes_judiciales">
-					<option value="0"
-						<%= afiliado != null && afiliado.getTieneAntecedentesJudiciales()==0 ? "selected" : ""  %>>No</option>
-					<option value="1"
-						<%= afiliado != null && afiliado.getTieneAntecedentesJudiciales()==1 ? "selected" : ""  %>>Si</option>
-			</select>
+			<td colspan="2">
+			    <label><liferay-ui:message key="tieneAntJud" />:</label>&nbsp;
+			
+			    <select name="<portlet:namespace/>tiene_antecedentes_judiciales"
+			            id="<portlet:namespace/>tiene_antecedentes_judiciales"
+			            onchange="<portlet:namespace/>actualizarTipoAntecedente();">
+			
+			        <option value="0"
+			            <%= afiliado == null || afiliado.getTieneAntecedentesJudiciales()==0 ? "selected" : "" %>>No</option>
+			
+			        <option value="1"
+			            <%= afiliado != null && afiliado.getTieneAntecedentesJudiciales()==1 ? "selected" : "" %>>Si</option>
+			    </select>
+			
+			    <select name="<portlet:namespace/>tipo_antecedente_judicial"
+			            id="<portlet:namespace/>tipo_antecedente_judicial"
+			            style="margin-left: 10px;">
+			
+			        <option value="">Seleccione un tipo</option>
+			
+			        <option value="1"
+			            <%= afiliado != null && Integer.valueOf(1).equals(afiliado.getTipoAntecedenteJudicial()) ? "selected" : "" %>>
+			            Amparo
+			        </option>
+			
+			        <option value="5"
+			            <%= afiliado != null && Integer.valueOf(5).equals(afiliado.getTipoAntecedenteJudicial()) ? "selected" : "" %>>
+			            Carta Documento/Nota
+			        </option>
+			
+			        <option value="6"
+			            <%= afiliado != null && Integer.valueOf(6).equals(afiliado.getTipoAntecedenteJudicial()) ? "selected" : "" %>>
+			            Expediente SSS
+			        </option>
+			
+			    </select>
 			</td>
 		</tr>
 		<tr>
@@ -524,5 +553,34 @@ if (fechaNacimientoAfil == null) {
 		});
 		return respuesta;
 	}
+	
+	function <portlet:namespace/>validarAntecedenteJudicial() {
+
+	    var tieneAntecedentes = jQuery(
+	        '#<portlet:namespace/>tiene_antecedentes_judiciales'
+	    ).val();
+
+	    var tipo = jQuery(
+	        '#<portlet:namespace/>tipo_antecedente_judicial'
+	    ).val();
+
+	    if (tieneAntecedentes == "1"
+	            && tipo != "1" && tipo != "5" && tipo != "6") {
+
+	        alert("Debe seleccionar un tipo de antecedente judicial");
+
+	        jQuery(
+	            '#<portlet:namespace/>tipo_antecedente_judicial'
+	        ).focus();
+
+	        return false;
+	    }
+
+	    return true;
+	}
+
+	jQuery(document).ready(function() {
+	    <portlet:namespace/>actualizarTipoAntecedente();
+	});
 	
 </script>

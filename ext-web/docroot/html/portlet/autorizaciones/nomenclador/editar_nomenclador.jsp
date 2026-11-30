@@ -49,7 +49,8 @@
 					    if(tnom.getId_tipo_nomenclador() == 1 || tnom.getId_tipo_nomenclador() == 6 ||
 					    		tnom.getId_tipo_nomenclador() == 3 || tnom.getId_tipo_nomenclador() == 9 || tnom.getId_tipo_nomenclador() == 10
 					    		|| tnom.getId_tipo_nomenclador() == 11 || tnom.getId_tipo_nomenclador() == 12
-					    				|| tnom.getId_tipo_nomenclador() == 14 || "view".equalsIgnoreCase(accion) ){ %>
+					    				|| tnom.getId_tipo_nomenclador() == 14 || tnom.getId_tipo_nomenclador() == 15
+					    				|| "view".equalsIgnoreCase(accion) ){ %>
 								<option value="<%= tnom.getId_tipo_nomenclador()%>"
 								<%if(tnom.getId_tipo_nomenclador()== nomenclador.getId_tipo_nomenclador()){%> selected="selected" <% } %>>
 								<%=tnom.getDescripcion()%></option>
@@ -119,6 +120,8 @@
 	  	    <%if(nomenclador.isPlanBasico() ){%> checked="checked" <% } %>>Plan B&aacutesico</td>
 	  	  <td><input type="checkbox"  name="<portlet:namespace />enviarWSTercerizadora" id="<portlet:namespace />enviarWSTercerizadora" 
 	  	    <%if(nomenclador.isEnviarWSTercerizadora() ){%> checked="checked" <% } %>>Enviar a Tercerizadora</td> 	
+	      <td><input type="checkbox" name="<portlet:namespace />diabetes" id="<portlet:namespace />diabetes"
+	      	<%if(nomenclador.isDiabetes()){%> checked="checked" <% } %>>Diabetes</td>
 	      <td colspan="1">&nbsp;</td>
 	    </tr>
 	  </table>

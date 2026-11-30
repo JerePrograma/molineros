@@ -53,6 +53,8 @@ public class Nomenclador implements Serializable{
 	private Integer cantidadHasta;
 	private Integer cantidadCorrecta;
 	
+	private boolean diabetes;
+	
 	public static Nomenclador getMapping(ResultSet rs) throws SQLException {
 		
 		Nomenclador nome = new Nomenclador();
@@ -97,6 +99,7 @@ public class Nomenclador implements Serializable{
 		nome.setPlanBasico(rs.getBoolean("plan_basico"));
 		
 		nome.setEnviarWSTercerizadora(rs.getBoolean("enviar_ws_tercerizadora"));
+		nome.setDiabetes(rs.getBoolean("diabetes"));
 		
 		return nome;
 	}
@@ -445,6 +448,15 @@ public class Nomenclador implements Serializable{
 	public void setIdPrestacionOSPIM(Integer idPrestacionOSPIM) {
 		this.idPrestacionOSPIM = idPrestacionOSPIM;
 	}
+
+	public boolean isDiabetes() {
+		return diabetes;
+	}
+
+	public void setDiabetes(boolean diabetes) {
+		this.diabetes = diabetes;
+	}
+	
 	
 	
 }

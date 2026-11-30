@@ -301,6 +301,17 @@ public class CotizacionPrestadorMailHelper {
             List<AdjuntoOrdenMedica> ordenesMedicas)
             throws Exception {
 
+        prepararEnvio(emailsDestino, emailsCopia, asunto, cuerpo, pedidoPresupuestoPdf,
+                nombrePedidoPresupuestoPdf, ordenesMedicas).enviar();
+    }
+
+    public interface EnvioPreparado {
+        void enviar() throws Exception;
+    }
+
+    EnvioPreparado prepararEnvio(final String[] emailsDestino, final String[] emailsCopia,
+            String asunto, String cuerpo, byte[] pedidoPresupuestoPdf, String nombrePedidoPresupuestoPdf,
+            List<AdjuntoOrdenMedica> ordenesMedicas) throws Exception {
         validarParametros(
                 emailsDestino,
                 emailsCopia,
@@ -312,12 +323,14 @@ public class CotizacionPrestadorMailHelper {
                 ReportesServiceUtil.getConfiguracion();
 
         Properties propiedades = prepararConfiguracionEnvio(configuracion);
-        String usuarioSmtp = normalizar(propiedades.getProperty("mail.smtp.user"));
-        String password = configuracion.getPass();
+        final String usuarioSmtp = normalizar(propiedades.getProperty("mail.smtp.user"));
+        final String password = configuracion.getPass();
         String remitente = normalizar(configuracion.getMailFrom());
         if (remitente == null) remitente = usuarioSmtp;
+        // JavaMail usa mail.from para crear el Message-ID sin consultar DNS.
+        propiedades.setProperty("mail.from", remitente);
 
-        Session session =
+        final Session session =
                 Session.getInstance(
                         propiedades,
                         null
@@ -332,7 +345,7 @@ public class CotizacionPrestadorMailHelper {
                 )
         );
 
-        MimeMessage mensaje =
+        final MimeMessage mensaje =
                 new MimeMessage(session);
 
         mensaje.setFrom(
@@ -373,6 +386,17 @@ public class CotizacionPrestadorMailHelper {
                 new Date()
         );
 
+        mensaje.saveChanges();
+        final int cantidadAdjuntos = ordenesMedicas != null ? ordenesMedicas.size() : 0;
+        return new EnvioPreparado() {
+            public void enviar() throws Exception {
+                transmitir(session, mensaje, usuarioSmtp, password, emailsDestino, emailsCopia, cantidadAdjuntos);
+            }
+        };
+    }
+
+    private void transmitir(Session session, MimeMessage mensaje, String usuarioSmtp, String password,
+            String[] emailsDestino, String[] emailsCopia, int cantidadAdjuntos) throws Exception {
         Transport transport = null;
         boolean enviado = false;
 
@@ -396,11 +420,7 @@ public class CotizacionPrestadorMailHelper {
                 _log.debug(
                         "Correo de cotización aceptado por el servidor SMTP. "
                                 + "ordenesMedicasAdjuntas="
-                                + (
-                                ordenesMedicas != null
-                                        ? ordenesMedicas.size()
-                                        : 0
-                        )
+                                + cantidadAdjuntos
                 );
             }
 

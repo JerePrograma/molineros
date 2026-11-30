@@ -364,6 +364,7 @@ public class EditarAfiliadoServiceUtil {
 				|| (afi.getEmail() == null && afiliado.getEmail() != null)
 				|| afi.getClientePreferencial() != afiliado.getClientePreferencial()
 				|| afi.getTieneAntecedentesJudiciales() != afiliado.getTieneAntecedentesJudiciales()
+				|| !java.util.Objects.equals(afi.getTipoAntecedenteJudicial(), afiliado.getTipoAntecedenteJudicial())
 				|| (
 						(afi.getProyecto()!=null&&afiliado.getProyecto()==null) 
 						|| (afi.getProyecto()==null&&afiliado.getProyecto()!=null)

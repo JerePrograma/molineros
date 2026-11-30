@@ -1,5 +1,6 @@
 package ar.com.ospim.compras.requerimientos.service;
 
+import ar.com.ospim.compras.requerimientos.beans.RequerimientoCompraDetalle;
 import ar.com.ospim.compras.requerimientos.beans.RequerimientoCompraComparativa;
 import java.util.List;
 
@@ -16,6 +17,11 @@ public class RequerimientoCompraComparativaServiceUtil {
     public static List<RequerimientoCompraComparativa> listar(int idRequerimiento,
             int idPrestador) throws Exception {
         return service.listar(idRequerimiento, idPrestador);
+    }
+
+    public static List<RequerimientoCompraDetalle> listarOmitidosOfertados(int idRequerimiento, int ganador)
+            throws Exception {
+        return service.listarOmitidosOfertados(idRequerimiento, ganador);
     }
 
     public static List<RequerimientoCompraComparativa> listarParaRecuperacion(int idRequerimiento)

@@ -617,7 +617,7 @@ public class RequerimientoCompraOrdenHelper {
         for (RequerimientoCompraDetalle d : r.getDetalles()) {
             if (d == null || d.getIdInt() <= 0
                     || d.getIdRequerimientoCompra() != r.getIdRequerimientoCompra()
-                    || !ids.add(d.getId()) || (d.getCantidadInt() <= 0 && (empresa || !detalleSinCantidadAdjudicada(d)))
+                    || !ids.add(d.getId()) || (d.getCantidadInt() <= 0 && (empresa || !d.sinCantidadAdjudicada()))
                     || (d.getDescripcionItemVisible().trim().length() == 0
                         && !(empresa
                             && d.esObservacion()
@@ -696,7 +696,7 @@ public class RequerimientoCompraOrdenHelper {
         if (c == null || c.getIdComparativa() <= 0
                 || c.getIdRequerimiento() != r.getIdRequerimientoCompra()
                 || c.getIdPrestador() != r.getIdPrestadorAdjudicadoInt()
-                || c.getIncompleto() || c.getDetalles() == null) {
+                || c.getDetalles() == null) {
             throw new IllegalArgumentException("La comparativa adjudicada no es valida.");
         }
         Map<Integer, RequerimientoCompraComparativaDetalle> precios =
@@ -716,7 +716,7 @@ public class RequerimientoCompraOrdenHelper {
                     || (cotizado.getCantidad() == null && cotizado.getImporteUnitario() == null)
                     || (cotizado.getCantidad() != null && cotizado.getCantidad().intValue() == 0
                         && cotizado.getImporteUnitario() != null && cotizado.getImporteUnitario().signum() == 0);
-            if (detalleSinCantidadAdjudicada(original)) {
+            if (original.sinCantidadAdjudicada()) {
                 if (!sinCotizacion) {
                     throw new IllegalArgumentException("Una prestacion sin adjudicar tiene datos en el presupuesto del ganador.");
                 }
@@ -743,9 +743,10 @@ public class RequerimientoCompraOrdenHelper {
             d.setPrecioUnitarioEstimado(cotizado.getImporteUnitario());
             detalles.add(d);
         }
-        if (!precios.isEmpty()) {
-            throw new IllegalArgumentException(
-                    "La comparativa contiene prestaciones ajenas al requerimiento.");
+        for (RequerimientoCompraComparativaDetalle restante : precios.values()) {
+            if (!restante.isBajaReal()) {
+                throw new IllegalArgumentException("La comparativa contiene prestaciones ajenas al requerimiento.");
+            }
         }
         if (detalles.isEmpty()) {
             throw new IllegalArgumentException("El prestador adjudicado no cotizo ninguna prestacion con cantidad positiva.");
@@ -964,24 +965,17 @@ public class RequerimientoCompraOrdenHelper {
         boolean tieneCotizado = false;
         for (RequerimientoCompraDetalle d : r.getDetalles()) {
             if (d == null) return false;
-            if (detalleSinCantidadAdjudicada(d)) continue;
+            if (d.sinCantidadAdjudicada()) continue;
             if (!d.estaCompletoParaCotizacion() || d.getIdPrestadorInt() != ganador) return false;
             tieneCotizado = true;
         }
         return tieneCotizado;
     }
 
-    // Datos historicos con una linea conservada en cero al adjudicar el requerimiento.
-    private static boolean detalleSinCantidadAdjudicada(RequerimientoCompraDetalle d) {
-        return d.getCantidad() != null && d.getCantidadInt() == 0
-                && d.getPrecioUnitarioEstimado() != null && d.getPrecioUnitarioEstimado().signum() == 0
-                && (d.getPrecioTotalEstimadoInformado() == null || d.getPrecioTotalEstimadoInformado().signum() == 0);
-    }
-
     private void validarCotizacionActual(Transaccion tx,RequerimientoCompra r)throws Exception {
         resolverPresupuestoOrigen(tx,r,false);
         for(RequerimientoCompraDetalle d:r.getDetalles()) {
-            if (detalleSinCantidadAdjudicada(d)) continue;
+            if (d.sinCantidadAdjudicada()) continue;
             BigDecimal unitario=d.getPrecioUnitarioEstimado();BigDecimal total=d.getPrecioTotalEstimadoInformado();
             if(d.getIdPrestadorInt()<=0 || d.getIdPrestadorInt()!=r.getIdPrestadorAdjudicadoInt() || d.getCantidadInt()<=0 || unitario==null || total==null
                     || unitario.signum()<0 || total.signum()<0 || total.compareTo(unitario.multiply(new BigDecimal(d.getCantidadInt())).setScale(2,BigDecimal.ROUND_HALF_UP))!=0)

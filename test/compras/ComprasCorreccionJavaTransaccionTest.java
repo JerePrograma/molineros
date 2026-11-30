@@ -184,6 +184,8 @@ public class ComprasCorreccionJavaTransaccionTest {
                     "Cotizacion calcula total Java con cantidad autoritativa de DB");
 
             probarCierreConOferta(buscar, editar);
+            probarRenglonesSinOferta(buscar, editar);
+            probarPreciosPendientes(buscar, editar);
             probarReintentoCotizacion(buscar, editar);
             probarReadjudicacionConPresupuesto(buscar, editar);
             probarMotivosAdjudicacion(buscar, editar);
@@ -452,7 +454,8 @@ public class ComprasCorreccionJavaTransaccionTest {
         } catch (EditarRequerimientoCompraHelper.MensajeUsuarioException rechazo) {
             motivo = rechazo.getMessage();
         }
-        comprobar(motivo.contains(esperado) && e.rollbacks == 1 && e.commits == 0 && e.estadosEscritos == 0,
+        comprobar(motivo.toLowerCase(Locale.ENGLISH).contains(esperado.toLowerCase(Locale.ENGLISH))
+                && e.rollbacks == 1 && e.commits == 0 && e.estadosEscritos == 0,
                 "Validacion de adjudicacion especifica y transaccional: " + esperado);
     }
 
@@ -491,6 +494,15 @@ public class ComprasCorreccionJavaTransaccionTest {
                 "El cierre con importe faltante indica el campo y la prestacion sin confirmar el estado");
 
         e = ofertaParaCierre(buscar, editar);
+        e.ofertaGanadora.add(renglonOferta(10415, Integer.valueOf(0), new BigDecimal("20")));
+        comprobarMotivoAdjudicacion(e, "no cotiza cantidades");
+        e = ofertaParaCierre(buscar, editar);
+        e.ofertaGanadora.add(renglonOferta(10415, Integer.valueOf(0), BigDecimal.ZERO));
+        comprobarMotivoAdjudicacion(e, "no cotiza cantidades");
+        comprobar(e.adjudicadosPendientes.isEmpty() && e.requerimiento.getEstado() == 2,
+                "Sin cantidades adjudicables se revierte la escritura y se mantiene el estado");
+
+        e = ofertaParaCierre(buscar, editar);
         e.ofertaGanadora.add(renglonOferta(10415, Integer.valueOf(2), null));
         int estado = new EditarRequerimientoCompraHelper().guardarCotizacionPersistida(
                 1388, "{445}", "{NULL}", "{}", Integer.valueOf(8338), null, "prueba");
@@ -498,21 +510,168 @@ public class ComprasCorreccionJavaTransaccionTest {
                 "Una comparativa incompleta permite guardar el avance que conserva A COTIZAR");
 
         e = ofertaParaCierre(buscar, editar);
-        e.ofertaGanadora.add(renglonOferta(10415, Integer.valueOf(2), new BigDecimal("20")));
+        e.origen.setCantidad(Integer.valueOf(10));
+        e.ofertaGanadora.add(renglonOferta(10415, Integer.valueOf(7), new BigDecimal("20.25")));
         RequerimientoCompraDetalle omitido = copiar(e.origen);
         omitido.setId(Integer.valueOf(446));
         omitido.setIdPrestacion(Integer.valueOf(300));
         e.requerimiento.getDetalles().add(omitido);
-        estado = new EditarRequerimientoCompraHelper().guardarCotizacionPersistida(
-                1388, "{445,446}", "{20,0}", "{}", Integer.valueOf(8338), null, "prueba");
-        comprobar(estado == 3 && e.commits == 1 && e.estadosEscritos == 1,
-                "Cotizacion completa y otra prestacion omitida permiten el cierre");
+        EditarRequerimientoCompraHelper helper = new EditarRequerimientoCompraHelper();
+        estado = helper.guardarCotizacionPersistida(
+                1388, "{445,446}", "{99,NULL}", "{}", Integer.valueOf(8338), null, "prueba");
+        comprobar(estado == 3 && e.commits == 1 && e.estadosEscritos == 1 && e.importesEscritos == 2,
+                "La oferta completa y el renglon omitido permiten adjudicar con precios de pantalla desactualizados");
+        RequerimientoCompraDetalle cotizado = e.requerimiento.getDetalles().get(0);
+        comprobar(e.requerimiento.getDetalles().size() == 1, "El renglon omitido sale del detalle activo");
+        RequerimientoCompraDetalle sinCotizar = e.omitidosAdjudicacion.get(omitido.getId());
+        comprobar(cotizado != e.origen && cotizado.getIdInt() == 445 && cotizado.getIdPrestadorInt() == 8338
+                && cotizado.getCantidadInt() == 7 && cotizado.getPrecioUnitarioEstimado().compareTo(new BigDecimal("20.25")) == 0
+                && cotizado.getPrecioTotalEstimadoInformado().compareTo(new BigDecimal("141.75")) == 0,
+                "La escritura confirmada guarda 7 de las 10 solicitadas, el unitario ganador y su total");
+        comprobar(sinCotizar != null && sinCotizar != omitido && sinCotizar.getIdInt() == 446
+                && sinCotizar.getIdPrestadorInt() == 8338
+                && sinCotizar.getCantidadInt() == 0 && sinCotizar.getPrecioUnitarioEstimado().signum() == 0
+                && sinCotizar.getPrecioTotalEstimadoInformado().signum() == 0 && e.comparativasEscritas == 0,
+                "Se identifica que el ganador omitio la prestacion, con cantidad, unitario y total cero");
+        estado = helper.guardarCotizacionPersistida(
+                1388, "{445,446}", "{99,NULL}", "{}", Integer.valueOf(8338), null, "prueba");
+        comprobar(estado == 3 && e.commits == 2 && e.importesEscritos == 2 && e.estadosEscritos == 1,
+                "Reenviar el formulario original comprueba el cierre contra la oferta y no repite las escrituras");
+        estado = helper.guardarCotizacionPersistida(
+                1388, "{445}", "{20.25}", "{}", Integer.valueOf(8338), null, "prueba");
+        comprobar(estado == 3 && e.commits == 3 && e.importesEscritos == 2 && e.estadosEscritos == 1,
+                "El formulario recargado con el unico detalle activo confirma la misma adjudicacion");
+        boolean ajeno = false;
+        try {
+            helper.guardarCotizacionPersistida(1388, "{445,999}", "{99,NULL}", "{}", Integer.valueOf(8338), null, "prueba");
+        } catch (EditarRequerimientoCompraHelper.MensajeUsuarioException esperado) {
+            ajeno = true;
+        }
+        comprobar(ajeno && e.commits == 3 && e.rollbacks == 1 && e.importesEscritos == 2,
+                "Reemplazar el omitido del ganador por un ID ajeno impide confirmar la adjudicacion");
+        cotizado.setCantidad(Integer.valueOf(8));
+        String[] preciosReenviados = {"{99,NULL}", "{20.25,0}"};
+        for (int i = 0; i < preciosReenviados.length; i++) {
+            boolean conflicto = false;
+            try {
+                helper.guardarCotizacionPersistida(
+                        1388, "{445,446}", preciosReenviados[i], "{}", Integer.valueOf(8338), null, "prueba");
+            } catch (EditarRequerimientoCompraHelper.MensajeUsuarioException esperado) {
+                conflicto = true;
+            }
+            comprobar(conflicto && e.rollbacks == i + 2 && e.commits == 3 && e.importesEscritos == 2,
+                    "Cantidad distinta se rechaza incluso con los precios originales o los adjudicados: " + preciosReenviados[i]);
+        }
+
+        e = ofertaParaCierre(buscar, editar);
+        e.requerimiento.setEstado(3);
+        e.origen.setCantidad(Integer.valueOf(10));
+        e.origen.setIdPrestador(Integer.valueOf(8338));
+        e.ofertaGanadora.add(renglonOferta(10415, Integer.valueOf(7), new BigDecimal("20.25")));
+        estado = helper.guardarCotizacionPersistida(
+                1388, "{445}", "{10}", "{}", Integer.valueOf(8338), null, "prueba");
+        comprobar(estado == 3 && e.origen.getCantidadInt() == 10 && e.commits == 1 && e.importesEscritos == 0,
+                "El reintento de un cierre historico con comparativa conserva la cantidad original");
+        boolean precioDistinto = false;
+        try {
+            helper.guardarCotizacionPersistida(1388, "{445}", "{20.25}", "{}", Integer.valueOf(8338), null, "prueba");
+        } catch (EditarRequerimientoCompraHelper.MensajeUsuarioException esperado) {
+            precioDistinto = esperado.getMessage().contains("precio unitario");
+        }
+        comprobar(precioDistinto && e.rollbacks == 1 && e.commits == 1 && e.importesEscritos == 0,
+                "El reintento historico con un precio diferente conserva el rechazo aunque coincida con la oferta");
 
         e = ofertaParaCierre(buscar, editar);
         estado = new EditarRequerimientoCompraHelper().guardarCotizacionPersistida(
                 1388, "{445}", "{20}", "{}", Integer.valueOf(8338), null, "prueba");
         comprobar(estado == 3 && e.commits == 1 && e.estadosEscritos == 1,
                 "Presupuesto activo con cabecera sin desglose mantiene el cierre historico");
+    }
+
+    private static void probarPreciosPendientes(Field buscar, Field editar) throws Exception {
+        EditarRequerimientoCompraHelper helper = new EditarRequerimientoCompraHelper();
+        Estado e = ofertaParaCierre(buscar, editar);
+        e.origen.setCantidad(Integer.valueOf(10));
+        e.ofertaGanadora.add(renglonOferta(10415, Integer.valueOf(7), new BigDecimal("20")));
+        int estado = helper.guardarCotizacionPersistida(
+                1388, "{445}", "{NULL}", "{}", Integer.valueOf(8338), null, "prueba");
+        comprobar(estado == 2 && e.commits == 1 && e.estadosEscritos == 0 && !e.cantidadesAdjudicadas
+                && e.origen.getCantidadInt() == 10 && e.origen.getPrecioUnitarioEstimado() == null,
+                "Vaciar el unitario de una prestacion ofrecida guarda un avance y conserva las 10 solicitadas");
+        estado = helper.guardarCotizacionPersistida(
+                1388, "{445}", "{20}", "{}", Integer.valueOf(8338), null, "prueba");
+        comprobar(estado == 3 && e.commits == 2 && e.estadosEscritos == 1 && e.cantidadesAdjudicadas
+                && e.requerimiento.getDetalles().get(0).getCantidadInt() == 7,
+                "Completar el unitario del avance adjudica las siete unidades del ganador");
+
+        e = ofertaParaCierre(buscar, editar);
+        e.ofertaGanadora.add(renglonOferta(10415, null, new BigDecimal("20")));
+        RequerimientoCompraDetalle omitido = copiar(e.origen);
+        omitido.setId(Integer.valueOf(446));
+        omitido.setIdPrestacion(Integer.valueOf(300));
+        e.requerimiento.getDetalles().add(omitido);
+        String motivo = "";
+        try {
+            helper.guardarCotizacionPersistida(1388, "{445,446}", "{20,NULL}", "{}", Integer.valueOf(8338), null, "prueba");
+        } catch (EditarRequerimientoCompraHelper.MensajeUsuarioException ex) {
+            motivo = ex.getMessage();
+        }
+        comprobar(motivo.contains("Falta la cantidad cotizada") && motivo.contains("10415")
+                && e.rollbacks == 1 && e.commits == 0 && e.estadosEscritos == 0,
+                "Un precio vacio en la prestacion omitida no oculta la cantidad faltante en la ofertada");
+    }
+
+    private static void probarRenglonesSinOferta(Field buscar, Field editar) throws Exception {
+        EditarRequerimientoCompraHelper helper = new EditarRequerimientoCompraHelper();
+        Integer[] cantidades = {Integer.valueOf(0), Integer.valueOf(0), null, null, Integer.valueOf(1), Integer.valueOf(0)};
+        BigDecimal[] importes = {BigDecimal.ZERO, null, BigDecimal.ZERO, null, BigDecimal.ZERO, new BigDecimal("20")};
+        for (int i = 0; i < cantidades.length; i++) {
+            Estado e = ofertaParaCierre(buscar, editar);
+            e.origen.setCodigoItem("9999009");
+            e.ofertaGanadora.add(renglonOferta(10415, Integer.valueOf(2), BigDecimal.ZERO));
+            RequerimientoCompraDetalle envio = copiar(e.origen);
+            envio.setId(Integer.valueOf(446));
+            envio.setIdPrestacion(Integer.valueOf(100000 + i));
+            envio.setCodigoItem("ENVIO");
+            envio.setCodigoNomenclador("9999009");
+            e.requerimiento.getDetalles().add(envio);
+            Map<String,Object> ofertaEnvio = renglonOferta(envio.getIdPrestacionInt(), cantidades[i], importes[i]);
+            ofertaEnvio.put("id_detalle", Integer.valueOf(78));
+            e.ofertaGanadora.add(ofertaEnvio);
+            int estado = helper.guardarCotizacionPersistida(1388, "{445,446}", "{0,NULL}", "{}",
+                    Integer.valueOf(8338), null, "prueba");
+            RequerimientoCompraDetalle incluido = e.requerimiento.getDetalles().get(0);
+            comprobar(estado == 3 && e.commits == 1 && e.requerimiento.getDetalles().size() == 1
+                    && incluido.getIdInt() == 445 && incluido.getCantidadInt() == 2
+                    && incluido.getPrecioUnitarioEstimado().signum() == 0
+                    && e.omitidosAdjudicacion.containsKey(envio.getId()) && e.comparativasEscritas == 0,
+                    "Se incluye la prestacion gratuita y se omite el envio sin adjudicar " + cantidades[i] + "/" + importes[i]);
+            if (importes[i] != null) {
+                comprobar(importes[i].equals(ofertaEnvio.get("importe_unitario")),
+                        "El precio original del envio queda en el presupuesto: " + importes[i]);
+            }
+        }
+
+        Estado e = ofertaParaCierre(buscar, editar);
+        e.ofertaGanadora.add(renglonOferta(10415, Integer.valueOf(2), new BigDecimal("10")));
+        RequerimientoCompraDetalle envio = copiar(e.origen);
+        envio.setId(Integer.valueOf(446));
+        envio.setIdPrestacion(Integer.valueOf(10609));
+        envio.setCodigoNomenclador("9999009");
+        e.requerimiento.getDetalles().add(envio);
+        Map<String,Object> envioParcial = renglonOferta(10609, null, new BigDecimal("2500"));
+        envioParcial.put("id_detalle", Integer.valueOf(78));
+        e.ofertaGanadora.add(envioParcial);
+        int estado = helper.guardarCotizacionPersistida(1388, "{445}", "{10}", "{446}",
+                Integer.valueOf(8338), null, "prueba");
+        comprobar(estado == 3 && e.bajasEscritas == 1 && e.commits == 1 && e.omitidosAdjudicacion.isEmpty()
+                && e.requerimiento.getDetalles().size() == 1 && e.requerimiento.getDetalles().get(0).getIdInt() == 445
+                && e.comparativasEscritas == 0 && e.ofertaGanadora.get(1).get("cantidad") == null,
+                "Quitar manualmente el envio permite cerrar sin que la fila historica parcial bloquee la adjudicacion");
+        estado = helper.guardarCotizacionPersistida(1388, "{445}", "{10}", "{}",
+                Integer.valueOf(8338), null, "prueba");
+        comprobar(estado == 3 && e.commits == 2 && e.bajasEscritas == 1 && e.importesEscritos == 1,
+                "El reintento tras la baja manual conserva el presupuesto historico y el detalle activo");
     }
 
     private static Estado ofertaParaCierre(Field buscar, Field editar) throws Exception {
@@ -688,6 +847,80 @@ public class ComprasCorreccionJavaTransaccionTest {
     private static void comprobar(boolean valor,String nombre)throws Exception{
         if(!valor)throw new Exception("FALLO: "+nombre);pruebas++;System.out.println("OK "+nombre);
     }
+    interface OperacionReserva {
+        String ejecutar() throws Exception;
+    }
+
+    static String probarReservaEnTransaccion(RequerimientoCompra requerimiento, int caso,
+            OperacionReserva operacion) throws Exception {
+        Field buscar = BusquedaRequerimientoCompraServiceUtil.class.getDeclaredField("instance");
+        Field editar = EditarRequerimientoCompraServiceUtil.class.getDeclaredField("instance");
+        buscar.setAccessible(true);
+        editar.setAccessible(true);
+        Object lecturaAnterior = buscar.get(null);
+        Object edicionAnterior = editar.get(null);
+        Estado e = nuevo(445, 10415, 3);
+        e.requerimiento = requerimiento;
+        e.existeRP = true;
+        e.rpEsperado = 68180;
+        e.fallarReserva = caso == 1;
+        e.falloCommitCotizacion = caso == 2;
+        try {
+            instalar(e, buscar, editar);
+            String token = operacion.ejecutar();
+            comprobar(caso == 0 && token != null && token.equals(e.tokenConfirmado)
+                    && e.commits == 1 && e.rollbacks == 0 && e.estadosEscritos == 1
+                    && e.requerimiento.getEstado() == 6, "CAS y reserva se confirman en la misma conexion");
+            return token;
+        } catch (Exception ex) {
+            comprobar(caso != 0 && e.intentosReserva == 1 && e.estadosEscritos == 1
+                    && e.commits == (caso == 2 ? 1 : 0) && e.rollbacks == 1
+                    && e.requerimiento.getEstado() == 4 && e.tokenConfirmado == null,
+                    "Rollback conserva estado y revierte reserva tras fallo de INSERT o de commit: " + caso + " " + ex);
+            throw ex;
+        } finally {
+            buscar.set(null, lecturaAnterior);
+            editar.set(null, edicionAnterior);
+        }
+    }
+
+    interface PostAutorizar {
+        String enviar(int id) throws Exception;
+    }
+
+    // La Action real recibe dos POST. Cada apertura tiene su propia conexion JDBC simulada.
+    static void verificarReenvioAutorizar(PostAutorizar post) throws Exception {
+        Field buscar = BusquedaRequerimientoCompraServiceUtil.class.getDeclaredField("instance");
+        Field editar = EditarRequerimientoCompraServiceUtil.class.getDeclaredField("instance");
+        buscar.setAccessible(true);
+        editar.setAccessible(true);
+        Object anteriorBusqueda = buscar.get(null);
+        Object anteriorEdicion = editar.get(null);
+        try {
+            Estado e = nuevo(445, 10415, 3);
+            e.requerimiento.setEstado(6);
+            e.existeRP = true;
+            e.configuracionAutomatico.put("COMPRAS_ROLES", "AUTORIZAR=AUTORIZAR_COMPRAS");
+            instalar(e, buscar, editar);
+            String primero = post.enviar(1388);
+            comprobar(primero.contains("data-compras-guardado=\"true\"") && e.requerimiento.getEstado() == 7
+                    && e.commits == 1 && e.estadosEscritos == 1, "Primer POST confirma un cambio 6 a 7");
+            comprobar(Integer.valueOf(6).equals(e.parametrosCabecera.get(Integer.valueOf(4)))
+                    && "recuperacion_action_fixture".equals(e.parametrosCabecera.get(Integer.valueOf(2))),
+                    "CAS usa el estado anterior y el usuario autorizado");
+            String segundo = post.enviar(1388);
+            comprobar(segundo.contains("data-compras-guardado=\"false\"")
+                    && segundo.contains("El requerimiento ya est\u00e1 autorizado.")
+                    && e.requerimiento.getEstado() == 7 && e.estadosEscritos == 1 && e.commits == 1 && e.rollbacks == 1,
+                    "POST repetido informa estado vigente y no ejecuta otro cambio");
+            comprobar(Collections.frequency(e.eventos, "LOCK_REQUERIMIENTO_DETALLES") == 2,
+                    "Los dos POST consultan bajo el bloqueo transaccional del requerimiento");
+        } finally {
+            buscar.set(null, anteriorBusqueda);
+            editar.set(null, anteriorEdicion);
+        }
+    }
+
     private static void instalar(Estado e,Field buscar,Field editar)throws Exception{
         buscar.set(null,new Lecturas(e));editar.set(null,new Escrituras(e));
     }
@@ -727,6 +960,8 @@ public class ComprasCorreccionJavaTransaccionTest {
     private static class Escrituras extends EditarRequerimientoCompraServiceImpl{
         private final Estado e;Escrituras(Estado estado){e=estado;}
         public Transaccion abrirTransaccion()throws Exception{
+            e.cerrada = false;
+            e.con = (Connection) Proxy.newProxyInstance(getClass().getClassLoader(), new Class[]{Connection.class}, e);
             Constructor<Transaccion> constructor=Transaccion.class.getDeclaredConstructor(
                     EditarRequerimientoCompraServiceImpl.class,Connection.class);
             constructor.setAccessible(true);return constructor.newInstance(this,e.con);
@@ -794,9 +1029,19 @@ public class ComprasCorreccionJavaTransaccionTest {
         Map<String,String> configuracionAutomatico=new HashMap<String,String>();
         int lecturasDetallesAutomaticos,intentosInsertarAutomatico;
 
+        Integer estadoPendiente;
+        String tokenPendiente, tokenConfirmado;
+        int rpEsperado = 88;
+        int intentosReserva;
+        boolean fallarReserva;
         boolean cabeceraGanadora;
         boolean falloRollbackCotizacion, falloCommitCotizacion;
         List<Map<String,Object>> ofertaGanadora = new ArrayList<Map<String,Object>>();
+        boolean cantidadesAdjudicadas;
+        Set<Integer> prestacionesBaja = new HashSet<Integer>();
+        Set<Integer> bajasManualesPendientes = new HashSet<Integer>();
+        Map<Integer,RequerimientoCompraDetalle> omitidosAdjudicacion = new HashMap<Integer,RequerimientoCompraDetalle>();
+        Map<Integer,RequerimientoCompraDetalle> adjudicadosPendientes = new HashMap<Integer,RequerimientoCompraDetalle>();
 
         List<Integer> comparativa=new ArrayList<Integer>();List<String> rubrosPrestador=new ArrayList<String>();
         List<String> eventos=new ArrayList<String>();Map<Integer,Object> parametrosDetalle;
@@ -813,10 +1058,38 @@ public class ComprasCorreccionJavaTransaccionTest {
             if ("commit".equals(nombre)) {
                 commits++;
                 if (falloCommitCotizacion) throw new SQLException("Fallo de commit simulado");
+                List<RequerimientoCompraDetalle> activos = requerimiento.getDetalles();
+                for (int i = activos.size() - 1; i >= 0; i--) {
+                    if (bajasManualesPendientes.contains(activos.get(i).getId())) {
+                        prestacionesBaja.add(activos.get(i).getIdPrestacion());
+                        activos.remove(i);
+                        continue;
+                    }
+                    RequerimientoCompraDetalle adjudicado = adjudicadosPendientes.get(activos.get(i).getId());
+                    if (adjudicado == null) continue;
+                    if (adjudicado.getCantidadInt() == 0) {
+                        omitidosAdjudicacion.put(adjudicado.getId(), adjudicado);
+                        prestacionesBaja.add(adjudicado.getIdPrestacion());
+                        activos.remove(i);
+                    } else {
+                        activos.set(i, adjudicado);
+                    }
+                }
+                if (!adjudicadosPendientes.isEmpty()) cantidadesAdjudicadas = true;
+                adjudicadosPendientes.clear();
+                bajasManualesPendientes.clear();
+                if (estadoPendiente != null) requerimiento.setEstado(estadoPendiente.intValue());
+                if (tokenPendiente != null) tokenConfirmado = tokenPendiente;
+                tokenPendiente = null;
+                estadoPendiente = null;
                 return null;
             }
             if ("rollback".equals(nombre)) {
                 rollbacks++;
+                adjudicadosPendientes.clear();
+                bajasManualesPendientes.clear();
+                tokenPendiente = null;
+                estadoPendiente = null;
                 if (falloRollbackCotizacion) throw new SQLException("Fallo de rollback simulado");
                 return null;
             }
@@ -842,37 +1115,92 @@ public class ComprasCorreccionJavaTransaccionTest {
                         eventos.add("LOCK_REQUERIMIENTO_DETALLES");
                         return Boolean.TRUE;
                     }
+                    if ("execute".equals(n) && sql.contains("compras.bloquear_documentos_autorizacion(")) {
+                        eventos.add("LOCK_DOCUMENTOS");
+                        return Boolean.TRUE;
+                    }
                     if("executeQuery".equals(n)){
                         List<Map<String,Object>> filas=new ArrayList<Map<String,Object>>();
-                        if (sql.contains("compras.actualizar_referencia_en_comparativas(")) {
+                        if (sql.contains("compras.consulta_huella_autorizacion(")) {
+                            filas.add(fila("huella", "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"));
+                        } else if (sql.contains("compras.insertar_reserva_correo_autorizacion(")) {
+                            intentosReserva++;
+                            if (estadoPendiente == null || estadoPendiente.intValue() != 6 || commits != 0
+                                    || !eventos.contains("LOCK_DOCUMENTOS")) throw new SQLException("Reserva sin CAS y bloqueo previos");
+                            if (fallarReserva) throw new SQLException("INSERT de reserva rechazado");
+                            tokenPendiente = (String) parametros.get(Integer.valueOf(2));
+                            filas.add(fila("1", Integer.valueOf(1)));
+                        } else if (sql.contains("compras.actualizar_referencia_en_comparativas(")) {
                             if(!parametros.get(Integer.valueOf(1)).equals(parametros.get(Integer.valueOf(4))))comparativasEscritas++;
                             filas.add(fila("1",Integer.valueOf(comparativasEscritas>0?1:0)));
                         } else if (sql.contains("compras.actualizar_observacion_interna(")) {
                             observacionesEscritas++; filas.add(fila("1",Integer.valueOf(1)));
                         } else if (sql.contains("compras.actualizar_estado_vigente(") || sql.contains("compras.anular_estado_vigente(")) {
                             estadosEscritos++; parametrosCabecera=new HashMap<Integer,Object>(parametros);
+                            if (!falloEstado) estadoPendiente = (Integer) parametros.get(Integer.valueOf(1));
                             filas.add(fila("1",Integer.valueOf(falloEstado?0:1)));
                         } else if (sql.contains("compras.actualizar_surge_vigente(")) {
                             surgeEscritos++; filas.add(fila("1",Integer.valueOf(1)));
                         } else if (sql.contains("compras.bajar_detalle_activo(")) {
+                            bajasManualesPendientes.add((Integer) parametros.get(Integer.valueOf(3)));
                             bajasEscritas++; filas.add(fila("1",Integer.valueOf(1)));
+                        } else if (sql.contains("compras.listar_detalles_omitidos_por_adjudicacion(")) {
+                            for (RequerimientoCompraDetalle omitido : omitidosAdjudicacion.values()) {
+                                if (Integer.valueOf(omitido.getIdRequerimientoCompra()).equals(parametros.get(Integer.valueOf(1)))
+                                        && omitido.getIdPrestador().equals(parametros.get(Integer.valueOf(2)))) {
+                                    Map<String,Object> baja = fila("id_detalle", omitido.getId());
+                                    baja.put("id_prestacion", omitido.getIdPrestacion());
+                                    baja.put("1", omitido.getId());
+                                    baja.put("2", omitido.getIdPrestacion());
+                                    filas.add(baja);
+                                }
+                            }
+                        } else if (sql.contains("compras.tiene_cantidades_adjudicadas(")) {
+                            if (!Integer.valueOf(requerimiento.getIdRequerimientoCompra()).equals(parametros.get(Integer.valueOf(1)))) {
+                                throw new SQLException("Consulta de cantidades adjudicadas para otro requerimiento");
+                            }
+                            filas.add(fila("1", Boolean.valueOf(cantidadesAdjudicadas)));
+                        } else if (sql.contains("compras.actualizar_detalle_adjudicado(")) {
+                            int actualizadas = 0;
+                            for (RequerimientoCompraDetalle original : requerimiento.getDetalles()) {
+                                if (original.getId().equals(parametros.get(Integer.valueOf(7)))
+                                        && Integer.valueOf(original.getIdRequerimientoCompra()).equals(parametros.get(Integer.valueOf(6)))
+                                        && "prueba".equals(parametros.get(Integer.valueOf(5)))) {
+                                    RequerimientoCompraDetalle guardado = copiar(original);
+                                    guardado.setCantidad((Integer) parametros.get(Integer.valueOf(1)));
+                                    guardado.setPrecioUnitarioEstimado((BigDecimal) parametros.get(Integer.valueOf(2)));
+                                    guardado.setPrecioTotalEstimado((BigDecimal) parametros.get(Integer.valueOf(3)));
+                                    guardado.setIdPrestador((Integer) parametros.get(Integer.valueOf(4)));
+                                    adjudicadosPendientes.put(guardado.getId(), guardado);
+                                    actualizadas++;
+                                }
+                            }
+                            importesEscritos += actualizadas;
+                            filas.add(fila("1", Integer.valueOf(actualizadas)));
                         } else if (sql.contains("compras.actualizar_importes_detalle(")) {
                             importesEscritos++; parametrosDetalle=new HashMap<Integer,Object>(parametros);
                             filas.add(fila("1",Integer.valueOf(1)));
                         } else if(sql.contains("compras.usuario_conexion_compras(")){lecturasUsuario++;if(usuarioActual!=null)filas.add(fila("1",usuarioActual));}
                         else if (sql.contains("compras.listar_comparativas(")) {
+                            Integer prestadorEsperado = cabeceraGanadora || origen.getIdPrestador() == null
+                                    ? Integer.valueOf(8338) : origen.getIdPrestador();
                             if (!Integer.valueOf(1388).equals(parametros.get(Integer.valueOf(1)))
-                                    || !Integer.valueOf(8338).equals(parametros.get(Integer.valueOf(2)))) {
+                                    || !prestadorEsperado.equals(parametros.get(Integer.valueOf(2)))) {
                                 throw new SQLException("El cierre debe consultar solo el adjudicado y requerimiento actual");
                             }
                             Map<String,Object> cabecera = fila("id_comparativa", cabeceraGanadora ? Integer.valueOf(23) : null);
-                            cabecera.put("prestador_id", Integer.valueOf(8338));
+                            cabecera.put("prestador_id", prestadorEsperado);
                             filas.add(cabecera);
                         } else if (sql.contains("compras.listar_detalles_comparativa(")) {
                             if (!Integer.valueOf(23).equals(parametros.get(Integer.valueOf(1)))) {
                                 throw new SQLException("Cabecera inesperada");
                             }
-                            filas.addAll(ofertaGanadora);
+                            for (Map<String,Object> renglon : ofertaGanadora) {
+                                Map<String,Object> oferta = new HashMap<String,Object>(renglon);
+                                boolean consultarBajas = Integer.valueOf(1388).equals(parametros.get(Integer.valueOf(2)));
+                                oferta.put("baja_real", Boolean.valueOf(consultarBajas && prestacionesBaja.contains(oferta.get("id_prestacion"))));
+                                filas.add(oferta);
+                            }
                         }
                         else if(sql.contains("compras.buscar_orden_para_edicion(")){eventos.add("CONSULTA_OC");if(existeOC)filas.add(fila("1",Integer.valueOf(1)));}
                         else if(sql.contains("compras.buscar_vinculo_rp_para_edicion(")){eventos.add("CONSULTA_RP");if(existeRP)filas.add(fila("1",Integer.valueOf(1)));}
@@ -880,7 +1208,7 @@ public class ComprasCorreccionJavaTransaccionTest {
                         else if(sql.contains("compras.bloquear_sector_para_edicion(")){
                             Map<String,Object> f=fila("descripcion",sectorDescripcion);f.put("requiere_afiliado",Boolean.FALSE);f.put("activo",Boolean.TRUE);f.put("baja_fecha",null);filas.add(f);
                         }else if(sql.contains("compras.relaciones_rp_para_edicion(")){
-                            if(existeRP){Map<String,Object> f=fila("estado",estadoRp);f.put("id_reclamo_prestacional",Integer.valueOf(88));f.put("rp_id",Integer.valueOf(88));
+                            if(existeRP){Map<String,Object> f=fila("estado",estadoRp);f.put("id_reclamo_prestacional",Integer.valueOf(rpEsperado));f.put("rp_id",Integer.valueOf(rpEsperado));
                                 f.put("rp_baja",rpBaja?new Timestamp(1):null);f.put("vinculo_baja",vinculoBaja?new Timestamp(1):null);filas.add(f);}
                         }else if(sql.contains("compras.bloquear_estado_prestador_cotizacion(")){if(envio!=null){Map<String,Object> f=fila("estado_envio",envio);f.put("1",envio);filas.add(f);}}
                         else if(sql.contains("compras.actualizar_cabecera_requerimiento(")){

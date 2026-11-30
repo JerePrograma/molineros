@@ -112,6 +112,7 @@ public class Afiliado implements Comparable<Afiliado> , Serializable {
 	
 	private String colorAntecedenteJudicial;
 	private String codigoAntecedenteJudicial;
+	private Integer tipoAntecedenteJudicial;
 	
 	public Afiliado() {
 	}
@@ -1659,6 +1660,14 @@ public class Afiliado implements Comparable<Afiliado> , Serializable {
 
 	public void setCodigoAntecedenteJudicial(String codigoAntecedenteJudicial) {
 		this.codigoAntecedenteJudicial = codigoAntecedenteJudicial;
+	}
+	
+	public Integer getTipoAntecedenteJudicial() {
+	    return tipoAntecedenteJudicial;
+	}
+
+	public void setTipoAntecedenteJudicial(Integer tipoAntecedenteJudicial) {
+	    this.tipoAntecedenteJudicial = tipoAntecedenteJudicial;
 	}
 	
 }

@@ -325,10 +325,11 @@
 			  jQuery('#<portlet:namespace />id_tercerizadora').val() != "MIM" &&
 			  jQuery('#<portlet:namespace />id_tercerizadora').val() != "MON" &&
 			  jQuery('#<portlet:namespace />id_tercerizadora').val() != "MCE" &&
+			  jQuery('#<portlet:namespace />id_tercerizadora').val() != "MAV" &&
 				(jQuery('#<portlet:namespace />monto_cober_prestadora').val() != "0" ||
 						jQuery('#<portlet:namespace />monto_cober_imesa').val() != "0"))		
 			 {
-			alert("El afiliado debe tener una tercerizadora MOLINEROS POR ENSALUD para ingresarle un monto a la Tercerizadora");
+			alert("El afiliado debe tener una tercerizadora MOLINEROS POR AVALIAN para ingresarle un monto a la Tercerizadora");
 			return false;
 		}
 		var periodo = jQuery('#<portlet:namespace />periodoMesAnio').val();	

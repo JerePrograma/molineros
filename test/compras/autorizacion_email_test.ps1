@@ -27,7 +27,12 @@ $sources = @(
     'test\compras\FuncionesComprasFixture.java',
     'test\compras\ComprasAutorizacionReservaJdbcTest.java',
     'test\compras\ComprasAutorizacionRecuperacionActionTest.java',
+    'test\compras\ComprasCorreccionJavaTransaccionTest.java',
+    'ext-impl\src\ar\com\ospim\compras\requerimientos\helper\EditarRequerimientoCompraHelper.java',
     'test\compras\ComprasAutorizadorPermisosTest.java',
+    'ext-impl\src\ar\com\ospim\compras\requerimientos\documentos\DocumentoLibraryComprasHelper.java',
+    'test\compras\ComprasCargaImagenOrdenMedicaTest.java',
+    'test\compras\ComprasImagenSefFixture.java',
     'test\compras\ComprasAutorizacionDocumentosTest.java'
 ) | ForEach-Object { Join-Path $repoPath $_ }
 $initialLog = 'Sin log de Tomcat disponible; pruebas offline sin iniciar el servidor.'
@@ -43,9 +48,9 @@ if (Test-Path -LiteralPath $logPath) {
     ('Inicio UTC: ' + [DateTime]::UtcNow.ToString('yyyy-MM-dd HH:mm:ss')),
     ('Inicio Argentina: ' + [TimeZoneInfo]::ConvertTimeBySystemTimeZoneId([DateTime]::UtcNow, 'Argentina Standard Time').ToString('yyyy-MM-dd HH:mm:ss')),
     ('HEAD inicial: ' + $initialHead),
-    'Estado inicial: la transicion se confirma antes del correo; se revisan separadores finales, cuerpo sin usuario y todos los presupuestos cargados.',
+    'Caso inicial: RECLAMO_RP con original truncado. Debe conservar origen sin reserva ni SMTP. Corregido el original, debe confirmar el pase y la reserva juntos antes de SMTP.',
     ('Log inicial: ' + $initialLog),
-    'Pruebas: MIME y validadores reales; originales obligatorios, copia actual reconstruible, RP/adjudicado coherentes, snapshot de reserva, recuperacion sin transicion, errores especificos y resultados SMTP tipados. Comparativa/ficha RP segun hooks focalizados; las fronteras siguen simuladas.',
+    'Pruebas: MIME y validadores reales; originales obligatorios, copia actual reconstruible, RP/adjudicado coherentes, snapshot de reserva, recuperacion sin transicion, errores especificos y resultados SMTP tipados. Jasper real para la copia actual y coordinacion de rollback en conexion JDBC simulada.',
     'Fronteras de datos, DL, persistencia y SMTP simuladas; sin DB, red, correo real, Tomcat ni UI.'
 ), $latinEncoding)
 $sourcepath = @('ext-impl\src', 'ext-service\src', 'ext-web\docroot\WEB-INF\src') | ForEach-Object { Join-Path $repoPath $_ }
@@ -99,3 +104,12 @@ $ErrorActionPreference = 'Stop'
 $documentosOutput | Write-Output
 Write-Output ('documentos_java_exit=' + $documentosExit)
 if ($documentosExit -ne 0) { throw ('ComprasAutorizacionDocumentosTest fallo: ' + $documentosExit) }
+
+$ErrorActionPreference = 'Continue'
+$cargaOutput = @(& 'C:\Program Files\Java\jdk1.8.0_251\bin\java.exe' '-Djava.awt.headless=true' '-cp' $classpath 'ComprasCargaImagenOrdenMedicaTest' 2>&1 | ForEach-Object { $_.ToString() })
+$cargaExit = $LASTEXITCODE
+$ErrorActionPreference = 'Stop'
+[IO.File]::WriteAllLines((Join-Path $artifactPath 'ComprasCargaImagenOrdenMedicaTest.log'), ($cargaOutput + ('java_exit=' + $cargaExit)), $latinEncoding)
+$cargaOutput | Write-Output
+Write-Output ('carga_orden_medica_exit=' + $cargaExit)
+if ($cargaExit -ne 0) { throw ('ComprasCargaImagenOrdenMedicaTest fallo: ' + $cargaExit) }

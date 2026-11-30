@@ -33,6 +33,7 @@ import com.liferay.portal.kernel.util.Constants;
 import com.liferay.portal.kernel.util.ParamUtil;
 import com.liferay.portal.model.User;
 import com.liferay.portal.struts.PortletAction;
+import com.liferay.portal.struts.ActionConstants;
 import com.liferay.portal.util.PortalUtil;
 import com.liferay.portal.SystemException;
 import com.liferay.portal.kernel.log.Log;
@@ -56,7 +57,7 @@ public class ActualizaDomicilioAfiliadoAction extends PortletAction {
 		
 		String cmd = ParamUtil.getString(renderRequest, Constants.CMD); 
 		String cuilTitular = ParamUtil.getString(renderRequest, "cuil_titular");
-		int inte = ParamUtil.getInteger(renderRequest, "inte");
+		int inte = obtenerIntegranteContacto(renderRequest);
 		String email = ParamUtil.getString(renderRequest, "email"); 
 		String emailOriginal = ParamUtil.getString(renderRequest, "email_original");
 
@@ -359,6 +360,7 @@ public class ActualizaDomicilioAfiliadoAction extends PortletAction {
 
 				    } catch (Exception e) {
 				        _log.error("Error guardando/bajando teléfonos del afiliado " + cuilTitular + "/" + inte, e);
+				        throw new SystemException(e);
 				    } finally {
 				        ConnectionHelper.cerrar(null, con);
 				    }
@@ -402,7 +404,21 @@ public class ActualizaDomicilioAfiliadoAction extends PortletAction {
 			setForward(renderRequest, "portlet.afiliados.error");
 		}
 
-		return mapping.findForward(getForward(renderRequest, "portlet.crm.actualiza.domicilio.popup"));
+		String destino = getForward(renderRequest, "portlet.crm.actualiza.domicilio.popup");
+		if (Constants.SAVE.equalsIgnoreCase(cmd)
+				&& "1".equals(renderRequest.getParameter("confirmar_guardado_crm"))
+				&& !ParamUtil.getBoolean(renderRequest, "respuesta_contacto_json", false)) {
+			renderResponse.setContentType("application/json");
+			boolean guardado = "portlet.crm.actualiza.domicilio.popup".equals(destino);
+			renderResponse.getWriter().write(guardado
+					? "{\"domicilioGuardado\":true}" : "{\"domicilioGuardado\":false}");
+			return new ActionForward(ActionConstants.COMMON_NULL);
+		}
+		return mapping.findForward(destino);
 	}
+
+    protected int obtenerIntegranteContacto(RenderRequest request) {
+        return ParamUtil.getInteger(request, "inte");
+    }
 
 }

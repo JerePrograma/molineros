@@ -59,6 +59,7 @@ public class ComprasAfiliadoReferenciasSqlTest {
             try{
                 RequerimientoCompra actual=lectura.getCabeceraRequerimiento(e.con,41);
                 eq("MAESTRO ACTUAL",actual.getAfiliadoNombre(),"Lector de presentacion conserva alias DTO desde maestro incluso de baja");
+                check(actual.isEmpresaReabiertaPorOrden(),"El lector conserva el indicador de empresa reabierta junto con los datos del maestro");
                 e.nombreActual="MAESTRO MODIFICADO";
                 actual=lectura.getCabeceraRequerimiento(e.con,41);
                 eq("MAESTRO MODIFICADO",actual.getAfiliadoNombre(),"Cambio maestro visible sin copias fisicas ni cache");
@@ -97,10 +98,15 @@ public class ComprasAfiliadoReferenciasSqlTest {
             con=(Connection)Proxy.newProxyInstance(getClass().getClassLoader(),new Class[]{Connection.class},this);}
         public Object invoke(Object p,Method m,Object[] a)throws Throwable{
             String n=m.getName();if("prepareCall".equals(n))throw new SQLException("No se admiten funciones SQL de lectura/escritura en esta prueba");
-            if("prepareStatement".equals(n)){String sql=FuncionesComprasFixture.cuerpo((String)a[0]);if (sql.contains("compras.consulta_cabeceras()"))
+            if("prepareStatement".equals(n)){
+                String llamada=(String)a[0];
+                boolean conReapertura=llamada.equals("SELECT r.*, compras.empresa_reabierta_por_orden(r.id) AS empresa_reabierta_oc "
+                        + "FROM compras.consulta_requerimiento(?) r");
+                String sql=FuncionesComprasFixture.cuerpo(conReapertura ? "SELECT * FROM compras.consulta_requerimiento(?)" : llamada);
+                if (sql.contains("compras.consulta_cabeceras()"))
                     sql = FuncionesComprasFixture.cuerpo("SELECT * FROM compras.consulta_cabeceras()");
                 validarEsquema(sql);
-                return Proxy.newProxyInstance(getClass().getClassLoader(),new Class[]{PreparedStatement.class},new Sentencia(this,sql));}
+                return Proxy.newProxyInstance(getClass().getClassLoader(),new Class[]{PreparedStatement.class},new Sentencia(this,sql,conReapertura));}
             if("close".equals(n)){cerrada=true;return null;}if("isClosed".equals(n))return Boolean.valueOf(cerrada);
             if("commit".equals(n)){commits++;return null;}if("rollback".equals(n)){rollbacks++;return null;}return defecto(m.getReturnType());
         }
@@ -120,7 +126,8 @@ public class ComprasAfiliadoReferenciasSqlTest {
     }
     private static class Sentencia implements InvocationHandler{
         Estado e;String sql;Map<Integer,Object> parametros=new HashMap<Integer,Object>();
-        Sentencia(Estado estado,String consulta){e=estado;sql=consulta;}
+        private final boolean conReapertura;
+        Sentencia(Estado estado,String consulta,boolean conReapertura){e=estado;sql=consulta;this.conReapertura=conReapertura;}
         public Object invoke(Object p,Method m,Object[] a)throws Throwable{
             String n=m.getName();if(n.startsWith("set")&&a!=null&&a.length>1){parametros.put((Integer)a[0],"setNull".equals(n)?null:a[1]);return null;}
             if("executeQuery".equals(n)){
@@ -142,6 +149,7 @@ public class ComprasAfiliadoReferenciasSqlTest {
                 }else if(consulta.matches("(?s).*from compras\\.requerimiento (?:as )?r\\b.*")){
                     Map<String,Object> r=new HashMap<String,Object>(e.fila);r.put("id",e.fila.get("id_requerimiento"));r.put("id_estado",e.fila.get("estado"));
                     r.put("sector_descripcion","DIABETES");r.put("requiere_afiliado",Boolean.TRUE);
+                    if (conReapertura) r.put("empresa_reabierta_oc",Boolean.TRUE);
                     if(consulta.contains("join public.afiliado ")&&(!e.maestroDeBaja||consulta.indexOf("a.baja_fecha is null")<0)){
                         r.put("afiliado_id_ospim",Integer.valueOf(1001));r.put("afiliado_nombre",e.nombreActual);r.put("afiliado_apellido","MAESTRO SINTETICO");
                         r.put("afiliado_documento_tipo","X");r.put("afiliado_documento_nro","FICTICIO");r.put("afiliado_direccion","DOMICILIO ACTUAL");

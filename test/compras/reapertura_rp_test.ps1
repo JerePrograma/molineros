@@ -56,6 +56,17 @@ if ($LASTEXITCODE -ne 0 -or $sinCambios -cne 't') { throw 'El fallo posterior de
 Write-Output 'OK Fallo tardio revierte notificaciones, historial y funcion de reapertura en una transaccion.'
 EjecutarSql $validador
 EjecutarSql $migracion
+# Solo los lectores del popup de comparativa requieren los catalogos ajenos al fixture.
+# La restriccion de cantidades, el adjudicador, los triggers y el backfill son los del instalador.
+$cantidades = Leer 'docs/sql/compras/20261126_cantidad_adjudicada.sql'
+$inicioLectores = $cantidades.IndexOf('CREATE OR REPLACE FUNCTION compras.listar_detalles_omitidos_por_adjudicacion(')
+$inicioAdjudicador = $cantidades.IndexOf('CREATE OR REPLACE FUNCTION compras.actualizar_detalle_adjudicado(')
+if ($inicioLectores -lt 0 -or $inicioAdjudicador -le $inicioLectores) { throw 'No se reconocio el DDL de cantidades.' }
+$cantidadesFixture = Join-Path $work 'cantidades.sql'
+[IO.File]::WriteAllText($cantidadesFixture, $cantidades.Remove($inicioLectores,$inicioAdjudicador-$inicioLectores), $latin)
+EjecutarSql $cantidadesFixture
+$migracionEstados = Join-Path $repo 'docs/sql/compras/20261128_reapertura_rp_estados.sql'
+EjecutarSql $migracionEstados
 # La base sintetica contiene el dominio RP. Cargar las funciones JDBC reales que usa este flujo.
 $ddlJdbc = @()
 $dominios = @(
@@ -114,6 +125,7 @@ ORDER BY p.id;
 $antes = @(& $pg @psqlArgs -At -c $estadoInstalado)
 if ($LASTEXITCODE -ne 0 -or $antes.Count -ne 2) { throw 'Faltan los datos esperados para probar la reinstalacion.' }
 EjecutarSql $migracion
+EjecutarSql $migracionEstados
 $despues = @(& $pg @psqlArgs -At -c $estadoInstalado)
 if ($LASTEXITCODE -ne 0 -or $despues.Count -ne 2 -or ($antes -join "`n") -cne ($despues -join "`n")) {
     throw 'La reinstalacion no conservo los registros o no pudo verificarse.'

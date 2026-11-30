@@ -45,6 +45,11 @@ String tabsANames = StringUtil.replace(tabsAValues.toString(), StringPool.UNDERL
 
 	
 	function <portlet:namespace />validarCampos() {	
+		
+		if (!<portlet:namespace/>validarAntecedenteJudicial()) {
+		    return false;
+		}
+		
 		var cuil_titular=jQuery('#<portlet:namespace />cuil_titular').val();		
 		var inte=jQuery('#<portlet:namespace />inte').val();	
 		var apellido=jQuery('#<portlet:namespace />apellido').val();

@@ -1,6 +1,6 @@
 <%--
 Responsabilidad:
-    Implementa interacción ES5 de alta, edición y bajas diferidas de prestaciones.
+    Implementa interacción ES5 de alta, edición y baja de prestaciones.
 Incluido desde:
     requerimiento_compra_detalle_embebido.jsp
 Pantallas o estados de uso:
@@ -14,7 +14,7 @@ Parámetros consumidos:
 IDs o funciones JavaScript expuestos:
     detalleAccionEnCurso, popupNomencladorDetalle, detalleActionURL, buscarItemTecnicoURL, requerimientoPersistidoDetalle, idRequerimientoCompraDetalle, esDetalleMedicamentoHistorico, detalleValue, resolverTipoItemEditor, esSectorDetalleConCodigoCompra, esSectorDetalleObservacionCompra, configurarEditorMedicamentoHistorico
 Efectos secundarios:
-    Sólo modifica el DOM o el modelo JavaScript; no ejecuta persistencia.
+    Actualiza el detalle en pantalla y envía al servidor la baja de prestaciones guardadas.
 --%>
 <%@ page import="ar.com.ospim.global.services.TraeListasServiceUtil" %>
 <%@ page import="ar.com.ospim.liquidaciones.beans.TipoNomenclador" %>
@@ -29,6 +29,9 @@ Efectos secundarios:
 
     var <portlet:namespace />buscarItemTecnicoURL =
             '<%= jsDetalleCompra(buscarItemTecnicoURL.toString()) %>';
+
+    var <portlet:namespace />tokenBajaConsulta =
+            '<%= jsDetalleCompra((String) renderRequest.getAttribute("COMPRAS_SAVE_TOKEN")) %>';
 
     var <portlet:namespace />requerimientoPersistidoDetalle =
             <%= requerimientoPersistidoDetalle ? "true" : "false" %>;
@@ -1488,16 +1491,16 @@ Efectos secundarios:
         if (detalle.tipoItem == 'NOMENCLADOR') {
             var editIndex = parseInt(
                     jQuery('#<portlet:namespace />detalle_edit_index').val(), 10);
-            var codigo = jQuery.trim(detalle.codigoNomenclador).toUpperCase();
+            if (!<portlet:namespace />validarCodigoDetalleUnico(detalle, editIndex)) {
+                return false;
+            }
             for (var i = 0; i < <portlet:namespace />detallesCompra.length; i++) {
                 var otro = <portlet:namespace />detallesCompra[i];
                 if (!otro || i == editIndex) {
                     continue;
                 }
-                if ((<portlet:namespace />esEnteroPositivo(otro.idPrestacion)
-                        && parseInt(otro.idPrestacion, 10) == parseInt(detalle.idPrestacion, 10))
-                        || (codigo != '' && codigo == jQuery.trim(
-                                <portlet:namespace />detalleValue(otro.codigoNomenclador)).toUpperCase())) {
+                if (<portlet:namespace />esEnteroPositivo(otro.idPrestacion)
+                        && parseInt(otro.idPrestacion, 10) == parseInt(detalle.idPrestacion, 10)) {
                     alert('El código de prestación ya está incluido en el requerimiento.');
                     return false;
                 }
@@ -1521,7 +1524,7 @@ Efectos secundarios:
         return true;
     }
 
-    function <portlet:namespace />postDetalleServidor(cmd, detalle) {
+    function <portlet:namespace />postDetalleServidor(cmd, detalle, alQuitar) {
         var idReq = <portlet:namespace />idRequerimientoCompraDetalle;
 
         if (idReq == null
@@ -1552,6 +1555,10 @@ Efectos secundarios:
         addHidden('<%= Constants.CMD %>', cmd);
         addHidden('id_requerimiento_compra', idReq);
         addHidden('id_detalle', detalle.id);
+        if (cmd == 'deleteItem') {
+            var campoToken = jQuery('#<portlet:namespace />compras_save_token');
+            addHidden('compras_save_token', campoToken.length ? campoToken.val() : <portlet:namespace />tokenBajaConsulta);
+        }
         if (cmd == 'deleteItem' && <%= soloLecturaDetalle ? "true" : "false" %>) {
             addHidden('modo', 'ver');
         }
@@ -1573,6 +1580,8 @@ Efectos secundarios:
         document.body.appendChild(form);
 
         return <portlet:namespace />enviarOperacionCompra(form, {
+            detalleBaja: cmd == 'deleteItem' ? detalle.id : null,
+            alQuitar: alQuitar,
             alError: function() {
                 <portlet:namespace />setDetalleAccionEnCurso(false);
             },
@@ -1662,7 +1671,8 @@ Efectos secundarios:
     }
 
     function <portlet:namespace />quitarDetalleEnPantalla(index) {
-        if (<portlet:namespace />detalleAccionEnCurso) {
+        if (<portlet:namespace />detalleAccionEnCurso || window.<portlet:namespace />guardandoCompra
+                || window.<portlet:namespace />enviandoOperacionCompra || window.<portlet:namespace />operacionCompraIncierta) {
             return false;
         }
 
@@ -1675,7 +1685,6 @@ Efectos secundarios:
         }
 
         if (<portlet:namespace />requerimientoPersistidoDetalle
-                && !<%= puedeCotizarDetalle ? "true" : "false" %>
                 && <portlet:namespace />detallesCompra.length <= 1) {
 
             alert(
@@ -1689,30 +1698,29 @@ Efectos secundarios:
             return <portlet:namespace />liberarDetalleAccion(0);
         }
 
-        if (!<%= puedeCotizarDetalle ? "true" : "false" %>
-                && <portlet:namespace />requerimientoPersistidoDetalle
-                && detalle.id != null
-                && detalle.id != ''
-                && parseInt(detalle.id, 10) > 0) {
-
-            return <portlet:namespace />postDetalleServidor(
-                    'deleteItem',
-                    {
-                        id: detalle.id,
-                        tipoItem: '',
-                        codigoItem: '',
-                        descripcionItem: '',
-                        idPrestacion: '',
-                        idTipoNomenclador: '',
-                        codigoNomenclador: '',
-                        descripcionNomenclador: '',
-                        idMedicamento: '',
-                        troquel: '',
-                        nombreMedicamento: '',
-                        cantidad: '',
-                        observaciones: ''
+        if (<portlet:namespace />requerimientoPersistidoDetalle && <portlet:namespace />esEnteroPositivo(detalle.id)) {
+            var alQuitar = null;
+            if (<%= puedeCotizarDetalle ? "true" : "false" %>) {
+                alQuitar = function() {
+                    var filas = <portlet:namespace />detallesCompra;
+                    for (var indice = 0; indice < filas.length; indice++) {
+                        <portlet:namespace />capturarCotizacionDetalle(indice);
                     }
-            );
+                    var editor = jQuery('#<portlet:namespace />detalle_edit_index');
+                    var indiceEditor = parseInt(editor.val(), 10);
+                    for (var i = 0; i < filas.length; i++) {
+                        if (String(filas[i].id) == String(detalle.id)) {
+                            filas.splice(i, 1);
+                            if (indiceEditor == i) { <portlet:namespace />limpiarEditorDetalle(); }
+                            else if (indiceEditor > i) { editor.val(indiceEditor - 1); }
+                            break;
+                        }
+                    }
+                    <portlet:namespace />renderDetallesCompra();
+                    <portlet:namespace />setDetalleAccionEnCurso(false);
+                };
+            }
+            return <portlet:namespace />postDetalleServidor('deleteItem', {id: detalle.id}, alQuitar);
         }
 
         if (detalle.id != null
@@ -1820,6 +1828,17 @@ Efectos secundarios:
             );
 
             return false;
+        }
+
+        if (!<portlet:namespace />requerimientoPersistidoDetalle) {
+            var anteriores = [];
+            for (var fila = 0; fila < <portlet:namespace />detallesCompra.length; fila++) {
+                var actual = <portlet:namespace />detallesCompra[fila];
+                if (!<portlet:namespace />validarCodigoDetalleUnico(actual, -1, anteriores)) {
+                    return false;
+                }
+                anteriores.push(actual);
+            }
         }
 
         if (!<portlet:namespace />crearHiddenDetalle(

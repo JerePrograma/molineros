@@ -168,8 +168,12 @@ boolean botoneraHayDetalles =
         && req.getDetalles() != null
         && !req.getDetalles().isEmpty();
 
+Object botoneraTokenAutorizacionAttr = renderRequest.getAttribute("COMPRAS_SAVE_TOKEN");
+String botoneraTokenAutorizacion = botoneraTokenAutorizacionAttr instanceof String
+        ? (String) botoneraTokenAutorizacionAttr : "";
 boolean botoneraPuedeEnviarAAutorizar =
         botoneraRequerimientoPersistido
+        && botoneraTokenAutorizacion.length() > 0
         && req.isActivo()
         && botoneraTieneRolCotizar
         && (req.isEmpresaReabiertaPorOrden() && botoneraHayDetalles && botoneraHayCotizacionesEmpresa
@@ -200,9 +204,6 @@ boolean botoneraPuedeAutorizar =
         && botoneraTieneRolAutorizar
         && botoneraContextoAutorizacionValido;
 
-Object botoneraTokenAutorizacionAttr = renderRequest.getAttribute("COMPRAS_SAVE_TOKEN");
-String botoneraTokenAutorizacion = botoneraTokenAutorizacionAttr instanceof String
-        ? (String) botoneraTokenAutorizacionAttr : "";
 boolean botoneraPuedeReintentarAutorizacion =
         botoneraRequerimientoPersistido
         && req.isActivo()
@@ -304,6 +305,36 @@ botoneraReclamoPrestacionalURL.setParameter(
         "/compras/iniciar_reclamo_prestacional"
 );
 
+// Como la vista de orden medica, la respuesta exclusiva evita renderizar otra vista del portlet.
+String botoneraAccionAutorizacion = null;
+String botoneraAccionAviso = null;
+String botoneraFichaAutorizada = null;
+if (botoneraPuedeAutorizar) {
+    LiferayPortletURL botoneraAutorizarURL = (LiferayPortletURL) renderResponse.createActionURL();
+    botoneraAutorizarURL.setEscapeXml(false);
+    botoneraAutorizarURL.setWindowState(LiferayWindowState.EXCLUSIVE);
+    botoneraAutorizarURL.setParameter("struts_action", "/compras/cambiar_estado_requerimiento");
+    botoneraAutorizarURL.setParameter("compras_respuesta_autorizacion", "true");
+    botoneraAccionAutorizacion = HtmlUtil.escape(botoneraAutorizarURL.toString());
+}
+if (botoneraPuedeEnviarAAutorizar || botoneraPuedeReintentarAutorizacion) {
+    LiferayPortletURL botoneraAvisoURL = (LiferayPortletURL) renderResponse.createActionURL();
+    botoneraAvisoURL.setEscapeXml(false);
+    botoneraAvisoURL.setWindowState(LiferayWindowState.EXCLUSIVE);
+    botoneraAvisoURL.setParameter("struts_action", "/compras/cambiar_estado_requerimiento");
+    botoneraAvisoURL.setParameter("compras_operacion_aviso",
+            botoneraPuedeEnviarAAutorizar ? "enviar_a_autorizar" : "reintentar_aviso");
+    botoneraAccionAviso = HtmlUtil.escape(botoneraAvisoURL.toString());
+}
+if (botoneraPuedeAutorizar || botoneraPuedeEnviarAAutorizar || botoneraPuedeReintentarAutorizacion) {
+    LiferayPortletURL botoneraFichaAutorizadaURL = (LiferayPortletURL) renderResponse.createRenderURL();
+    botoneraFichaAutorizadaURL.setEscapeXml(false);
+    botoneraFichaAutorizadaURL.setWindowState(WindowState.MAXIMIZED);
+    botoneraFichaAutorizadaURL.setParameter("struts_action", "/compras/ver_requerimiento");
+    botoneraFichaAutorizadaURL.setParameter("id_requerimiento_compra", String.valueOf(botoneraIdRequerimientoActual));
+    botoneraFichaAutorizada = HtmlUtil.escape(botoneraFichaAutorizadaURL.toString());
+}
+
 String botoneraEnviarCotizarFormId =
         namespaceCompra + "enviarCotizarRequerimientoCompraForm";
 String botoneraAutorizacionFormId =
@@ -331,8 +362,15 @@ String botoneraReclamoPrestacionalFormId =
 <% } %>
 
 <% if (botoneraPuedeEnviarAAutorizar || botoneraPuedeAutorizar) { %>
-    <form action="<%= botoneraCambiarEstadoURL.toString() %>"
+    <form action="<%= botoneraPuedeAutorizar ? botoneraAccionAutorizacion : botoneraAccionAviso %>"
           method="post"
+          <% if (botoneraPuedeAutorizar) { %>
+          data-compras-ficha-autorizada="<%= botoneraFichaAutorizada %>"
+          data-compras-operacion="autorizar"
+          <% } else { %>
+          data-compras-ficha-aviso="<%= botoneraFichaAutorizada %>"
+          data-compras-operacion="enviar_a_autorizar"
+          <% } %>
           id="<%= botoneraAutorizacionFormId %>"
           style="display:none;">
         <% if (botoneraPuedeEnviarAAutorizar && botoneraTokenAutorizacion.length() > 0) { %>
@@ -351,8 +389,11 @@ String botoneraReclamoPrestacionalFormId =
 <% } %>
 
 <% if (botoneraPuedeReintentarAutorizacion) { %>
-    <form action="<%= botoneraCambiarEstadoURL.toString() %>" method="post"
+    <form action="<%= botoneraAccionAviso %>" method="post"
+          data-compras-ficha-aviso="<%= botoneraFichaAutorizada %>"
+          data-compras-operacion="reintentar_aviso"
           id="<%= botoneraReintentarAutorizacionFormId %>" style="display:none;">
+        <input type="hidden" name="<portlet:namespace />estado_nuevo" value="0" />
         <input type="hidden" name="<portlet:namespace />id_requerimiento_compra"
                value="<%= String.valueOf(botoneraIdRequerimientoActual) %>" />
         <input type="hidden" name="<portlet:namespace />reintentar_autorizacion" value="true" />
@@ -571,7 +612,7 @@ String botoneraReclamoPrestacionalFormId =
             return false;
         }
 
-        if (!confirm(mensajeConfirmacion)) {
+        if (<portlet:namespace />enviandoOperacionCompra || <portlet:namespace />operacionCompraIncierta || !confirm(mensajeConfirmacion)) {
             return false;
         }
 
@@ -585,7 +626,7 @@ String botoneraReclamoPrestacionalFormId =
         return <portlet:namespace />enviarOperacionCompra(form, {
             alError: function() {
                 if (btn) {
-                    btn.disabled = false;
+                    btn.disabled = !!form.comprasResultadoIncierto;
                     btn.value = textoOriginal;
                 }
             }

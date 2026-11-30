@@ -1,3 +1,4 @@
+import ar.com.ospim.autorizaciones.beans.PrestacionesReclamo;
 import ar.com.ospim.compras.requerimientos.action.RequerimientoCompraRenderActionUtil;
 import ar.com.ospim.compras.requerimientos.beans.*;
 import ar.com.ospim.compras.requerimientos.helper.*;
@@ -18,6 +19,7 @@ public class ComprasDetalleAdjudicadoVistaTest {
         datosInvalidos();
         adjudicacionHistoricaIncompleta();
         consumidoresOriginales();
+        precargaAdjudicacionParcial();
         mensajeCotizacionTrasRedireccion();
         System.out.println("DETALLE_ADJUDICADO_VISTA_OK checks=" + checks + "; sin DB, UI ni persistencia real");
     }
@@ -195,6 +197,53 @@ public class ComprasDetalleAdjudicadoVistaTest {
         check(rpAntes.equals(rechazo(rp, null, new Object[] {r.getDetalles().get(1)})), "RP conserva rechazo y mensaje");
         check(ocAntes.equals(rechazo(oc, new RequerimientoCompraOrdenHelper(), new Object[] {r, Boolean.FALSE, null})),
                 "OC conserva rechazo y mensaje");
+    }
+    private static void precargaAdjudicacionParcial() throws Exception {
+        RequerimientoCompra req = requerimiento();
+        req.setIdRequerimientoCompra(0); // Este caso no consulta la fecha de un adjunto.
+        req.setSectorDescripcion("FARMACIA");
+        req.setCargoOspim(Integer.valueOf(100));
+        RequerimientoCompraDetalle omitido = req.getDetalles().get(0);
+        RequerimientoCompraDetalle adjudicado = req.getDetalles().get(1);
+        omitido.setCantidad(Integer.valueOf(0));
+        omitido.setPrecioUnitarioEstimado(BigDecimal.ZERO);
+        omitido.setPrecioTotalEstimado(BigDecimal.ZERO);
+        omitido.setPrestadorCuit("30000000004");
+        adjudicado.setTipoItem("MEDICAMENTO");
+        adjudicado.setIdMedicamento(Integer.valueOf(101));
+        adjudicado.setNombreMedicamento("Medicamento de prueba");
+        adjudicado.setPrestadorCuit(omitido.getPrestadorCuit());
+        adjudicado.setCantidad(Integer.valueOf(7));
+        adjudicado.setPrecioUnitarioEstimado(new BigDecimal("120.00"));
+        List<PrestacionesReclamo> prestaciones = ReclamoPrestacionalCompraPrecargaHelper.crearPrestaciones(req);
+        check(prestaciones.size() == 1 && prestaciones.get(0).getCantidad() == 7
+                && prestaciones.get(0).getImporte() == 120 && prestaciones.get(0).getCargo_ospim() == 840,
+                "RP omite la fila sin cotizar y precarga la oferta de 7 x 120");
+
+        ReclamoPrestacionalCompraContexto contexto = new ReclamoPrestacionalCompraContexto(
+                40, null, null, "prueba", System.currentTimeMillis(), "prueba");
+        Method registrar = ReclamoPrestacionalCompraPrecargaHelper.class.getDeclaredMethod("registrarDetallesOrigen",
+                ReclamoPrestacionalCompraContexto.class, RequerimientoCompra.class, List.class);
+        registrar.setAccessible(true);
+        registrar.invoke(null, new Object[] {contexto, req, prestaciones});
+        check(contexto.getCantidadDetallesOrigen() == 1 && adjudicado.getId().equals(
+                contexto.getIdDetalleOrigen(prestaciones.get(0).getIdRegistro())), "RP conserva el ID del detalle adjudicado");
+        contexto.validarDetallesOrigen(req.getDetalles());
+        omitido.setCantidad(Integer.valueOf(1));
+        try {
+            contexto.validarDetallesOrigen(req.getDetalles());
+            throw new AssertionError("Se acepto un cambio en la fila omitida");
+        } catch (Exception esperado) {
+            check(esperado.getMessage().indexOf("cambiaron") >= 0, "RP detecta cambios concurrentes en una fila omitida");
+        }
+        omitido.setCantidad(Integer.valueOf(0));
+        omitido.setPrecioTotalEstimado(BigDecimal.ONE);
+        try {
+            ReclamoPrestacionalCompraPrecargaHelper.crearPrestaciones(req);
+            throw new AssertionError("Se omitio una fila de cantidad cero con importe total positivo");
+        } catch (Exception esperado) {
+            check(esperado.getMessage().indexOf("cantidad") >= 0, "Un cero con total positivo conserva el rechazo de RP");
+        }
     }
     private static String rechazo(Method m, Object target, Object[] args) throws Exception {
         try { m.invoke(target, args); throw new AssertionError("Validacion omitida"); }

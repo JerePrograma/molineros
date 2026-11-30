@@ -157,8 +157,9 @@ public class EditarAfiliadoServiceImpl {
 			Afiliado afiliado = null;
 			while (rs.next()) {
 				
-				afiliado = Afiliado.getMappingAfiliadoConDomicilioyDocDiscapacidad(rs);
-						
+				afiliado = Afiliado.getMappingAfiliadoConDomicilioyDocDiscapacidad(rs);			
+				afiliado.setTipoAntecedenteJudicial(buscarTipoAntecedenteAfiliado(cuil_titular, inte, con));
+				
 				// Veo si tiene imágenes
 				String sqlImage = "{call tiene_imagen_afiliado(?)}";
 				stmt = conLportal.prepareCall(sqlImage.toString());
@@ -240,6 +241,8 @@ public class EditarAfiliadoServiceImpl {
 			while (rs.next()) {
 				
 				afiliado = Afiliado.getMappingAfiliadoConDomicilioyDocDiscapacidad(rs);
+				
+				afiliado.setTipoAntecedenteJudicial(buscarTipoAntecedenteAfiliado(cuil_titular, inte, con));
 				
 				// Veo si tiene imágenes
 				String sqlImage = "{call tiene_imagen_afiliado(?)}";
@@ -453,7 +456,7 @@ public class EditarAfiliadoServiceImpl {
 		CallableStatement stmt1 = null, stmt2 = null , stmt3 = null ;
 		
 		try {
-			String sql = "{call inserta_afiliado (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)}";
+			String sql = "{call inserta_afiliado (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)}";
 			if (connection == null) {
 				con = ConnectionHelper.getConnection();
 			} else {
@@ -525,6 +528,11 @@ public class EditarAfiliadoServiceImpl {
 			stmt1.setInt(48, afi.getTieneAntecedentesJudiciales());
 			stmt1.setInt(49, afi.getClientePreferencial());
 			stmt1.setString(50, afi.getProyecto());
+			if (afi.getTipoAntecedenteJudicial() != null) {
+			    stmt1.setInt(51, afi.getTipoAntecedenteJudicial());
+			} else {
+			    stmt1.setNull(51, Types.INTEGER);
+			}
 			
 			stmt1.executeUpdate();
 
@@ -611,7 +619,7 @@ public class EditarAfiliadoServiceImpl {
 		Connection con = null;
 		CallableStatement stmt = null, stmt2 = null, stmt3 = null;
 		try {
-			String sql = "{call actualiza_afiliado_y_domi (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)}";
+			String sql = "{call actualiza_afiliado_y_domi (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)}";
 			if (connection == null) {
 				con = ConnectionHelper.getConnection();
 			} else {
@@ -682,6 +690,11 @@ public class EditarAfiliadoServiceImpl {
 			stmt.setInt(45, afi.getTieneAntecedentesJudiciales());
 			stmt.setInt(46, afi.getClientePreferencial());
 			stmt.setString(47, afi.getProyecto());
+			if (afi.getTipoAntecedenteJudicial() != null) {
+			    stmt.setInt(48, afi.getTipoAntecedenteJudicial());
+			} else {
+			    stmt.setNull(48, Types.INTEGER);
+			}
 			
 			stmt.executeUpdate();
 			
@@ -766,7 +779,7 @@ public class EditarAfiliadoServiceImpl {
 		Connection con = null;
 		CallableStatement stmt = null, stmt2 = null, stmt3 = null;
 		try {
-			String sql = "{call actualiza_afiliado (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)}";
+			String sql = "{call actualiza_afiliado (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)}";
 			if (connection == null) {
 				con = ConnectionHelper.getConnection();
 			} else {
@@ -811,7 +824,11 @@ public class EditarAfiliadoServiceImpl {
 			stmt.setInt(26, afi.getClientePreferencial());
 			stmt.setString(27, afi.getProyecto());
 			stmt.setString(28, afi.getEmail());
-			
+			if (afi.getTipoAntecedenteJudicial() != null) {
+			    stmt.setInt(29, afi.getTipoAntecedenteJudicial());
+			} else {
+			    stmt.setNull(29, Types.INTEGER);
+			}
 			
 			stmt.executeUpdate();
 			
@@ -2233,6 +2250,46 @@ public class EditarAfiliadoServiceImpl {
 	    return afiliado;
 	}
 
+	private Integer buscarTipoAntecedenteAfiliado(
+	        String cuilTitular,
+	        int inte,
+	        Connection con) throws SQLException {
+
+	    PreparedStatement stmt = null;
+	    ResultSet rs = null;
+
+	    try {
+
+	        String sql = "SELECT public.buscar_tipo_antecedente_afiliado(?, ?)";
+
+	        stmt = con.prepareStatement(sql);
+
+	        stmt.setString(1, cuilTitular);
+	        stmt.setInt(2, inte);
+
+	        rs = stmt.executeQuery();
+
+	        if (rs.next()) {
+	            int tipo = rs.getInt(1);
+
+	            return rs.wasNull() ? null : Integer.valueOf(tipo);
+	        }
+
+	        return null;
+
+	    } finally {
+
+	        if (rs != null) {
+	            try {
+	                rs.close();
+	            } catch (SQLException e) {
+	                _log.error("Error cerrando ResultSet", e);
+	            }
+	        }
+
+	        ConnectionHelper.cerrar(stmt);
+	    }
+	}
 
 
 }

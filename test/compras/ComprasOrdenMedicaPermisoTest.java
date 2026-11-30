@@ -6,7 +6,6 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 
-import com.liferay.portal.NoSuchRoleException;
 import com.liferay.portal.SystemException;
 import com.liferay.portal.model.Permission;
 import com.liferay.portal.model.Resource;
@@ -89,17 +88,20 @@ public class ComprasOrdenMedicaPermisoTest {
         rechazada(f);
     }
 
-    private static void falloInfraestructura(boolean enListado) throws Exception {
+    private static void falloInfraestructura(boolean listadoNulo) throws Exception {
         Fixture f = new Fixture();
-        f.roleName = enListado ? "ABM_Compras" : "ABM_COMPRAS";
-        f.failLookup = !enListado;
-        f.failList = enListado;
+        f.listadoNulo = listadoNulo;
+        f.failList = !listadoNulo;
         f.install();
         try {
             asegurar(f.entry);
             throw new AssertionError("Se oculto un fallo de infraestructura del servicio de roles");
         } catch (SystemException esperado) {
-            checks++;
+            if (listadoNulo) { throw esperado; }
+            igual("error del servicio propagado", "Listado de roles no disponible", esperado.getMessage());
+        } catch (Exception esperado) {
+            if (!listadoNulo) { throw esperado; }
+            igual("rechazo de listado nulo", "No se pudieron determinar los roles de la empresa.", esperado.getMessage());
         }
         igual("fallo de infraestructura no concede", Integer.valueOf(0), Integer.valueOf(f.writes));
     }
@@ -173,7 +175,7 @@ public class ComprasOrdenMedicaPermisoTest {
         private final List<String> allowed = new ArrayList<String>(Arrays.asList(new String[] {"UPDATE"}));
         private int writes;
         private String roleName = "ABM_COMPRAS";
-        private boolean failLookup;
+        private boolean listadoNulo;
         private boolean failList;
         private final DLFileEntry entry = (DLFileEntry) model(DLFileEntry.class, new Object[][] {
             {"getCompanyId", Long.valueOf(900)}, {"getGroupId", Long.valueOf(100)},
@@ -206,18 +208,10 @@ public class ComprasOrdenMedicaPermisoTest {
                 igual("accion de check", "VIEW", a[3]);
                 return Boolean.valueOf(allowed.contains("VIEW"));
             }
-            if ("getRole".equals(name)) {
-                igual("empresa del rol", Long.valueOf(900), a[0]);
-                igual("rol autorizado", "ABM_COMPRAS", a[1]);
-                if (failLookup) { throw new SystemException("Servicio de roles no disponible"); }
-                if (!"ABM_COMPRAS".equals(roleName)) {
-                    throw new NoSuchRoleException("No existe el rol exacto ABM_COMPRAS");
-                }
-                return role();
-            }
             if ("getRoles".equals(name)) {
                 igual("empresa del listado de roles", Long.valueOf(900), a[0]);
                 if (failList) { throw new SystemException("Listado de roles no disponible"); }
+                if (listadoNulo) { return null; }
                 List<Role> roles = new ArrayList<Role>();
                 roles.add((Role) model(Role.class, new Object[][] {
                     {"getRoleId", Long.valueOf(501)}, {"getName", "VIEW_COMPRAS"}
