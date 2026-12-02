@@ -585,7 +585,7 @@ BEGIN
             v.baja_usr, v.token_reserva, v.ultimo_error
        FROM compras.requerimiento_reclamo_prestacional v LIMIT 0;
     PERFORM o.id_requerimiento FROM compras.orden_compra o LIMIT 0;
-    PERFORM p.comprobante_tipo, p.comprobante_nro, p.comprobante_fecha
+    PERFORM p.id, p.id_reclamo_prestacional
        FROM autorizaciones.reclamos_prestacionales_prestaciones p LIMIT 0;
 END;
 $base$;
@@ -697,15 +697,6 @@ BEGIN
     END IF;
     IF EXISTS (SELECT 1 FROM compras.requerimiento_autorizacion_notificacion WHERE id_requerimiento = p_req) THEN
         RAISE EXCEPTION 'Ya existe un envio de autorizacion registrado o pendiente.' USING ERRCODE = 'P4006';
-    END IF;
-    IF EXISTS (SELECT 1 FROM autorizaciones.reclamos_prestacionales_prestaciones p
-                WHERE p.id_reclamo_prestacional = p_rp
-                  AND (p.comprobante_tipo IN ('FCP','FCE')
-                       -- Autorizaciones exige fecha de emision incluso en OTR/AUT sin numero.
-                       OR (p.comprobante_fecha IS NOT NULL
-                           AND coalesce(p.comprobante_tipo, '') NOT IN ('OTR','AUT'))
-                       OR nullif(ltrim(btrim(p.comprobante_nro::text), '0'), '') IS NOT NULL)) THEN
-        RAISE EXCEPTION 'El RP contiene una referencia de comprobante.' USING ERRCODE = 'P4005';
     END IF;
 END;
 $dep$;

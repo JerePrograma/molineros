@@ -134,8 +134,7 @@ public class RequerimientoCompraReclamoPrestacionalServiceImpl {
                     + "Revise la imputacion antes de reabrir la cotizacion.", e);
         }
         if ("P4005".equals(estado)) {
-            return new IllegalStateException("El RP tiene datos de comprobante. "
-                    + "Revise la facturacion antes de reabrir la cotizacion.", e);
+            return new IllegalStateException("No se pudo dar de baja el RP. Solicite a Sistemas la actualización de Compras.", e);
         }
         if ("P4006".equals(estado)) {
             return new IllegalStateException("El requerimiento tiene una notificacion de autorizacion "

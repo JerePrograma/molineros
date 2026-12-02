@@ -182,18 +182,19 @@ public class ComprasReaperturaRpJdbcTest {
         String nueve = helper.nuevoTokenCreacion(9);
         helper.reservarCreacion(9,nueve,usuario.getScreenName());
         enlazar(9,nueve,909);
-        comprobarComprobantesBloqueantes();
+        comprobarComprobantesSinImputacion();
         ejecutar("INSERT INTO autorizaciones.reclamos_prestacionales_prestaciones "
                 + "(id_reclamo_prestacional,comprobante_tipo,comprobante_nro,comprobante_fecha) VALUES "
                 + "(909,'OTR',NULL,DATE '2026-11-16'),(909,'FCP','1234',DATE '2026-11-16')");
-        fallo = false;
-        try { helper.borrarReclamoPrestacional(909,usuario); } catch (Exception esperada) { fallo = estadoSql(esperada,"P4005"); }
-        exigir(fallo && relacion(9).isVinculado() && historial(9) == 0
-                && numero("SELECT estado FROM compras.requerimiento WHERE id_requerimiento=9") == 4
-                && numero("SELECT count(*) FROM autorizaciones.reclamos_prestacionales WHERE id=909 AND baja_fecha IS NULL") == 1
+        helper.borrarReclamoPrestacional(909,usuario);
+        exigir(relacion(9) == null && historial(9) == 1
+                && numero("SELECT estado FROM compras.requerimiento WHERE id_requerimiento=9") == 2
+                && numero("SELECT count(*) FROM autorizaciones.reclamos_prestacionales WHERE id=909 AND baja_fecha IS NOT NULL") == 1
                 && numero("SELECT count(*) FROM autorizaciones.reclamos_prestacionales_prestaciones "
-                        + "WHERE id_reclamo_prestacional=909 AND comprobante_fecha=DATE '2026-11-16'") == 2,
-                "Una factura entre dos prestaciones preserva RP, vinculo, historial y ambos comprobantes");
+                        + "WHERE id_reclamo_prestacional=909 AND comprobante_fecha=DATE '2026-11-16' AND "
+                        + "((comprobante_tipo='FCP' AND comprobante_nro='1234') OR (comprobante_tipo='OTR' AND comprobante_nro IS NULL))") == 2,
+                "La baja archiva el RP y conserva los comprobantes de ambas prestaciones");
+        exigir(helper.nuevoTokenCreacion(9) != null, "La factura historica permite iniciar otro ciclo de RP");
         String diez = helper.nuevoTokenCreacion(10);
         helper.reservarCreacion(10,diez,usuario.getScreenName());
         enlazar(10,diez,1010);
@@ -277,6 +278,11 @@ public class ComprasReaperturaRpJdbcTest {
                 exigir(numero("SELECT compras.actualizar_detalle_adjudicado(0,0,0,501,"
                         + "'operador_fixture',32,3102)") == 1, "Preparada omision automatica en A COTIZAR");
             }
+            if (origen == 7) {
+                ejecutar("INSERT INTO autorizaciones.reclamos_prestacionales_prestaciones "
+                        + "(id_reclamo_prestacional,comprobante_tipo,comprobante_nro,comprobante_fecha) VALUES "
+                        + "(" + rp + ",'FCE','7201',DATE '2026-11-30')");
+            }
             if (origen == 7 || origen == 3) {
                 ejecutar("INSERT INTO compras.requerimiento_autorizacion_notificacion "
                         + "(id_requerimiento,token,estado_envio,alta_fecha,alta_usr,fecha_resultado,resultado_smtp) "
@@ -308,7 +314,7 @@ public class ComprasReaperturaRpJdbcTest {
                 "Avisos confirmados pasan al historial aun si la cabecera ya cambio de estado");
     }
 
-    private static void comprobarComprobantesBloqueantes() throws Exception {
+    private static void comprobarComprobantesSinImputacion() throws Exception {
         String[][] casos = {
             {"OTR con numero", "'OTR','00012',NULL"},
             {"AUT con numero", "'AUT','19',DATE '2026-11-16'"},
@@ -320,22 +326,17 @@ public class ComprasReaperturaRpJdbcTest {
         };
         for (int i=0; i<casos.length; i++) {
             Connection con = pool.getConnection();
-            boolean rechazo = false;
             try {
                 con.setAutoCommit(false);
                 ejecutar(con,"INSERT INTO autorizaciones.reclamos_prestacionales_prestaciones "
                         + "(id_reclamo_prestacional,comprobante_tipo,comprobante_nro,comprobante_fecha) "
                         + "VALUES (909," + casos[i][1] + ")");
-                try {
-                    ejecutar(con,"SELECT compras.validar_dependencias_reapertura_rp(9,909)");
-                } catch (java.sql.SQLException e) {
-                    if (!"P4005".equals(e.getSQLState())) throw e;
-                    rechazo = true;
-                }
+                ejecutar(con,"SELECT compras.validar_dependencias_reapertura_rp(9,909)");
             } finally {
                 try { con.rollback(); } finally { con.close(); }
             }
-            exigir(rechazo, casos[i][0] + " conserva el bloqueo P4005");
+            aprobadas++;
+            System.out.println("OK " + casos[i][0] + " permite continuar la baja");
         }
     }
 

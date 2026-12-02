@@ -83,7 +83,7 @@ public class ComprasReservaRpJavaTest {
                 "Bridge publico Connection ejecuta guardas Java y conserva control TX del caller");
         String[] codigos = {"P4001","P4002","P4003","P4004","P4005","P4006","XX000"};
         String[] motivos = {"Orden de Compra", "estado del requerimiento", "requieren reconciliacion",
-                "Liquidaciones o Reintegros", "datos de comprobante", "notificacion de autorizacion",
+                "Liquidaciones o Reintegros", "Solicite a Sistemas", "notificacion de autorizacion",
                 "No se pudo confirmar el estado del vinculo"};
         for (int i = 0; i < codigos.length; i++) {
             e = new Estado();

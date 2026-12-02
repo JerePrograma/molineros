@@ -400,6 +400,12 @@ public final class RequerimientoCompraReclamoPrestacionalHelper {
             ServiceContext serviceContext,
             PermissionChecker permissionChecker) throws Exception {
 
+        return obtenerPdfComparativa(idRequerimientoCompra, user, serviceContext, permissionChecker, true);
+    }
+
+    public byte[] obtenerPdfComparativa(int idRequerimientoCompra, User user,
+            ServiceContext serviceContext, PermissionChecker permissionChecker,
+            boolean actualizarAdjunto) throws Exception {
         validarIdRequerimiento(idRequerimientoCompra);
         RequerimientoCompraReclamoPrestacional relacion =
                 obtenerPorRequerimiento(idRequerimientoCompra);
@@ -431,6 +437,9 @@ public final class RequerimientoCompraReclamoPrestacionalHelper {
         long compania = serviceContext.getCompanyId();
         validarIdentidadConsulta(user, grupo, compania, permissionChecker);
         int idReclamo = relacion.getIdReclamoPrestacionalInt();
+        if (!actualizarAdjunto) {
+            return leerComparativaDeConsulta(idRequerimientoCompra, idReclamo, grupo, compania, null);
+        }
         validarVinculoDocumentoVigente(idRequerimientoCompra, idReclamo);
         DLFileEntry adjunto = obtenerComparativaDelSitio(idRequerimientoCompra, idReclamo, grupo, compania);
         if (!DLFileEntryPermission.contains(permissionChecker, adjunto, ActionKeys.VIEW)

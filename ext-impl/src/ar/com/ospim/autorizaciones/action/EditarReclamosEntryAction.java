@@ -1578,6 +1578,9 @@ import ar.com.ospim.util.StringUtils;
 		
 		
 		if (reclamoPrestacional.getComprobanteFecha() == null){
+			if (esCompra) {
+				return "En Prestaciones, edite el renglón y complete F. Emisión con la fecha del comprobante.";
+			}
 			return "Debe ingresar la fecha del Comprobante";
 		}
 		if (StringUtils.checkEmpty(reclamoPrestacional.getFrecuencia())){

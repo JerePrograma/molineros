@@ -504,6 +504,11 @@ public class ComprasComparativaSincronizacionTest {
                         "Imprimir sin ABM altero el documento o abrio una transaccion.");
                 aprobado(roles[i] + "_IMPRIME_VIGENTE_SIN_ESCRIBIR");
             }
+            byte[] vistaAbm = obtenerPdf(usuario("ABM_COMPRAS"), fake, false);
+            verificar(texto(vistaAbm).replaceAll("\\s+", "").indexOf("6.003.744,00") >= 0
+                    && fake.altas == 0 && fake.actualizaciones == 0 && conexiones[0] == 0,
+                    "El visor de ABM debe mostrar el importe vigente sin versionar el adjunto.");
+            aprobado("VISOR_ABM_VIGENTE_SIN_ESCRIBIR");
             probarDescargaRp(fake, false);
             RequerimientoCompraReclamoPrestacional vinculoInicial = relacion[0];
             cambiarRpDuranteLectura[0] = true;
@@ -667,12 +672,18 @@ public class ComprasComparativaSincronizacionTest {
     }
 
     private static byte[] imprimir(User user, BibliotecaFake fake) throws Exception {
+        return obtenerPdf(user, fake, true);
+    }
+
+    private static byte[] obtenerPdf(User user, BibliotecaFake fake, boolean actualizarAdjunto) throws Exception {
         ServiceContext contexto = new ServiceContext();
         contexto.setCompanyId(ID_COMPANIA);
         contexto.setScopeGroupId(ID_GRUPO);
         contexto.setUserId(ID_USUARIO);
         PermissionChecker checker = (PermissionChecker) proxy(PermissionChecker.class, fake.permiso);
-        return new RequerimientoCompraReclamoPrestacionalHelper().imprimirComparativa(1376, user, contexto, checker);
+        RequerimientoCompraReclamoPrestacionalHelper helper = new RequerimientoCompraReclamoPrestacionalHelper();
+        return actualizarAdjunto ? helper.imprimirComparativa(1376, user, contexto, checker)
+                : helper.obtenerPdfComparativa(1376, user, contexto, checker, false);
     }
 
     private static void rechazarImpresion(User user, BibliotecaFake fake, String caso) throws Exception {

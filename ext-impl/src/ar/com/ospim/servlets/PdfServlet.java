@@ -42,6 +42,7 @@ import net.sf.jasperreports.engine.JasperCompileManager;
 import net.sf.jasperreports.engine.data.JRMapCollectionDataSource;
 import ar.com.ospim.compras.requerimientos.action.RequerimientoCompraComparativaAction;
 import ar.com.ospim.compras.requerimientos.helper.RequerimientoCompraComparativaHelper;
+import ar.com.ospim.compras.requerimientos.action.RespuestaDocumentoCompraUtil;
 import ar.com.ospim.compras.requerimientos.helper.RequerimientoCompraReclamoPrestacionalHelper;
 import net.sf.jasperreports.engine.JasperPrint;
 import net.sf.jasperreports.engine.JasperReport;
@@ -1539,13 +1540,13 @@ public class PdfServlet extends HttpServlet {
             user = PortalUtil.getUser(req);
             RequerimientoCompraComparativaAction.validarPermiso(user, false);
         } catch (Exception e) {
-            res.sendError(HttpServletResponse.SC_FORBIDDEN);
+            res.sendError(HttpServletResponse.SC_FORBIDDEN, "No tiene permiso para ver la comparativa.");
             return;
         }
 
         int id = ParamUtil.getInteger(req, "id_requerimiento", 0);
         if (id <= 0) {
-            res.sendError(HttpServletResponse.SC_BAD_REQUEST);
+            res.sendError(HttpServletResponse.SC_BAD_REQUEST, "El requerimiento no es v\u00e1lido.");
             return;
         }
 
@@ -1554,25 +1555,31 @@ public class PdfServlet extends HttpServlet {
             contexto.setUserId(user.getUserId());
             contexto.setCompanyId(user.getCompanyId());
             contexto.setScopeGroupId(ConfiguracionComprasHelper.getGrupoDocumentLibraryLegacy());
+            boolean visualizar = ParamUtil.getBoolean(req, "visualizar", false);
             byte[] contenido = new RequerimientoCompraReclamoPrestacionalHelper()
-                    .imprimirComparativa(id, user, contexto,
-                            PermissionCheckerFactoryUtil.create(user, true));
+                    .obtenerPdfComparativa(id, user, contexto,
+                            PermissionCheckerFactoryUtil.create(user, true), !visualizar);
+            if (visualizar) {
+                RespuestaDocumentoCompraUtil.enviar(res, contenido, "application/pdf",
+                        "ComparativaCompra_" + id + ".pdf", true);
+                return;
+            }
             crearPdfFromByteArray(req, res, contenido,
                     "ComparativaCompra_" + id + ".pdf");
 
         } catch (PrincipalException e) {
             res.sendError(HttpServletResponse.SC_FORBIDDEN,
-                    "No posee permisos para actualizar la comparativa asociada al RP.");
+                    "No tiene permiso para acceder a la comparativa.");
         } catch (IllegalArgumentException e) {
             res.sendError(HttpServletResponse.SC_BAD_REQUEST,
-                    "No hay una comparativa disponible para imprimir.");
+                    "No hay una comparativa disponible.");
         } catch (Exception e) {
             _log.error(
                     "No se pudo generar o actualizar la comparativa del RP. Requerimiento=" + id,
                     e);
             if (!res.isCommitted()) {
                 res.sendError(HttpServletResponse.SC_INTERNAL_SERVER_ERROR,
-                        "No se pudo generar o actualizar la comparativa asociada al RP.");
+                        "No se pudo generar el PDF de la comparativa.");
             }
         }
     }

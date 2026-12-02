@@ -286,7 +286,9 @@ if (comparativaEditable) {
             </div>
         <% } %>
         <% if (comparativaExiste && !comparativaEditable) { %>
-            <input type="button" value="Imprimir PDF"
+            <input type="button" value="Ver Comparativa" title="Ver el PDF en otra ventana"
+                   onclick="window.open('/pdfservlet/?accion=comparativaCompra&amp;id_requerimiento=<%= comparativaReq.getIdRequerimientoCompra() %>&amp;visualizar=true', '_blank', 'noopener,noreferrer');" />
+            <input type="button" value="Descargar Comparativa"
                    onclick="window.open('/pdfservlet/?accion=comparativaCompra&amp;id_requerimiento=<%= comparativaReq.getIdRequerimientoCompra() %>');" />
         <% } %>
 <% } %>

@@ -49,6 +49,7 @@ CREATE TABLE public.reintegro_odo_protesis_reclamo_prestacional (LIKE public.liq
 \ir ../../docs/sql/compras/20261120_07_baja_orden_compra.sql
 \ir ../../docs/sql/compras/20261120_08_reapertura_orden_compra.sql
 \ir ../../docs/sql/compras/20261120_08_reapertura_orden_compra.sql
+\ir ../../docs/sql/compras/20261130_baja_rp_con_comprobante.sql
 
 BEGIN;
 SET LOCAL plpgsql.check_asserts = on;
@@ -84,16 +85,16 @@ BEGIN
     INSERT INTO public.reintegro_reclamo_prestacional VALUES (NULL,800,NULL);
     ASSERT compras.dar_baja_orden_compra(1002,oc,0,'abm')=-1, 'reintegro de prestacion';
     UPDATE public.reintegro_reclamo_prestacional SET baja_fecha=now();
-    UPDATE autorizaciones.reclamos_prestacionales_prestaciones SET comprobante_tipo='FCP';
-    ASSERT compras.dar_baja_orden_compra(1002,oc,0,'abm')=-2, 'comprobante del RP';
     ASSERT (SELECT baja_fecha IS NULL FROM compras.orden_compra WHERE id_orden_compra=oc);
     ASSERT (SELECT baja_fecha IS NULL FROM autorizaciones.reclamos_prestacionales WHERE id=3002);
     ASSERT (SELECT estado=5 FROM compras.requerimiento WHERE id_requerimiento=1002);
     ASSERT (SELECT estado_envio='ENVIADO' FROM compras.requerimiento_autorizacion_notificacion WHERE id_requerimiento=1002);
     ASSERT NOT EXISTS (SELECT 1 FROM compras.orden_compra_reapertura);
 
-    UPDATE autorizaciones.reclamos_prestacionales_prestaciones SET comprobante_tipo='OTR';
-    ASSERT compras.dar_baja_orden_compra(1002,oc,0,'abm')=1, 'reapertura con RP';
+    UPDATE autorizaciones.reclamos_prestacionales_prestaciones SET comprobante_tipo='FCP', comprobante_nro='1234';
+    ASSERT compras.dar_baja_orden_compra(1002,oc,0,'abm')=1, 'reapertura con factura sin imputar';
+    ASSERT (SELECT comprobante_tipo='FCP' AND comprobante_nro='1234' AND comprobante_fecha=current_date
+            FROM autorizaciones.reclamos_prestacionales_prestaciones WHERE id=800);
     ASSERT (SELECT baja_usr='abm' AND baja_fecha IS NOT NULL AND version_edicion=1 FROM compras.orden_compra WHERE id_orden_compra=oc);
     ASSERT (SELECT baja_usr='abm' AND baja_fecha IS NOT NULL FROM autorizaciones.reclamos_prestacionales WHERE id=3002);
     ASSERT (SELECT baja_usr='abm' FROM autorizaciones.reclamos_prestacionales_cuenta_bancaria WHERE id_reclamo_prestacional=3002);

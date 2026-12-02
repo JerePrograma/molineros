@@ -1796,7 +1796,7 @@ public class TraeListasServiceUtil {
 		return getInstance().getMotivosEstadosAutorizacionPrestacional(estadoId) ;
 	}
 	
-	public static List<String> getInterbankingComprobantesTransferencias() throws SystemException {
+	public static List<String> getInterbankingComprobantesTransferencias() {
 	    return getInstance().getInterbankingComprobantesTransferencias();
 	}
 }

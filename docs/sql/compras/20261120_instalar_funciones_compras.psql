@@ -30,4 +30,6 @@
 \ir 20261126_cantidad_adjudicada.sql
 \echo Reapertura por baja de RP desde cualquier estado activo
 \ir 20261128_reapertura_rp_estados.sql
+\echo Baja de RP con comprobantes cargados
+\ir 20261130_baja_rp_con_comprobante.sql
 \echo Se completo la instalacion de Compras.
