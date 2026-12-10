@@ -7,6 +7,8 @@ import ar.com.ospim.compras.requerimientos.action.IniciarReclamoPrestacionalComp
 import ar.com.ospim.compras.requerimientos.action.BuscarRequerimientosComprasAction;
 import ar.com.ospim.compras.requerimientos.action.CambiarEstadoRequerimientoCompraAction;
 import ar.com.ospim.compras.requerimientos.action.EditarRequerimientoCompraAction;
+import ar.com.ospim.compras.requerimientos.action.BuscarEmpresasCotizacionCompraAction;
+import ar.com.ospim.compras.requerimientos.action.UploadPresupuestosComprasAction;
 import ar.com.ospim.compras.requerimientos.action.VerRequerimientoCompraAction;
 import ar.com.ospim.compras.requerimientos.helper.ExportarRequerimientosCompraHelper;
 import com.liferay.portal.model.Role;
@@ -61,12 +63,17 @@ public class ComprasRolesPermisosTest {
         VerRequerimientoCompraAction ver = new VerRequerimientoCompraAction();
         EditarRequerimientoCompraAction editar = new EditarRequerimientoCompraAction();
         CambiarEstadoRequerimientoCompraAction cambiar = new CambiarEstadoRequerimientoCompraAction();
+        UploadPresupuestosComprasAction presupuestos = new UploadPresupuestosComprasAction();
+        BuscarEmpresasCotizacionCompraAction empresas = new BuscarEmpresasCotizacionCompraAction();
         List<Guardia> lista = new ArrayList<Guardia>();
         lista.add(new Guardia(buscar, buscar.getClass(), "validarPermisoView", CONSULTAR));
         lista.add(new Guardia(ver, ver.getClass(), "validarPermisoView", CONSULTAR));
+        lista.add(new Guardia(ver, ver.getClass(), "puedeConsultarHistorialAbm", ABM));
         lista.add(new Guardia(editar, editar.getClass(), "validarPermisoConsulta", CONSULTAR));
         lista.add(new Guardia(editar, editar.getClass(), "validarPermisoABM", ABM));
-        lista.add(new Guardia(editar, editar.getClass(), "validarPermisoCotizar", COTIZAR));
+        lista.add(new Guardia(presupuestos, presupuestos.getClass(), "validarPermisoCotizar", ABM | COTIZAR));
+        lista.add(new Guardia(empresas, empresas.getClass(), "validarPermiso", ABM | COTIZAR));
+        lista.add(new Guardia(editar, editar.getClass(), "validarPermisoCotizar", ABM | COTIZAR));
         lista.add(new Guardia(editar, editar.getClass(), "validarPermisoAnular", ANULAR));
         lista.add(new Guardia(editar, editar.getClass(), "validarPermisoObservacionInterna", AUTORIZAR));
         lista.add(new Guardia(cambiar, cambiar.getClass(), "validarRolCotizar", COTIZAR));

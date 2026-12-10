@@ -19,6 +19,7 @@ import ar.com.ospim.liquidaciones.beans.PrestadorLugarAtencion;
 import ar.com.ospim.liquidaciones.beans.TelefonoPrestador;
 import ar.com.ospim.liquidaciones.beans.ContactoElectronicoPrestador;
 import ar.com.ospim.compras.requerimientos.beans.RequerimientoCompraDetalle;
+import ar.com.ospim.compras.requerimientos.helper.ConciliacionOrdenExterna;
 import ar.com.ospim.compras.requerimientos.beans.RequerimientoCompraOrden;
 import ar.com.ospim.compras.requerimientos.beans.RequerimientoCompraOrdenSuministro;
 import ar.com.ospim.compras.requerimientos.beans.RequerimientoCompraComparativa;
@@ -589,12 +590,21 @@ public class RequerimientoCompraOrdenServiceImpl {
     public List<RequerimientoCompraOrden> buscarEmitidas(Integer idOrdenCompra,
             Date fechaAltaDesde, Date fechaAltaHasta, Integer idSector,
             int estadoOrdenCompra, int inicio, int cantidad) throws Exception {
+        return buscarEmitidas(idOrdenCompra, fechaAltaDesde, fechaAltaHasta, idSector,
+                estadoOrdenCompra, inicio, cantidad, null);
+    }
+
+    public List<RequerimientoCompraOrden> buscarEmitidas(Integer idOrdenCompra,
+            Date fechaAltaDesde, Date fechaAltaHasta, Integer idSector,
+            int estadoOrdenCompra, int inicio, int cantidad, Integer idReclamoPrestacional) throws Exception {
         List<RequerimientoCompraOrden> ordenes = new ArrayList<RequerimientoCompraOrden>();
         Connection con = null;
         PreparedStatement stmt = null;
         try {
             con = ConnectionHelper.getConnection();
-            stmt = con.prepareCall("{call compras.buscar_ordenes_emitidas(?,?,?,?,?,?,?)}");
+            stmt = con.prepareCall(idReclamoPrestacional == null
+                    ? "{call compras.buscar_ordenes_emitidas(?,?,?,?,?,?,?)}"
+                    : "{call compras.buscar_ordenes_emitidas(?,?,?,?,?,?,?,?)}");
             stmt.setInt(1, estadoOrdenCompra);
             stmt.setObject(2, idOrdenCompra, Types.INTEGER);
             stmt.setDate(3, fechaAltaDesde == null ? null : new java.sql.Date(fechaAltaDesde.getTime()));
@@ -602,6 +612,9 @@ public class RequerimientoCompraOrdenServiceImpl {
             stmt.setObject(5, idSector, Types.INTEGER);
             stmt.setInt(6, cantidad);
             stmt.setInt(7, inicio);
+            if (idReclamoPrestacional != null) {
+                stmt.setInt(8, idReclamoPrestacional.intValue());
+            }
             ResultSet rs = stmt.executeQuery();
             try {
                 while (rs.next()) {
@@ -915,12 +928,253 @@ public class RequerimientoCompraOrdenServiceImpl {
         return new Transaccion(this, con);
     }
 
+    Transaccion usarTransaccion(Connection con) {
+        return new Transaccion(this, con);
+    }
+
+    public byte[] pdfOrdenSustituida(int req, int orden) throws Exception {
+        Connection con = null;
+        PreparedStatement stmt = null;
+        try {
+            con = ConnectionHelper.getConnection();
+            stmt = con.prepareStatement("SELECT pdf_original FROM compras.orden_compra_sustitucion "
+                    + "WHERE id_requerimiento = ? AND id_orden_anterior = ? AND id_orden_nueva IS NOT NULL");
+            stmt.setInt(1, req);
+            stmt.setInt(2, orden);
+            ResultSet rs = stmt.executeQuery();
+            try {
+                return rs.next() ? rs.getBytes(1) : null;
+            } finally {
+                rs.close();
+            }
+        } finally {
+            ConnectionHelper.cerrar(stmt, con);
+        }
+    }
+
     public static class Transaccion {
+        public void archivarParaSustitucion(int req, int orden, int version, String usuario, String proveedor, byte[] pdf)
+                throws Exception {
+            PreparedStatement stmt = con.prepareStatement("SELECT compras.preparar_sustitucion_orden(?,?,?,?,?,?)");
+            try {
+                stmt.setInt(1, req);
+                stmt.setInt(2, orden);
+                stmt.setInt(3, version);
+                stmt.setString(4, usuario);
+                stmt.setString(5, proveedor);
+                stmt.setBytes(6, pdf);
+                stmt.execute();
+            } catch (SQLException e) {
+                if ("55P03".equals(e.getSQLState())) {
+                    throw new IllegalArgumentException("Liquidaciones o Reintegros está actualizando datos. "
+                            + "Vuelva a consultar el impacto antes de reintentar la sustitución.", e);
+                }
+                throw e;
+            } finally {
+                stmt.close();
+            }
+        }
+
+        public void completarSustitucion(int req, int anterior, int nueva, int presupuesto, String usuario) throws Exception {
+            PreparedStatement stmt = con.prepareStatement("SELECT compras.completar_sustitucion_orden(?,?,?,?,?)");
+            try {
+                stmt.setInt(1, req);
+                stmt.setInt(2, anterior);
+                stmt.setInt(3, nueva);
+                stmt.setInt(4, presupuesto);
+                stmt.setString(5, usuario);
+                ResultSet rs = stmt.executeQuery();
+                try {
+                    if (!rs.next() || rs.getInt(1) != nueva) throw new SQLException("No se pudo vincular la OC sustituta.");
+                } finally {
+                    rs.close();
+                }
+            } finally {
+                stmt.close();
+            }
+        }
+
         private final RequerimientoCompraOrdenServiceImpl service;
         private final Connection con;
         private Transaccion(RequerimientoCompraOrdenServiceImpl service, Connection con) {
             this.service = service; this.con = con;
         }
+        public Map<String, String> preparacionOrdenExterna(int requerimiento, int numero) throws Exception {
+            PreparedStatement stmt = con.prepareStatement("SELECT * FROM compras.consultar_preparacion_orden_externa(?,?)");
+            try {
+                stmt.setInt(1, requerimiento);
+                stmt.setInt(2, numero);
+                ResultSet rs = stmt.executeQuery();
+                try {
+                    if (!rs.next()) {
+                        return null;
+                    }
+                    Map<String,String> datos = new HashMap<String,String>();
+                    String[] columnas = { "id_preparacion", "id_requerimiento", "numero_externo", "id_rp", "fecha_original",
+                            "documento_origen", "huella", "condiciones", "seguimiento", "renglones", "total", "carpeta_original",
+                            "nombre_interno", "version_original", "usuario", "fecha_preparacion", "motivo_revision",
+                            "estado_preparacion", "confirmado_usr", "confirmado_fecha" };
+                    for (String columna : columnas) {
+                        datos.put(columna, rs.getString(columna));
+                    }
+                    return datos;
+                } finally {
+                    rs.close();
+                }
+            } finally {
+                stmt.close();
+            }
+        }
+
+        public long prepararOrdenExterna(int req, int numero, int rp, java.util.Date fecha, String documento, String huella,
+                String condiciones, String seguimiento, String renglones, java.math.BigDecimal total, long carpeta,
+                String nombre, String version, String usuario, String motivo) throws Exception {
+            PreparedStatement stmt = con.prepareStatement("SELECT compras.preparar_orden_externa(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)");
+            try {
+                stmt.setInt(1, req);
+                stmt.setInt(2, numero);
+                stmt.setInt(3, rp);
+                stmt.setDate(4, new java.sql.Date(fecha.getTime()));
+                stmt.setString(5, documento);
+                stmt.setString(6, huella);
+                stmt.setString(7, condiciones);
+                stmt.setString(8, seguimiento);
+                stmt.setString(9, renglones);
+                stmt.setBigDecimal(10, total);
+                stmt.setLong(11, carpeta);
+                stmt.setString(12, nombre);
+                stmt.setString(13, version);
+                stmt.setString(14, usuario);
+                stmt.setString(15, motivo);
+                return idPreparacion(stmt);
+            } finally {
+                stmt.close();
+            }
+        }
+
+        public long cambiarPreparacionOrdenExterna(long id, int req, String operacion, String huella,
+                String condiciones, String usuario, String motivo) throws Exception {
+            PreparedStatement stmt = con.prepareStatement("SELECT compras.cambiar_preparacion_orden_externa(?,?,?,?,?,?,?)");
+            try {
+                stmt.setLong(1, id);
+                stmt.setInt(2, req);
+                stmt.setString(3, operacion);
+                stmt.setString(4, huella);
+                stmt.setString(5, condiciones);
+                stmt.setString(6, usuario);
+                stmt.setString(7, motivo);
+                return idPreparacion(stmt);
+            } finally {
+                stmt.close();
+            }
+        }
+
+        private long idPreparacion(PreparedStatement stmt) throws SQLException {
+            ResultSet rs = stmt.executeQuery();
+            try {
+                return rs.next() ? rs.getLong(1) : 0;
+            } finally {
+                rs.close();
+            }
+        }
+
+        public void autorizarPreparacion(int req, int autorizado, String usuario) throws Exception {
+            new EditarRequerimientoCompraServiceImpl().cambiarEstado(con, req, autorizado, usuario);
+        }
+
+        public List<Map<String, String>> historialPreparacionesOrdenExterna(int numero) throws Exception {
+            PreparedStatement stmt = con.prepareStatement("SELECT id_preparacion, id_requerimiento, id_rp,"
+                    + " documento_origen, version_original, total, usuario, fecha_preparacion, estado_preparacion,"
+                    + " confirmado_usr, confirmado_fecha, retirado_usr, retirado_fecha, motivo_retiro,"
+                    + " registrado_usr, registrado_fecha FROM compras.historial_preparaciones_orden_externa(?)");
+            try {
+                stmt.setInt(1, numero);
+                ResultSet rs = stmt.executeQuery();
+                try {
+                    List<Map<String, String>> historial = new ArrayList<Map<String, String>>();
+                    String[] columnas = { "id_preparacion", "id_requerimiento", "id_rp", "documento_origen",
+                            "version_original", "total", "usuario", "fecha_preparacion", "estado_preparacion",
+                            "confirmado_usr", "confirmado_fecha", "retirado_usr", "retirado_fecha",
+                            "motivo_retiro", "registrado_usr", "registrado_fecha" };
+                    while (rs.next()) {
+                        Map<String, String> fila = new HashMap<String, String>();
+                        for (String columna : columnas) {
+                            fila.put(columna, rs.getString(columna));
+                        }
+                        historial.add(fila);
+                    }
+                    return historial;
+                } finally {
+                    rs.close();
+                }
+            } finally {
+                stmt.close();
+            }
+        }
+
+        public Map<String, String> referenciaOrdenExterna(int numero) throws Exception {
+            PreparedStatement stmt = con.prepareCall("{call compras.referencia_orden_externa(?)}");
+            try {
+                stmt.setInt(1, numero);
+                ResultSet rs = stmt.executeQuery();
+                try {
+                    if (!rs.next()) return null;
+                    Map<String,String> datos = new HashMap<String,String>();
+                    String[] columnas = { "numero_externo", "id_orden_compra", "id_requerimiento", "rp",
+                            "fecha_emision", "alta_fecha", "alta_usr", "documento_origen", "motivo_revision", "situacion" };
+                    for (String columna : columnas) datos.put(columna, rs.getString(columna));
+                    return datos;
+                } finally { rs.close(); }
+            } finally { stmt.close(); }
+        }
+
+        public int consultarOrdenExterna(int numero, String huella) throws Exception {
+            PreparedStatement stmt = con.prepareCall("{call compras.consultar_orden_externa(?,?)}");
+            try {
+                stmt.setInt(1, numero);
+                stmt.setString(2, huella);
+                ResultSet rs = stmt.executeQuery();
+                try {
+                    if (!rs.next()) throw new SQLException("Falta el resultado de la consulta de OC externa.");
+                    return rs.getInt(1);
+                } finally { rs.close(); }
+            } finally { stmt.close(); }
+        }
+
+        public List<String> renglonesRpExterna(int req, int rp, int prestador) throws Exception {
+            PreparedStatement stmt = con.prepareCall("{call compras.renglones_rp_orden_externa(?,?,?)}");
+            try {
+                stmt.setInt(1, req);
+                stmt.setInt(2, rp);
+                stmt.setInt(3, prestador);
+                ResultSet rs = stmt.executeQuery();
+                List<String> filas = new ArrayList<String>();
+                try {
+                    while (rs.next()) {
+                        filas.add(rs.getBoolean("misma_ficha") ? ConciliacionOrdenExterna.clavePrestacion(
+                                rs.getInt("nomenclador"), rs.getInt("medicamento"), rs.getBigDecimal("cantidad"),
+                                rs.getBigDecimal("unitario")) : "");
+                    }
+                } finally { rs.close(); }
+                return filas;
+            } finally { stmt.close(); }
+        }
+
+        public int registrarOrdenExterna(int numero, int orden, int rp, String documento, String huella, String usuario, String revision) throws Exception {
+            PreparedStatement stmt = con.prepareCall("{call compras.registrar_orden_externa(?,?,?,?,?,?,?)}");
+            try {
+                stmt.setInt(1, numero);
+                stmt.setInt(2, orden);
+                stmt.setInt(3, rp);
+                stmt.setString(4, documento);
+                stmt.setString(5, huella);
+                stmt.setString(6, usuario);
+                stmt.setString(7, revision);
+                ResultSet rs = stmt.executeQuery();
+                try { return rs.next() ? rs.getInt(1) : 0; } finally { rs.close(); }
+            } finally { stmt.close(); }
+        }
+
         public RequerimientoCompra bloquearYObtenerRequerimiento(int id) throws Exception {
             CallableStatement stmt = con.prepareCall("{call compras.bloquear_requerimiento_reclamo_prestacional(?)}");
             try { stmt.setInt(1, id); stmt.execute(); } finally { stmt.close(); }
@@ -952,6 +1206,21 @@ public class RequerimientoCompraOrdenServiceImpl {
         public List<RequerimientoCompraPresupuesto> listarOrdenesMedicas(int id) throws Exception {
             return BusquedaRequerimientoCompraServiceUtil.listarOrdenesMedicas(con,id);
         }
+        public String getOfertaAplicada(int id, int prestador) throws Exception {
+            PreparedStatement st = null;
+            ResultSet rs = null;
+            try {
+                st = con.prepareStatement("SELECT compras.oferta_aplicada(?, ?)");
+                st.setInt(1, id);
+                st.setInt(2, prestador);
+                rs = st.executeQuery();
+                return rs.next() ? rs.getString(1) : null;
+            } finally {
+                if (rs != null) rs.close();
+                ConnectionHelper.cerrar(st);
+            }
+        }
+
         public List<RequerimientoCompraComparativa> listarComparativas(int id,int prestador) throws Exception {
             return RequerimientoCompraComparativaServiceUtil.listar(con,id,prestador);
         }

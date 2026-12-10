@@ -41,6 +41,9 @@ public class ComprasComparativaRecuperacionTest {
         probarDiagnostico();
         probarFirma();
         probarReparacionTransaccional();
+        probarPresupuestoSinColumnaEnRp();
+        probarGeneracionDocumental();
+        probarSelloDocumental();
         System.out.println("COMPARATIVA_RECUPERACION_OK checks=" + checks);
     }
 
@@ -312,6 +315,104 @@ public class ComprasComparativaRecuperacionTest {
     private static boolean baja(RequerimientoCompraComparativaDetalle d) throws Exception {
         Method metodo = RequerimientoCompraComparativaDetalle.class.getMethod("isBajaReal", new Class[0]);
         return ((Boolean) metodo.invoke(d, new Object[0])).booleanValue();
+    }
+
+    private static void probarPresupuestoSinColumnaEnRp() throws Exception {
+        RequerimientoCompra r = new RequerimientoCompra() {
+            public boolean isReclamoRP() { return true; }
+        };
+        r.setDetalles(requerimiento().getDetalles());
+        List<RequerimientoCompraComparativa> ofertas = new ArrayList<RequerimientoCompraComparativa>();
+        ofertas.add(comparativa());
+        ofertas.add(RequerimientoCompraComparativa.paraMapeo());
+        try {
+            new RequerimientoCompraComparativaHelper().filasPdf(r, ofertas);
+            throw new AssertionError("No se debe generar un PDF parcial para el RP");
+        } catch (RequerimientoCompraComparativaHelper.SinComparativaGuardadaException e) {
+            verificar(e.getMessage().indexOf("archivada") >= 0, "Un original historico precede a una grilla con ofertas faltantes");
+        }
+    }
+
+    private static void probarSelloDocumental() throws Exception {
+        Class tipo = ar.com.ospim.compras.requerimientos.helper.RecuperacionDocumentoComparativaHelper.class;
+        Method firma = tipo.getDeclaredMethod("huellaContenido", RequerimientoCompra.class, Integer.TYPE, List.class, String.class);
+        Method digest = tipo.getDeclaredMethod("digest", byte[].class);
+        Method sello = tipo.getDeclaredMethod("validarSello", String.class, byte[].class, String.class);
+        firma.setAccessible(true); digest.setAccessible(true); sello.setAccessible(true);
+        RequerimientoCompra r = requerimiento();
+        List<RequerimientoCompraComparativa> ofertas = java.util.Collections.singletonList(comparativa());
+        String fuentes = "34=11/DL135v1";
+        String huella = (String)firma.invoke(null, r, Integer.valueOf(66720), ofertas, fuentes);
+        byte[] pdf = new byte[] {1, 4, 9};
+        String marca = "Recuperacion | PDF " + digest.invoke(null, new Object[] {pdf}) + " | Huella " + huella;
+        r.setEstado(6);
+        verificar(huella.equals(firma.invoke(null, r, Integer.valueOf(66720), ofertas, fuentes)), "El pase de estado conserva el sello");
+        verificar(!huella.equals(firma.invoke(null, r, Integer.valueOf(66720), ofertas, "34=11/DL135v2")), "La nueva version del original cambia el sello");
+        r.getDetalles().get(0).setCodigoItem("COD_NUEVO");
+        verificar(!huella.equals(firma.invoke(null, r, Integer.valueOf(66720), ofertas, fuentes)), "El codigo visible cambia el sello");
+        sello.invoke(null, marca, pdf, huella);
+        pdf[0] = 2;
+        try {
+            sello.invoke(null, marca, pdf, huella);
+            throw new AssertionError("El contenido distinto debio rechazarse");
+        } catch (java.lang.reflect.InvocationTargetException esperado) {
+            verificar(esperado.getCause() instanceof IllegalArgumentException, "Una nueva version del PDF con la misma descripcion se rechaza");
+        }
+    }
+
+    private static void probarGeneracionDocumental() throws Exception {
+        Method generable = ar.com.ospim.compras.requerimientos.helper.RecuperacionDocumentoComparativaHelper.class
+                .getDeclaredMethod("esGenerable", RequerimientoCompra.class, List.class, java.util.Set.class);
+        generable.setAccessible(true);
+        RequerimientoCompra r = requerimiento();
+        RequerimientoCompraComparativa ganadora = comparativa();
+        int prestador = ganadora.getIdPrestador();
+        ganadora.getDetalles().remove(1);
+        r.getDetalles().get(0).setIdPrestador(Integer.valueOf(prestador));
+        r.getDetalles().get(0).setPrecioUnitarioEstimado(new BigDecimal("100.00"));
+        List<RequerimientoCompraComparativa> ofertas = new ArrayList<RequerimientoCompraComparativa>();
+        ofertas.add(ganadora);
+        java.util.Set<Integer> originales = new java.util.HashSet<Integer>();
+        originales.add(Integer.valueOf(prestador));
+        verificar(Boolean.TRUE.equals(generable.invoke(null, r, ofertas, originales)), "Oferta original coincide con el adjudicado");
+        originales.add(Integer.valueOf(27));
+        verificar(Boolean.FALSE.equals(generable.invoke(null, r, ofertas, originales)), "Falta transcribir una oferta");
+        RequerimientoCompraComparativa otra = comparativa();
+        otra.setIdPrestador(27);
+        otra.getDetalles().remove(1);
+        ofertas.add(otra);
+        otra.getDetalles().get(0).setCantidad(Integer.valueOf(2));
+        verificar(Boolean.TRUE.equals(generable.invoke(null, r, ofertas, originales)), "Otro oferente puede cotizar una cantidad distinta");
+        RequerimientoCompraComparativaHelper helper = new RequerimientoCompraComparativaHelper();
+        helper.calcular(otra);
+        Map<String, ?> cantidadDistinta = helper.filasPdf(r, ofertas).get(1);
+        String visible = String.valueOf(cantidadDistinta.get("unitarioVisible"));
+        verificar(visible.indexOf("2") >= 0 && visible.indexOf("\u00d7") >= 0 && visible.indexOf("100,00") >= 0,
+                "El PDF muestra las dos unidades que cotizo el segundo oferente y su unitario");
+        otra.getDetalles().get(0).setCantidad(Integer.valueOf(1));
+        otra.getDetalles().get(0).setImporteUnitario(null);
+        verificar(Boolean.FALSE.equals(generable.invoke(null, r, ofertas, originales)), "Par incompleto impide generar");
+        otra.getDetalles().get(0).setCantidad(null);
+        verificar(Boolean.FALSE.equals(generable.invoke(null, r, ofertas, originales)), "No cotizado con subtotal residual requiere revision");
+        otra.getDetalles().get(0).setSubtotal(null);
+        verificar(Boolean.TRUE.equals(generable.invoke(null, r, ofertas, originales)), "No cotizado explicitamente se conserva");
+        helper.calcular(otra);
+        Map<String, ?> sinCotizar = helper.filasPdf(r, ofertas).get(1);
+        verificar("".equals(sinCotizar.get("importe")) && "".equals(sinCotizar.get("subtotal"))
+                && "No cotiz\u00f3".equals(sinCotizar.get("unitarioVisible")), "El PDF distingue el renglon no cotizado");
+        otra.getDetalles().get(0).setCantidad(Integer.valueOf(1));
+        otra.getDetalles().get(0).setImporteUnitario(BigDecimal.ZERO);
+        helper.calcular(otra);
+        Map<String, ?> cero = helper.filasPdf(r, ofertas).get(1);
+        verificar("0".equals(cero.get("importe")) && "0.00".equals(cero.get("subtotal"))
+                && String.valueOf(cero.get("unitarioVisible")).indexOf("0,00") >= 0, "El precio cero explicito tiene unitario y subtotal visibles");
+        verificar(Boolean.TRUE.equals(generable.invoke(null, r, ofertas, originales)), "Unitario cero explicito es valido");
+        otra.getDetalles().remove(0);
+        verificar(Boolean.FALSE.equals(generable.invoke(null, r, ofertas, originales)), "Una fila ausente no simula no cotizado");
+        ofertas.remove(otra);
+        originales.remove(Integer.valueOf(27));
+        r.getDetalles().get(0).setPrecioUnitarioEstimado(new BigDecimal("95.00"));
+        verificar(Boolean.FALSE.equals(generable.invoke(null, r, ofertas, originales)), "Total adjudicado incompatible requiere conciliacion");
     }
 
     private static RequerimientoCompra requerimiento() {

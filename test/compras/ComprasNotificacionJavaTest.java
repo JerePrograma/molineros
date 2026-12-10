@@ -25,6 +25,8 @@ public class ComprasNotificacionJavaTest {
         final List<Map<String,Object>> contactos = new ArrayList<Map<String,Object>>();
         final List<Map<String,Object>> notificados = new ArrayList<Map<String,Object>>();
         final List<String> sql = Collections.synchronizedList(new ArrayList<String>());
+        final List<Integer> destinatariosReservados = new ArrayList<Integer>();
+        final Map<String,String> excepcionesRubro = new HashMap<String,String>();
         String estado; int intentos; String email; String ultimoError; boolean existe;
         boolean habilitado = true; boolean compatible = true; boolean fallarEscritura; boolean carreraCAS; boolean falloCommit; boolean falloRollback; boolean falloPedidoTrasInsertar;
         Map<String,Object> pedido; int insercionesPedido; int commits; int rollbacks; int cierres;int cambiosEstado;String usuarioEstado;Timestamp bajaPrestador;
@@ -46,10 +48,11 @@ public class ComprasNotificacionJavaTest {
     }
     private static final class Conexion implements InvocationHandler {
         final BD bd; int locks; boolean snap; int estadoReq; String estado; int intentos; String email; String ultimoError; boolean existe; Map<String,Object> pedido;
+        Map<String,String> excepcionesPrevias;
         Conexion(BD bd) { this.bd=bd; }
         void lock() {
             bd.bloqueo.lock(); locks++;
-            if (!snap) { snap=true; estadoReq=BusquedaRequerimientoCompraServiceUtil.requerimiento.getEstado(); estado=bd.estado; intentos=bd.intentos; email=bd.email; existe=bd.existe; pedido=bd.pedido; }
+            if (!snap) { snap=true; excepcionesPrevias=new HashMap<String,String>(bd.excepcionesRubro);estadoReq=BusquedaRequerimientoCompraServiceUtil.requerimiento.getEstado(); estado=bd.estado; intentos=bd.intentos; email=bd.email; existe=bd.existe; pedido=bd.pedido; }
         }
         void soltar() { while (locks>0) {locks--;bd.bloqueo.unlock();} snap=false; }
         public Object invoke(Object p, Method m, Object[] a) throws Throwable {
@@ -59,7 +62,7 @@ public class ComprasNotificacionJavaTest {
                 return Proxy.newProxyInstance(getClass().getClassLoader(),new Class[]{n.equals("prepareCall")?CallableStatement.class:PreparedStatement.class},new Sentencia(this,sql));
             }
             if (n.equals("commit")) { bd.commits++;soltar(); if(bd.falloCommit)throw new SQLException("Commit ambiguo de prueba."); }
-            if (n.equals("rollback")) { bd.rollbacks++;if(bd.falloRollback){soltar();throw new SQLException("Rollback fallido de prueba.");}if(snap){BusquedaRequerimientoCompraServiceUtil.requerimiento.setEstado(estadoReq);bd.estado=estado;bd.intentos=intentos;bd.email=email;bd.existe=existe;bd.pedido=pedido;}soltar(); }
+            if (n.equals("rollback")) { bd.rollbacks++;if(bd.falloRollback){soltar();throw new SQLException("Rollback fallido de prueba.");}if(snap){bd.excepcionesRubro.clear();bd.excepcionesRubro.putAll(excepcionesPrevias);BusquedaRequerimientoCompraServiceUtil.requerimiento.setEstado(estadoReq);bd.estado=estado;bd.intentos=intentos;bd.email=email;bd.existe=existe;bd.pedido=pedido;}soltar(); }
             if (n.equals("close")) {bd.cierres++;soltar();}
             return defecto(m.getReturnType());
         }
@@ -96,13 +99,30 @@ public class ComprasNotificacionJavaTest {
         }
         ResultSet resultado() throws Exception {
             final BD b=con.bd;final List<Map<String,Object>> filas=new ArrayList<Map<String,Object>>();
+            if (sql.indexOf("compras.cotizacion_bloquear_notificacion(") >= 0) {
+                b.destinatariosReservados.add((Integer) p.get(Integer.valueOf(2)));
+            }
             if(sql.contains("compras.bloquear_fila_requerimiento(") || sql.contains("compras.cotizacion_bloquear_notificacion(")) con.lock();
             if (sql.startsWith("SELECT compras.cotizacion_") || sql.startsWith("SELECT * FROM compras.actualizar_estado_vigente(")) {
                 filas.add(fila("1", Integer.valueOf(escribir())));
             }
+            else if (sql.contains("compras.bloquear_padron_incorporacion(")) filas.add(fila("1", Boolean.TRUE));
+            else if (sql.contains("compras.tiene_excepcion_rubro_cotizacion(")) {
+                filas.add(fila("1", Boolean.valueOf(b.excepcionesRubro.containsKey(p.get(1)+"/"+p.get(2)))));
+            } else if (sql.contains("compras.registrar_excepcion_rubro_cotizacion(")) {
+                String clave = p.get(1)+"/"+p.get(2);
+                int agregado = b.excepcionesRubro.containsKey(clave) ? 0 : 1;
+                if (agregado == 1) b.excepcionesRubro.put(clave, (String) p.get(3));
+                filas.add(fila("1", Integer.valueOf(agregado)));
+            } else if (sql.contains("compras.incorporar_prestador_cotizacion(")) {
+                int resultado = 1;
+                if (b.existe) resultado = "PROCESANDO".equals(b.estado) ? -2 : 0;
+                else { b.estado="INCORPORADO"; b.existe=true; }
+                filas.add(fila("1", Integer.valueOf(resultado)));
+            }
             else if(sql.indexOf("compras.bloquear_fila_requerimiento(")>=0)filas.add(fila("1",Integer.valueOf(1388)));
             else if(sql.startsWith("SELECT * FROM compras.cotizacion_estados_notificaciones(")){if(b.existe)filas.add(fila("1",b.estado));}
-            else if(sql.indexOf("compras.cotizacion_prestadores_notificados(")>=0){
+            else if(sql.indexOf("compras.cotizacion_prestadores_con_origen(")>=0){
                 if(!b.notificados.isEmpty())filas.addAll(b.notificados);
                 else if(b.existe)filas.add(fila("id_prestador",Integer.valueOf(8338),"descripcion","Proveedor de prueba","id_tipo_prestador",Integer.valueOf(1),"tipo_prestador","PRESTADOR","solicitar_cotizacion",Boolean.valueOf(b.habilitado),"baja_fecha",b.bajaPrestador,"estado_envio",b.estado,"email_destino",b.email));
             }
@@ -131,7 +151,7 @@ public class ComprasNotificacionJavaTest {
             });
         }
     }
-    private static final class Helper extends NotificarCotizacionPrestadorHelper {
+    private static class Helper extends NotificarCotizacionPrestadorHelper {
         final BD bd;Helper(BD b){bd=b;}
         protected NotificarCotizacionPrestadorServiceUtil.Transaccion abrirTransaccionNotificacion() throws Exception {
             Constructor c=NotificarCotizacionPrestadorServiceImpl.Transaccion.class.getDeclaredConstructor(new Class[]{NotificarCotizacionPrestadorServiceImpl.class,Connection.class});c.setAccessible(true);
@@ -157,7 +177,120 @@ public class ComprasNotificacionJavaTest {
         c.put("COMPRAS_CONTACTO_TIPOS_EMAIL","E");c.put("COMPRAS_CONTACTO_PRIORIDADES_EMAIL","E=1");c.put("COMPRAS_MAX_ERROR_NOTIFICACION","4000");
         RequerimientoCompra r=new RequerimientoCompra();r.setId(Integer.valueOf(1388));r.setEstado(1);BusquedaRequerimientoCompraServiceUtil.requerimiento=r;BusquedaRequerimientoCompraServiceUtil.permitirLecturaGlobalPreparacion=false;
     }
+    private static void invitacionIndividual() throws Exception {
+        configuracion();
+        final BD bd = new BD();
+        BusquedaRequerimientoCompraServiceUtil.configuraciones.put("COMPRAS_SECTORES_SIN_COTIZACION_PRESTADOR", "RRHH;SISTEMAS");
+        final RequerimientoCompra req = BusquedaRequerimientoCompraServiceUtil.requerimiento;
+        req.setEstado(2);
+        req.setIdSector(Integer.valueOf(1));
+        req.setSectorDescripcion("PRESTACIONES MEDICAS");
+        req.setAltaFecha(Timestamp.valueOf("2026-12-01 10:00:00"));
+        BusquedaRequerimientoCompraServiceUtil.permitirLecturaGlobalPreparacion = true;
+        bd.estado = "ENVIADO"; // Otra sesion confirmo el correo despues de mostrar los candidatos.
+        bd.existe = true;
+        final PrestadorCotizacion primero = new PrestadorCotizacion();
+        primero.setIdPrestador(8000);
+        final PrestadorCotizacion elegido = new PrestadorCotizacion();
+        elegido.setIdPrestador(8338);
+        final int[] pedidos = new int[1];
+        Helper helper = new Helper(bd) {
+            protected RequerimientoCompra getRequerimientoCompra(int id) { return req; }
+            protected List<PrestadorCotizacion> listarPrestadoresCandidatos(int id) {
+                return bd.compatible ? Arrays.asList(primero, elegido) : Collections.<PrestadorCotizacion>emptyList();
+            }
+            protected boolean redireccionQaHabilitada() { return false; }
+            protected FinalizacionCotizacionPrestador finalizarCotizacionPrestadorConDetalle(int id, int prestador,
+                    String estado, String error, String usuario) throws Exception {
+                return finalizarCotizacionPrestadorJava(id, prestador, estado, error, usuario);
+            }
+            protected void cargarDiagnosticoCandidatos(RequerimientoCompra r, NotificacionCotizacionResultado resultado) {
+                resultado.setPrestadoresHabilitados(2);
+            }
+            protected byte[] generarPedidoPresupuestoPdf(int id) { pedidos[0]++; return new byte[] {1}; }
+            protected List<OrdenMedicaAdjunta> recuperarOrdenesMedicasAdjuntas(int id, long companyId) {
+                return Collections.emptyList();
+            }
+        };
+        com.liferay.portal.service.ServiceContext contexto = new com.liferay.portal.service.ServiceContext();
+        contexto.setUserId(1); contexto.setScopeGroupId(1);
+        String revision = NotificarCotizacionPrestadorHelper.revisionPrestadores(req);
+        boolean rechazo = false;
+        try { helper.invitarPrestador(1388, 1000, "abm", 1, contexto, revision); }
+        catch (IllegalArgumentException e) { rechazo = true; }
+        ok(rechazo && pedidos[0] == 0 && bd.destinatariosReservados.isEmpty(), "El id fuera de la seleccion no prepara documentos ni llega al envio.");
+        req.setModiFecha(Timestamp.valueOf("2026-12-01 10:00:00.000001"));
+        rechazo = false;
+        try { helper.invitarPrestador(1388, 8338, "abm", 1, contexto, revision); }
+        catch (IllegalArgumentException e) { rechazo = true; }
+        ok(rechazo && pedidos[0] == 0, "La invitacion desde una ficha anterior se rechaza antes del envio.");
+        rechazo = false;
+        try { helper.incorporarPrestador(1388, 8338, "Oferta externa", "abm", revision); }
+        catch (IllegalArgumentException e) { rechazo = true; }
+        ok(rechazo && bd.rollbacks > 0 && bd.commits == 0, "La incorporacion revalida la revision dentro del lock.");
+        bd.compatible = false;
+        rechazo = false;
+        try {
+            helper.incorporarPrestador(1388, 8338, "Oferta externa", "abm",
+                    NotificarCotizacionPrestadorHelper.revisionPrestadores(req));
+        } catch (IllegalArgumentException e) {
+            rechazo = e.getMessage().indexOf("rubro") >= 0;
+        }
+        ok(rechazo && bd.commits == 0, "La incorporacion deniega el rubro cambiado antes de insertar.");
+        bd.compatible = true;
+        NotificacionCotizacionResultado resultado = helper.invitarPrestador(1388, 8338, "abm", 1, contexto,
+                NotificarCotizacionPrestadorHelper.revisionPrestadores(req));
+        ok(pedidos[0] == 1 && resultado.getTotalCandidatos() == 1
+                && bd.destinatariosReservados.equals(Collections.singletonList(Integer.valueOf(8338))),
+                "De dos fichas elegibles solamente la seleccionada llega a la reserva del pedido.");
+        ok(resultado.getEnviados() == 0 && resultado.getOmitidos() == 1 && bd.intentos == 0,
+                "Un correo confirmado entre busqueda y reserva no se duplica ni se anuncia como enviado.");
+        String vigente = NotificarCotizacionPrestadorHelper.revisionPrestadores(req);
+        bd.compatible = false;
+        bd.estado = "PROCESANDO";
+        rechazo = false;
+        try { helper.incorporarPrestador(1388,8338,"Oferta externa","abm",vigente,"Especialidad requerida"); }
+        catch (IllegalArgumentException e) { rechazo = true; }
+        ok(rechazo && bd.excepcionesRubro.isEmpty(), "El rechazo posterior del alta revierte la excepcion en la misma conexion.");
+        bd.existe = false;
+        bd.estado = null;
+        rechazo = false;
+        try { helper.incorporarPrestador(1388,8338,"Oferta externa","abm",vigente," "); }
+        catch (IllegalArgumentException e) { rechazo = true; }
+        ok(rechazo && !bd.existe && bd.excepcionesRubro.isEmpty(), "Motivo blanco no incorpora ni autoriza una ficha.");
+        ok(helper.incorporarPrestador(1388,8338,"Oferta externa","abm",vigente,"Especialidad requerida")
+                && "Especialidad requerida".equals(bd.excepcionesRubro.get("1388/8338")) && bd.intentos==0,
+                "Alta externa y excepcion de rubro quedan juntas sin envio.");
+        ok(!helper.incorporarPrestador(1388,8338,"Oferta repetida","abm",vigente,"Otro motivo")
+                && bd.excepcionesRubro.size()==1 && "Especialidad requerida".equals(bd.excepcionesRubro.get("1388/8338")),
+                "La doble incorporacion no modifica el motivo original.");
+        ok(helper.listarPrestadoresEnviados(bd.conexion(),1388,10).size()==1,
+                "La ficha incompatible exceptuada sigue disponible para cargar el presupuesto.");
+        bd.existe = false;
+        bd.estado = null;
+        bd.excepcionesRubro.clear();
+        bd.contactos.clear();
+        NotificacionCotizacionResultado sinCorreo = helper.invitarPrestador(1388,8338,"abm",1,contexto,vigente,"Cobertura local");
+        ok(sinCorreo.getTotalCandidatos()==1 && sinCorreo.getEnviados()==0 && sinCorreo.getEmailsInvalidos()==1
+                && bd.intentos==1 && "EMAIL_INVALIDO".equals(bd.estado) && "Cobertura local".equals(bd.excepcionesRubro.get("1388/8338")),
+                "La invitacion individual incorpora un candidato incompatible, audita un intento y no declara correo enviado si falta el destino.");
+        BD invitacion = new BD();
+        invitacion.compatible = false;
+        Method reservar = NotificarCotizacionPrestadorHelper.class.getDeclaredMethod("reservarCotizacionPrestadorJava",
+                Integer.TYPE,Integer.TYPE,String.class,String.class,String.class);
+        reservar.setAccessible(true);
+        ReservaCotizacionPrestador reservada = (ReservaCotizacionPrestador) reservar.invoke(new Helper(invitacion),
+                Integer.valueOf(1388),Integer.valueOf(8338),"abm",vigente,"Proveedor especializado");
+        ok(reservada.isReservado() && invitacion.intentos==1 && "Proveedor especializado".equals(invitacion.excepcionesRubro.get("1388/8338")),
+                "La reserva de invitacion individual confirma excepcion y primer intento en una sola transaccion.");
+        ReservaCotizacionPrestador repetida = (ReservaCotizacionPrestador) reservar.invoke(new Helper(invitacion),
+                Integer.valueOf(1388),Integer.valueOf(8338),"abm",vigente,"Otro motivo");
+        ok(!repetida.isReservado() && invitacion.intentos==1 && invitacion.excepcionesRubro.size()==1,
+                "Una reserva individual repetida conserva el motivo e impide un segundo envio.");
+    }
+
     public static void main(String[] args) throws Exception {
+        invitacionIndividual();
         configuracion();final BD b=new BD();final Helper h=new Helper(b);
         final List<ReservaCotizacionPrestador> resultados=Collections.synchronizedList(new ArrayList<ReservaCotizacionPrestador>());
         final List<Throwable> errores=Collections.synchronizedList(new ArrayList<Throwable>());
@@ -234,7 +367,7 @@ public class ComprasNotificacionJavaTest {
         configuracion();BD limite=new BD();BusquedaRequerimientoCompraServiceUtil.requerimiento.setEstado(3);
         limite.notificados.add(fila("id_prestador",Integer.valueOf(8000),"descripcion","A","estado_envio","ERROR"));limite.notificados.add(fila("id_prestador",Integer.valueOf(8338),"descripcion","B","estado_envio","ENVIADO"));limite.notificados.add(fila("id_prestador",Integer.valueOf(9000),"descripcion","C","estado_envio","COTIZADO"));
         enviados=new Helper(limite).listarPrestadoresEnviados(limite.conexion(),1388,1);ok(enviados.size()==1&&enviados.get(0).getIdPrestador()==8338,"Limite se aplica despues de filtrar, conservando orden SQL descripcion/CUIT/ID.");
-        ok(limite.sql.contains("SELECT * FROM compras.cotizacion_prestadores_notificados(?)"), "El lector utiliza la funcion de notificados que ordena la lista.");
+        ok(limite.sql.contains("SELECT * FROM compras.cotizacion_prestadores_con_origen(?)"), "El lector utiliza la funcion de notificados que ordena la lista.");
         configuracion();BD pendientes=new BD();ok(new Helper(pendientes).hayPrestadoresPendientesNotificacionJava(1388),"Hay pendientes usa mismos candidatos aunque contacto no determine elegibilidad.");
         pendientes.compatible=false;ok(!new Helper(pendientes).hayPrestadoresPendientesNotificacionJava(1388),"Sin rubro compatible no hay pendientes.");pendientes.compatible=true;BusquedaRequerimientoCompraServiceUtil.requerimiento.setEstado(3);ok(!new Helper(pendientes).hayPrestadoresPendientesNotificacionJava(1388),"Hay pendientes devuelve false en estado fuera del selector.");
         configuracion();BD confirmacion=new BD();Helper hc=new Helper(confirmacion);ok(hc.confirmarEnvioACotizarJava(1388,"usuario_prueba")==1&&confirmacion.cambiosEstado==0,"Sin ENVIADO persistido conserva PENDIENTE.");

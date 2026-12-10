@@ -1,0 +1,251 @@
+<%-- Liquidaciones busqueda_afiliado.jsp: Liferay.Popup y fragmentos EXCLUSIVE. --%>
+<script type="text/javascript">
+var <portlet:namespace />rectificacionCompra = null;
+
+function <portlet:namespace />abrirRectificacionCompra(boton) {
+    var ns = '<portlet:namespace />';
+    var anterior = <portlet:namespace />rectificacionCompra;
+    if (anterior && anterior.abierta) { return false; }
+    if (anterior && (anterior.incierta || anterior.actualizar)) { anterior.reabrir();return false; }
+    if (<portlet:namespace />enviandoOperacionCompra || <portlet:namespace />operacionCompraIncierta) {
+        alert('Consulte el resultado de la operaci\u00f3n en curso antes de rectificar.');
+        return false;
+    }
+    var estado = { abierta: true, ocupada: false, incierta: false, actualizar: false, peticion: '' };
+    <portlet:namespace />rectificacionCompra = estado;
+    var origen = jQuery(boton);
+    var id = String(origen.attr('data-requerimiento'));
+    var operacion = origen.attr('data-operacion');
+    var urlInicial = origen.attr('data-url');
+    var urlFicha = origen.attr('data-consulta');
+    var popup;
+    var contenido;
+    var contenidoConservado = document.createElement('div');
+    function crearVentana() {
+        estado.abierta = true;
+        popup = Liferay.Popup({
+            title: boton.value + ' - Requerimiento ' + id,
+            modal: true,
+            width: Math.min(1040, jQuery(window).width() - 60),
+            onClose: function() {
+                estado.abierta = false;
+                if (estado.incierta || estado.actualizar) {
+                    while (contenido[0].firstChild) contenidoConservado.appendChild(contenido[0].firstChild);
+                    var avisoId = ns + 'rectificacionPendienteConsulta';
+                    var mensaje = jQuery('#' + avisoId);
+                    if (!mensaje.length) mensaje = jQuery('<div class="portlet-msg-alert"></div>').attr('id', avisoId)
+                            .insertBefore(jQuery('#' + ns + 'compras_layout'));
+                    mensaje.empty().text(estado.actualizar ? 'Falta actualizar la ficha con la rectificaci\u00f3n registrada. '
+                            : 'Hay una rectificaci\u00f3n cuyo resultado debe consultarse. ');
+                    jQuery('<input type="button" value="Consultar rectificaci\u00f3n" />').appendTo(mensaje).click(estado.reabrir);
+                }
+            }
+        });
+        contenido = jQuery(popup);
+        contenido.css({ maxHeight: Math.max(300, jQuery(window).height() - 160) + 'px', overflow: 'auto' });
+    }
+    estado.reabrir = function() {
+        if (estado.abierta) return false;
+        crearVentana();
+        while (contenidoConservado.firstChild) contenido[0].appendChild(contenidoConservado.firstChild);
+        bloquear(false);
+        return false;
+    };
+    crearVentana();
+
+    function bloquear(ocupada) {
+        estado.ocupada = ocupada;
+        <portlet:namespace />enviandoOperacionCompra = ocupada;
+        var cerrar = !ocupada;
+        contenido.parents('.ui-dialog:first').find('.ui-dialog-titlebar-close').toggle(cerrar);
+        contenido.dialog('option', 'closeOnEscape', cerrar);
+        contenido.find('.compras-rectificacion-cerrar').attr('disabled', !cerrar);
+    }
+
+    function aviso(texto, error) {
+        var mensaje = contenido.find('.compras-rectificacion-aviso');
+        if (!mensaje.length) mensaje = jQuery('<div></div>').addClass('compras-rectificacion-aviso').prependTo(contenido);
+        mensaje.attr('class', 'compras-rectificacion-aviso ' + (error ? 'portlet-msg-error' : 'portlet-msg-info'))
+                .attr('role', error ? 'alert' : 'status').attr('tabindex', '-1').text(texto);
+        return mensaje;
+    }
+
+    function leer(html) {
+        var respuesta = document.createElement('div');
+        respuesta.innerHTML = html;
+        return jQuery(respuesta);
+    }
+
+    function fallo(escritura) {
+        if (escritura) {
+            estado.incierta = true;
+            <portlet:namespace />operacionCompraIncierta = true;
+        }
+        bloquear(false);
+        var mensaje = aviso(escritura
+                ? 'No se pudo confirmar el resultado. Consulte el estado antes de repetir la rectificaci\u00f3n.'
+                : 'No se pudo cargar la informaci\u00f3n. Los datos ingresados se conservan.', true);
+        jQuery('<input type="button" />').val(escritura ? 'Consultar estado' : 'Volver a consultar').appendTo(mensaje).click(function() {
+            consultar(estado.peticion);
+        });
+        mensaje.focus();
+    }
+
+    function actualizarFicha() {
+        if (estado.ocupada) return;
+        estado.actualizar = true;
+        bloquear(true);
+        jQuery.ajax({
+            url: urlFicha,
+            dataType: 'html',
+            cache: false,
+            success: function(html) {
+                var respuesta = leer(html);
+                var ficha = respuesta.find('#' + ns + 'compras_layout');
+                var actual = jQuery('#' + ns + 'compras_layout');
+                var regiones = ['detalle', 'adjudicacion', 'acciones', 'auditoria'];
+                var valido = ficha.length == 1 && actual.length == 1
+                        && String(ficha.find('#' + ns + 'requerimiento_id_visual').val()) == id;
+                var i;
+                for (i = 0; i < regiones.length; i++) {
+                    var selector = '#' + ns + 'rectificacionRegion_' + regiones[i];
+                    valido = valido && ficha.find(selector).length == 1 && actual.find(selector).length == 1;
+                }
+                if (!valido) { errorFicha(); return; }
+                // Observaciones y archivos que el usuario estaba cargando permanecen en su formulario.
+                var observaciones = [];
+                actual.find('textarea').each(function() {
+                    if (this.id == ns + 'observaciones' || this.id == ns + 'observacion_interna') {
+                        observaciones.push({ id: this.id, valor: this.value });
+                    }
+                });
+                var desplazamiento = jQuery(window).scrollTop();
+                var foco = document.activeElement ? document.activeElement.id : '';
+                actual.find('#' + ns + 'estado_visual').val(ficha.find('#' + ns + 'estado_visual').val());
+                actual.find('.compras-celda-label-rp, .compras-celda-rp, .compras-celda-rp-vacia').remove();
+                var celdasRp = ficha.find('.compras-celda-label-rp, .compras-celda-rp, .compras-celda-rp-vacia');
+                actual.find('#' + ns + 'estado_visual').parents('tr:first').append(celdasRp);
+                for (i = 0; i < regiones.length; i++) {
+                    var region = '#' + ns + 'rectificacionRegion_' + regiones[i];
+                    actual.find(region).replaceWith(ficha.find(region));
+                }
+                for (i = 0; i < observaciones.length; i++) {
+                    actual.find('#' + observaciones[i].id).val(observaciones[i].valor);
+                }
+                jQuery(window).scrollTop(desplazamiento);
+                if (foco && document.getElementById(foco)) document.getElementById(foco).focus();
+                estado.actualizar = false;
+                estado.incierta = false;
+                <portlet:namespace />operacionCompraIncierta = false;
+                bloquear(false);
+                contenido.find('.compras-rectificacion-aviso').remove();
+                jQuery('#' + ns + 'rectificacionPendienteConsulta').remove();
+            },
+            error: errorFicha
+        });
+    }
+
+    function errorFicha() {
+        <portlet:namespace />operacionCompraIncierta = true;
+        bloquear(false);
+        var mensaje = aviso('La rectificaci\u00f3n se registr\u00f3. Falta actualizar los datos de la ficha.', true);
+        jQuery('<input type="button" value="Actualizar ficha" />').appendTo(mensaje).click(actualizarFicha);
+    }
+
+    function enlazar(panel) {
+        panel.find('a.compras-rectificacion-enlace').click(function() {
+            if (!estado.ocupada && !estado.incierta && !estado.actualizar) cargar(this.href, null, '');
+            return false;
+        });
+        panel.find('.compras-rectificacion-nueva').click(function() {
+            if (!estado.ocupada && !estado.incierta && !estado.actualizar) cargar(jQuery(this).attr('data-url'), null, '');
+            return false;
+        });
+        panel.find('.compras-rectificacion-cerrar').click(function() {
+            if (!estado.ocupada) Liferay.Popup.close(popup);
+            return false;
+        });
+        panel.find('.compras-rectificacion-historial').click(function() {
+            var abierto = jQuery(this).attr('aria-expanded') != 'true';
+            jQuery(this).attr('aria-expanded', String(abierto)).parent().next('.compras-historial-rectificacion').toggle(abierto);
+            return false;
+        });
+        if (panel.find('.compras-rectificacion-revision').length) panel.find('.compras-rectificacion-editor').hide();
+        panel.find('.compras-rectificacion-editar').click(function() {
+            panel.find('.compras-rectificacion-revision').remove();
+            panel.find('.compras-rectificacion-editor').show();
+            return false;
+        });
+        var operacionRp = panel.find('#' + ns + 'operacionVinculoRp');
+        function mostrarRpDestino() {
+            var asociar = operacionRp.val() == 'ASOCIAR';
+            panel.find('.compras-rp-destino').toggle(asociar).find('input').attr('disabled', !asociar);
+        }
+        operacionRp.change(mostrarRpDestino);
+        if (operacionRp.length) mostrarRpDestino();
+        panel.find('form').each(function() {
+            var formulario = this;
+            var botonEnvio = null;
+            jQuery(formulario).find(':submit').click(function() { botonEnvio = this; });
+            jQuery(formulario).submit(function() {
+                if (estado.ocupada || estado.incierta || estado.actualizar) return false;
+                var datos = jQuery(formulario).serializeArray();
+                if (botonEnvio && botonEnvio.name) datos.push({ name: botonEnvio.name, value: botonEnvio.value });
+                botonEnvio = null;
+                var peticion = String(new Date().getTime()) + '_' + String(Math.random()).substring(2);
+                datos.push({ name: ns + 'rectificacion_peticion', value: peticion });
+                datos.push({ name: ns + 'rectificacion_popup', value: '1' });
+                var cmd = jQuery(formulario).find('input[name="' + ns + 'cmd"]').val();
+                var escritura = cmd == 'CONFIRMAR_RENGLON' || cmd == 'CONFIRMAR_CAMBIO_ADJUDICADO'
+                        || cmd == 'corregir_vinculo_rp' || cmd == 'confirmar';
+                cargar(formulario.action, datos, peticion, escritura);
+                return false;
+            });
+        });
+    }
+
+    function consultar(peticion) {
+        cargar(urlInicial, null, peticion || '', !!peticion);
+    }
+
+    function cargar(url, datos, peticion, escritura) {
+        if (estado.ocupada) return;
+        if (peticion) estado.peticion = peticion;
+        bloquear(true);
+        aviso(datos ? 'Procesando...' : 'Cargando...', false);
+        var botones = [];
+        contenido.find(':submit').each(function() { botones.push({ nodo: this, disabled: this.disabled });this.disabled = true; });
+        jQuery.ajax({
+            url: url,
+            type: datos ? 'POST' : 'GET',
+            data: datos || (peticion ? { '<portlet:namespace />rectificacion_peticion': peticion } : null),
+            dataType: 'html',
+            cache: false,
+            timeout: 120000,
+            success: function(html) {
+                var panel = leer(html).find('.compras-rectificacion');
+                var mismo = panel.length == 1 && panel.attr('data-requerimiento') == id && panel.attr('data-operacion') == operacion;
+                var recibo = mismo && (!peticion || panel.attr('data-peticion') == peticion);
+                if (!recibo || panel.attr('data-resultado') == 'incierto') { fallo(!!escritura); return; }
+                var resultado = panel.attr('data-resultado');
+                if (peticion && resultado != 'confirmado' && resultado != 'revision' && resultado != 'error') { fallo(!!escritura); return; }
+                estado.incierta = false;
+                <portlet:namespace />operacionCompraIncierta = false;
+                contenido.empty().append(panel);
+                enlazar(panel);
+                bloquear(false);
+                contenido.scrollTop(0);
+                if (resultado == 'confirmado') actualizarFicha();
+            },
+            error: function() {
+                if (!escritura) {
+                    for (var i = 0; i < botones.length; i++) botones[i].nodo.disabled = botones[i].disabled;
+                }
+                fallo(!!escritura);
+            }
+        });
+    }
+    consultar('');
+    return false;
+}
+</script>

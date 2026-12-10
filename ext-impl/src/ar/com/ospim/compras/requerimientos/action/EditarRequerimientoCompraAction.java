@@ -191,6 +191,35 @@ public class EditarRequerimientoCompraAction extends PortletAction {
                 return;
             }
 
+            if ("repararAdjudicadoRP".equals(cmd)) {
+                if (!EditarRequerimientoCompraHelper.puedeRepararExpediente(user)) {
+                    errorCampo("permisos", "No posee permisos para reparar el adjudicado de Compras.");
+                }
+                if (!"POST".equalsIgnoreCase(PortalUtil.getHttpServletRequest(actionRequestOriginal).getMethod())
+                        || !"1".equals(getParametroTrim(actionRequest, "respaldo_adjudicado_verificado"))) {
+                    errorCampo("adjudicado", "Revise la oferta original y confirme el respaldo de la adjudicacion.");
+                }
+                consumirTokenGuardadoCompra(actionRequest);
+                contextoGuardado.tokenConsumido = true;
+                contextoGuardado.persistenciaInvocada = true;
+                try {
+                    requerimientoHelper.repararAdjudicadoRp(idRequerimientoCompra,
+                            ParamUtil.getInteger(actionRequest, "id_reclamo_prestacional"),
+                            ParamUtil.getInteger(actionRequest, "id_requerimiento_presupuesto"), usuario,
+                            getParametroTrim(actionRequest, "respaldo_adjudicado_huella"),
+                            (com.liferay.portal.theme.ThemeDisplay) actionRequest.getAttribute(com.liferay.portal.util.WebKeys.THEME_DISPLAY));
+                } catch (IllegalArgumentException e) {
+                    errorCampo("adjudicado", e.getMessage());
+                }
+                actionResponse.setRenderParameter("compras_guardado", "true");
+                actionResponse.setRenderParameter("compras_operacion", cmd);
+                setIdRequerimientoEnRequest(actionRequest, actionResponse, idRequerimientoCompra);
+                actionResponse.setRenderParameter("struts_action", "/compras/ver_requerimiento");
+                SessionMessages.add(actionRequest, "requerimiento-compra-guardado");
+                setForward(actionRequest, WebKeysCompras.FORWARD_COMPRAS_VER_REQUERIMIENTO);
+                return;
+            }
+
             if ("saveEmpresaAdjudicada".equals(cmd)) {
                 validarPermisoCotizar(user);
                 consumirTokenGuardadoCompra(actionRequest);
@@ -516,7 +545,10 @@ public class EditarRequerimientoCompraAction extends PortletAction {
                 );
             }
 
-            if ("saveObservacionInterna".equals(cmd)) {
+            if ("repararAdjudicadoRP".equals(cmd)) {
+                actionResponse.setRenderParameter("struts_action", "/compras/ver_requerimiento");
+                setForward(actionRequest, WebKeysCompras.FORWARD_COMPRAS_VER_REQUERIMIENTO);
+            } else if ("saveObservacionInterna".equals(cmd)) {
                 actionResponse.setRenderParameter("struts_action", "/compras/ver_requerimiento");
                 actionResponse.setRenderParameter("observacion_interna",
                         getParametroRaw(actionRequest, "observacion_interna", ""));
@@ -1479,12 +1511,7 @@ public class EditarRequerimientoCompraAction extends PortletAction {
         Object relacion = null;
 
         if (requerimiento != null
-                && requerimiento.getIdRequerimientoCompra() > 0
-                && (
-                WebKeysCompras.puedeConsultarReclamoPrestacional(
-                        requerimiento.getEstado()
-                )
-        )) {
+                && requerimiento.getIdRequerimientoCompra() > 0) {
 
             try {
                 relacion =
@@ -1634,6 +1661,8 @@ public class EditarRequerimientoCompraAction extends PortletAction {
             return false;
         }
 
+        if (ConfiguracionComprasHelper.puedeRegistrarOferta(user, requerimiento)) return true;
+
         if (PermissionUtil.userContainsRole(
                 user,
                 ConfiguracionComprasHelper.getRolAbmCompras()
@@ -1645,10 +1674,7 @@ public class EditarRequerimientoCompraAction extends PortletAction {
             return true;
         }
 
-        return PermissionUtil.userContainsRole(
-                user,
-                ConfiguracionComprasHelper.getRolCotizarCompras()
-        ) && (
+        return ConfiguracionComprasHelper.puedeGestionarCotizaciones(user) && (
                 requerimiento.puedeEditarCotizacion()
                         || (
                                 requerimiento
@@ -1726,10 +1752,7 @@ public class EditarRequerimientoCompraAction extends PortletAction {
             errorCampo("usuario", "No se pudo determinar el usuario actual.");
         }
 
-        if (!PermissionUtil.userContainsRole(
-                user,
-                ConfiguracionComprasHelper.getRolCotizarCompras()
-        )) {
+        if (!ConfiguracionComprasHelper.puedeGestionarCotizaciones(user)) {
             errorCampo(
                     "permisos",
                     "No posee permisos para cotizar requerimientos de compras."

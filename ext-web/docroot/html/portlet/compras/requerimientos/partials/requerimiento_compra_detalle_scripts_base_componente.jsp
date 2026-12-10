@@ -20,6 +20,8 @@ Efectos secundarios:
 Map<Integer, Map<Integer, String>> preciosComparativaDetalle =
         (Map<Integer, Map<Integer, String>>) request.getAttribute(
                 "compras.requerimiento.preciosComparativa");
+Map<Integer, Map<Integer, RequerimientoCompraDetalle>> ofertasAdjudicacionDetalle =
+        (Map<Integer, Map<Integer, RequerimientoCompraDetalle>>) request.getAttribute("compras.requerimiento.ofertasAdjudicacion");
 String errorPreciosComparativaDetalle = (String) request.getAttribute(
         "compras.requerimiento.errorPreciosComparativa");
 Map<Integer, RequerimientoCompraDetalle> detalleAdjudicadoVista =
@@ -45,6 +47,34 @@ String errorDetalleAdjudicadoVista = (String) request.getAttribute(
             precioTotal: '<%= jsDetalleCompra(adjudicadoVista.getValue().getPrecioTotalEstimadoString()) %>'
         };
     <% }
+    } %>
+    var <portlet:namespace />adjudicacionAnterior = {};
+    <% List<Map<String, String>> anteriores = (List<Map<String, String>>) request.getAttribute("compras.adjudicacionAnterior");
+    if (puedeCotizarDetalle && anteriores != null) {
+        for (Map<String, String> anterior : anteriores) { %>
+        <portlet:namespace />adjudicacionAnterior['<%= jsDetalleCompra(anterior.get("id")) %>'] = {
+            prestador: '<%= jsDetalleCompra(anterior.get("prestador")) %>',
+            origen: '<%= jsDetalleCompra(anterior.get("origen")) %>',
+            cantidad: '<%= jsDetalleCompra(anterior.get("cantidad")) %>',
+            precioUnitario: '<%= jsDetalleCompra(anterior.get("unitario")) %>',
+            precioTotal: '<%= jsDetalleCompra(anterior.get("subtotal")) %>',
+            omitido: <%= "1".equals(anterior.get("omitido")) ? "true" : "false" %>
+        };
+    <% }
+    } %>
+    var <portlet:namespace />ofertasAdjudicacion = {};
+    <% if (puedeCotizarDetalle && ofertasAdjudicacionDetalle != null) {
+        for (Map.Entry<Integer, Map<Integer, RequerimientoCompraDetalle>> oferta : ofertasAdjudicacionDetalle.entrySet()) {
+            if (oferta.getValue() == null) continue; %>
+        <portlet:namespace />ofertasAdjudicacion['<%= oferta.getKey() %>'] = {};
+        <% for (RequerimientoCompraDetalle fila : oferta.getValue().values()) { %>
+        <portlet:namespace />ofertasAdjudicacion['<%= oferta.getKey() %>']['<%= fila.getIdInt() %>'] = {
+            cantidad: '<%= jsDetalleCompra(fila.getCantidadString()) %>',
+            precioUnitario: '<%= jsDetalleCompra(fila.getPrecioUnitarioEstimadoString()) %>',
+            precioTotal: '<%= jsDetalleCompra(fila.getPrecioTotalEstimadoString()) %>'
+        };
+        <% }
+        }
     } %>
     var <portlet:namespace />preciosComparativaDetalle = {};
     <% if (puedeCotizarDetalle && preciosComparativaDetalle != null) {
@@ -280,6 +310,11 @@ String errorDetalleAdjudicadoVista = (String) request.getAttribute(
         return parseFloat(clean);
     }
 
+    function <portlet:namespace />ofertaAdjudicacion(detalle) {
+        var filas = <portlet:namespace />ofertasAdjudicacion[<portlet:namespace />idPrestadorAdjudicado];
+        return filas ? filas[detalle.id] : null;
+    }
+
     function <portlet:namespace />calcularTotalDetalle(index) {
         var detalle = <portlet:namespace />detallesCompra[index];
 
@@ -287,14 +322,77 @@ String errorDetalleAdjudicadoVista = (String) request.getAttribute(
             return '';
         }
 
-        var cantidad = parseInt(detalle.cantidad, 10);
+        var oferta = <portlet:namespace />ofertaAdjudicacion(detalle);
+        var cantidad = parseInt(oferta ? oferta.cantidad : detalle.cantidad, 10);
         var precio = <portlet:namespace />parseImporteDetalle(detalle.precioUnitario);
+        if (oferta && precio != null && precio == <portlet:namespace />parseImporteDetalle(oferta.precioUnitario)) {
+            return oferta.precioTotal;
+        }
 
         if (isNaN(cantidad) || cantidad <= 0 || precio == null || isNaN(precio)) {
             return '';
         }
 
         return (cantidad * precio).toFixed(2);
+    }
+
+    function <portlet:namespace />mostrarComparacionAdjudicacion(selector) {
+        var tabla = jQuery('#<portlet:namespace />comparacion_adjudicacion');
+        var seleccionado = <portlet:namespace />idPrestadorAdjudicado;
+        if (!tabla.length || !seleccionado) {
+            tabla.hide();
+            return;
+        }
+        var anteriores = <portlet:namespace />adjudicacionAnterior;
+        var nuevas = <portlet:namespace />ofertasAdjudicacion[seleccionado];
+        var cuerpo = tabla.find('tbody').empty();
+        var vistos = {};
+        var tituloAnterior = 'Anterior';
+        function agregarImportes(fila, datos, estado) {
+            if (estado) {
+                fila.append(jQuery('<td/>').attr('colspan', 3).text(estado));
+            } else {
+                var valores = [datos.cantidad, datos.precioUnitario, datos.precioTotal];
+                for (var i = 0; i < valores.length; i++) {
+                    var valor = valores[i];
+                    fila.append(jQuery('<td/>').text(valor == null || valor === '' ? 'Sin registrar' : valor));
+                }
+            }
+        }
+        function agregarRenglon(id, detalle) {
+            var anterior = anteriores[id];
+            var nueva = nuevas && nuevas[id];
+            var fila = jQuery('<tr/>');
+            var nombre = detalle && (detalle.descripcionItem || detalle.observaciones);
+            fila.append(jQuery('<th/>').attr('scope', 'row').text('#' + id + (nombre ? ' ' + nombre : '')));
+            if (anterior && tituloAnterior == 'Anterior') {
+                tituloAnterior = 'Anterior (' + anterior.origen + ')';
+                if (anterior.prestador) {
+                    var opcion = selector.find('option[value="' + anterior.prestador + '"]');
+                    tituloAnterior += ' - ' + (opcion.length ? opcion.text() : 'Prestador #' + anterior.prestador);
+                }
+            }
+            agregarImportes(fila, anterior, !anterior ? 'Sin anterior identificable' : (anterior.omitido ? 'No cotizado' : ''));
+            var estado = '';
+            if (!detalle) estado = 'Fuera del detalle actual';
+            else if (!nuevas) estado = 'Sin desglose verificable';
+            else if (!nueva || String(nueva.cantidad) == '0') estado = 'No cotizado';
+            agregarImportes(fila, nueva, estado);
+            cuerpo.append(fila);
+        }
+        for (var i = 0; i < <portlet:namespace />detallesCompra.length; i++) {
+            var detalle = <portlet:namespace />detallesCompra[i];
+            if (detalle && detalle.id) {
+                agregarRenglon(detalle.id, detalle);
+                vistos[detalle.id] = true;
+            }
+        }
+        for (var id in anteriores) {
+            if (anteriores.hasOwnProperty(id) && !vistos[id]) agregarRenglon(id, null);
+        }
+        jQuery('#<portlet:namespace />adjudicacion_anterior').text(tituloAnterior);
+        jQuery('#<portlet:namespace />adjudicacion_nueva').text('Nueva - ' + selector.find('option:selected').text());
+        tabla.show();
     }
 
     function <portlet:namespace />capturarPrestadorAdjudicado() {
@@ -342,13 +440,20 @@ String errorDetalleAdjudicadoVista = (String) request.getAttribute(
             detalle.prestador =
                     <portlet:namespace />prestadorAdjudicado;
             if (aplicarPrecios) {
-                var importe = precios[detalle.idPrestacion];
+                var oferta = <portlet:namespace />ofertaAdjudicacion(detalle);
+                var importe = oferta ? oferta.precioUnitario : precios[detalle.idPrestacion];
                 detalle.precioUnitario = importe == null ? '' : importe;
                 detalle.precioTotal = <portlet:namespace />calcularTotalDetalle(i);
             }
         }
-        if (aplicarPrecios) {
+        if (prestadorAnterior != <portlet:namespace />idPrestadorAdjudicado) {
             <portlet:namespace />renderDetallesCompra();
+        }
+        if (selector.length) {
+            var errorOferta = selector.find('option:selected').attr('data-error-oferta');
+            var hayDesglose = <portlet:namespace />ofertasAdjudicacion[<portlet:namespace />idPrestadorAdjudicado];
+            jQuery('#<portlet:namespace />aviso_oferta_adjudicada').text(errorOferta ||
+                    (hayDesglose ? 'El detalle muestra la oferta seleccionada. Para rectificarla, edite su presupuesto.' : ''));
         }
     }
 
@@ -680,7 +785,8 @@ String errorDetalleAdjudicadoVista = (String) request.getAttribute(
 
         for (var i = 0; i < <portlet:namespace />detallesCompra.length; i++) {
             var detalle = <portlet:namespace />detallesCompra[i];
-            var detalleVisible = <portlet:namespace />detalleAdjudicadoVista[detalle.id] || detalle;
+            var detalleVisible = <portlet:namespace />detalleAdjudicadoVista[detalle.id] ||
+                    <portlet:namespace />ofertaAdjudicacion(detalle) || detalle;
 
             var rowClass = (i % 2 == 0)
                     ? 'portlet-section-body results-row'
@@ -811,6 +917,9 @@ String errorDetalleAdjudicadoVista = (String) request.getAttribute(
         }
 
         <portlet:namespace />actualizarVisibilidadColumnasDetalleCompra();
+        <% if (puedeCotizarDetalle) { %>
+            <portlet:namespace />mostrarComparacionAdjudicacion(jQuery('#<portlet:namespace />id_prestador_adjudicado'));
+        <% } %>
     }
 
     jQuery(function() {

@@ -1,0 +1,103 @@
+<%
+Integer idConsultaAviso = (Integer) renderRequest.getAttribute("compras.avisoAutorizacion.id");
+if (idConsultaAviso != null) {
+    com.liferay.portal.kernel.portlet.LiferayPortletURL consultaAvisoURL =
+            (com.liferay.portal.kernel.portlet.LiferayPortletURL) renderResponse.createRenderURL();
+    consultaAvisoURL.setEscapeXml(false);
+    consultaAvisoURL.setParameter("struts_action", "/compras/ver_requerimiento");
+    consultaAvisoURL.setParameter("id_requerimiento_compra", idConsultaAviso.toString());
+    consultaAvisoURL.setParameter("consultar_aviso", "true");
+    java.util.Map<String, String> avisoConsultado =
+            (java.util.Map<String, String>) renderRequest.getAttribute("compras.avisoAutorizacion.registro");
+%>
+<fieldset class="block-labels" id="<portlet:namespace />avisoAutorizacion">
+    <legend>Aviso de autorizaci&oacute;n</legend>
+    <a href="<%= HtmlUtil.escape(consultaAvisoURL.toString()) %>#<portlet:namespace />avisoAutorizacion">Consultar env&iacute;o del ciclo vigente</a>
+    <% if (renderRequest.getAttribute("compras.avisoAutorizacion.mensaje") != null) { %>
+        <p class="portlet-msg-info"><%= HtmlUtil.escape((String) renderRequest.getAttribute("compras.avisoAutorizacion.mensaje")) %></p>
+    <% } %>
+    <% if (Boolean.TRUE.equals(renderRequest.getAttribute("compras.avisoAutorizacion.error"))) { %>
+        <div class="portlet-msg-error">No se pudo consultar el aviso. Actualice el expediente.</div>
+    <% } else if (avisoConsultado != null && avisoConsultado.get("estado") != null) { %>
+        <table class="lfr-table">
+            <tr><th scope="row">Estado del env&iacute;o</th><td><%= HtmlUtil.escape(avisoConsultado.get("estado")) %></td></tr>
+            <tr><th scope="row">Resultado SMTP</th><td><%= avisoConsultado.get("resultado") == null ? "Sin registrar" : HtmlUtil.escape(avisoConsultado.get("resultado")) %></td></tr>
+            <tr><th scope="row">Inicio</th><td><%= HtmlUtil.escape(avisoConsultado.get("inicio")) %></td></tr>
+            <% if (avisoConsultado.get("fin") != null) { %>
+                <tr><th scope="row">Fecha del resultado</th><td><%= HtmlUtil.escape(avisoConsultado.get("fin")) %></td></tr>
+            <% } %>
+            <tr><th scope="row">Destinatarios previstos</th><td><%= avisoConsultado.get("destinos") == null ? "Sin registrar" : HtmlUtil.escape(avisoConsultado.get("destinos")) %></td></tr>
+        </table>
+        <%
+        String tokenRevisionAviso = (String) renderRequest.getAttribute("compras.avisoAutorizacion.token");
+        if (tokenRevisionAviso != null && avisoConsultado.get("versionRechazo") != null) {
+            com.liferay.portal.kernel.portlet.LiferayPortletURL revisionAvisoURL =
+                    (com.liferay.portal.kernel.portlet.LiferayPortletURL) renderResponse.createActionURL();
+            revisionAvisoURL.setEscapeXml(false);
+            revisionAvisoURL.setParameter("struts_action", "/compras/ver_requerimiento");
+        %>
+        <form method="post" action="<%= HtmlUtil.escape(revisionAvisoURL.toString()) %>"
+              onsubmit="var boton = this.elements['<portlet:namespace />habilitarReintento']; if (boton.disabled) return false; boton.disabled = true;">
+            <input type="hidden" name="<portlet:namespace />cmd" value="habilitar_reintento_aviso" />
+            <input type="hidden" name="<portlet:namespace />id_requerimiento_compra" value="<%= idConsultaAviso %>" />
+            <input type="hidden" name="<portlet:namespace />compras_save_token" value="<%= HtmlUtil.escape(tokenRevisionAviso) %>" />
+            <input type="hidden" name="<portlet:namespace />version_rechazo" value="<%= HtmlUtil.escape(avisoConsultado.get("versionRechazo")) %>" />
+            <label for="<portlet:namespace />motivoRevisionAviso">Motivo de revisi&oacute;n del rechazo</label>
+            <input type="text" id="<portlet:namespace />motivoRevisionAviso" name="<portlet:namespace />motivo_revision" maxlength="500" size="50"
+                   value="<%= HtmlUtil.escape(com.liferay.portal.kernel.util.GetterUtil.getString((String) renderRequest.getAttribute("compras.avisoAutorizacion.motivo"))) %>" />
+            <input type="submit" name="<portlet:namespace />habilitarReintento" value="Habilitar reintento" />
+        </form>
+        <% } %>
+    <% } else if (Boolean.TRUE.equals(renderRequest.getAttribute("compras.avisoAutorizacion.consultado"))) { %>
+        <p>Este ciclo no tiene una reserva de env&iacute;o registrada.</p>
+    <% } %>
+    <% if (avisoConsultado != null && avisoConsultado.get("revisionFecha") != null) { %>
+        <p>&Uacute;ltima revisi&oacute;n de rechazo del requerimiento.
+            RP <%= HtmlUtil.escape(avisoConsultado.get("revisionRp")) %>,
+            <%= HtmlUtil.escape(avisoConsultado.get("revisionFecha")) %>,
+            <%= HtmlUtil.escape(avisoConsultado.get("revisionUsuario")) %>.
+            Motivo: <%= HtmlUtil.escape(avisoConsultado.get("revisionMotivo")) %>
+        </p>
+    <% } %>
+</fieldset>
+<% }
+Integer idRevisionOriginales = (Integer) renderRequest.getAttribute("compras.revisionOriginales.id");
+if (idRevisionOriginales != null) {
+    com.liferay.portal.kernel.portlet.LiferayPortletURL revisionOriginalesURL =
+            (com.liferay.portal.kernel.portlet.LiferayPortletURL) renderResponse.createRenderURL();
+    revisionOriginalesURL.setEscapeXml(false);
+    revisionOriginalesURL.setParameter("struts_action", "/compras/ver_requerimiento");
+    revisionOriginalesURL.setParameter("id_requerimiento_compra", idRevisionOriginales.toString());
+    revisionOriginalesURL.setParameter("revisar_originales", "true");
+    java.util.Map resultadosOriginales = (java.util.Map) renderRequest.getAttribute("compras.revisionOriginales.resultado");
+%>
+<fieldset class="block-labels" id="<portlet:namespace />revisionOriginales">
+    <legend>Originales del aviso</legend>
+    <a href="<%= com.liferay.portal.kernel.util.HtmlUtil.escape(revisionOriginalesURL.toString()) %>#<portlet:namespace />revisionOriginales">Revisar presupuestos y &oacute;rdenes m&eacute;dicas</a>
+    <% if (resultadosOriginales != null) { %>
+        <table class="lfr-table">
+            <% for (java.util.Iterator itOriginal = resultadosOriginales.entrySet().iterator(); itOriginal.hasNext();) {
+                java.util.Map.Entry resultadoOriginal = (java.util.Map.Entry) itOriginal.next();
+            %>
+            <tr>
+                <th scope="row"><%= com.liferay.portal.kernel.util.HtmlUtil.escape(String.valueOf(resultadoOriginal.getKey())) %></th>
+                <td><%= com.liferay.portal.kernel.util.HtmlUtil.escape(String.valueOf(resultadoOriginal.getValue())) %></td>
+            </tr>
+            <% } %>
+        </table>
+    <% } %>
+</fieldset>
+<%
+    java.util.List notasRecuperacion = (java.util.List) renderRequest.getAttribute("recuperacionPresupuestoNotas");
+    if (notasRecuperacion != null && !notasRecuperacion.isEmpty()) {
+%>
+    <fieldset class="block-labels">
+        <legend>Fuentes de los presupuestos recuperados</legend>
+        <ul>
+        <% for (Object notaRecuperada : notasRecuperacion) { %>
+            <li><%= HtmlUtil.escape(String.valueOf(notaRecuperada)) %></li>
+        <% } %>
+        </ul>
+    </fieldset>
+<%  }
+} %>

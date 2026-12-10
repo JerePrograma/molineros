@@ -75,6 +75,10 @@ public final class RequerimientoCompraReclamoPrestacionalTransaccion {
         );
     }
 
+    public boolean tieneRectificacionAdjudicado(int id) throws Exception {
+        return comprasPersistence.tieneRectificacionAdjudicado(getConnection(), id);
+    }
+
     public boolean reservarCreacion(
             int idRequerimientoCompra,
             String tokenReserva,
@@ -183,6 +187,10 @@ public final class RequerimientoCompraReclamoPrestacionalTransaccion {
 
     public Integer buscarRequerimientoPorRP(int idReclamo) throws Exception {
         return comprasPersistence.buscarRequerimientoPorRP(getConnection(), idReclamo);
+    }
+
+    public void recuperarBajaAnterior(int idRequerimiento, int idReclamo, String usuario) throws Exception {
+        comprasPersistence.recuperarBajaAnterior(getConnection(), idRequerimiento, idReclamo, usuario);
     }
 
     public void reabrirPorBajaRp(int idRequerimiento, int idReclamo, String usuario,

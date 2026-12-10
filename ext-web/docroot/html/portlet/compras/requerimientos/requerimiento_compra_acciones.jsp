@@ -57,11 +57,7 @@ boolean showABMButtons =
         ); 
  
 boolean showCotizarButtons = 
-        user != null 
-        && PermissionUtil.userContainsRole( 
-                user, 
-                ar.com.ospim.compras.requerimientos.helper.ConfiguracionComprasHelper.getRolCotizarCompras()
-        ); 
+        ar.com.ospim.compras.requerimientos.helper.ConfiguracionComprasHelper.puedeGestionarCotizaciones(user);
  
 boolean showAutorizarButton =
         req.isActivo()

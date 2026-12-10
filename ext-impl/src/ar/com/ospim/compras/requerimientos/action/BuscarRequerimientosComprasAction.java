@@ -166,10 +166,36 @@ public class BuscarRequerimientosComprasAction extends PortletAction {
          * Las relaciones se recuperan en una única consulta batch;
          * no se consulta individualmente desde el JSP.
          */
+        List<Integer> idsPagina = idsRequerimientosListado(requerimientos);
         Map<Integer, RequerimientoCompraReclamoPrestacional> relacionesRp =
-                cargarRelacionesRpListado(
-                        requerimientos
-                );
+                reclamoHelper.obtenerRelacionesPorRequerimientos(idsPagina);
+        if (!idsPagina.isEmpty()) {
+            try {
+                renderRequest.setAttribute("compras.cambiosAdjudicadoPendientes",
+                        BusquedaRequerimientoCompraServiceUtil.listarCambiosAdjudicadoPendientes(idsPagina));
+            } catch (Exception e) {
+                _log.warn("No se pudieron consultar los cambios de adjudicado pendientes de esta pagina.", e);
+                renderRequest.setAttribute("compras.errorCambiosAdjudicadoPendientes", Boolean.TRUE);
+            }
+        }
+
+        if (PermissionUtil.userContainsRole(user, ConfiguracionComprasHelper.getRolAutorizarCompras())) {
+            List<Integer> ids = new ArrayList<Integer>();
+            for (RequerimientoCompra req : requerimientos) {
+                if (req.isActivo() && (WebKeysCompras.esParaAutorizar(req.getEstado()) || WebKeysCompras.esAutorizado(req.getEstado()))) {
+                    ids.add(Integer.valueOf(req.getIdRequerimientoCompra()));
+                }
+            }
+            if (!ids.isEmpty()) {
+                try {
+                    renderRequest.setAttribute("compras.pendientesRevisionOC",
+                            BusquedaRequerimientoCompraServiceUtil.listarPendientesRevisionOC(ids));
+                } catch (Exception e) {
+                    _log.warn("No se pudieron consultar las preparaciones de OC de esta página.", e);
+                    renderRequest.setAttribute("compras.errorPendientesRevisionOC", Boolean.TRUE);
+                }
+            }
+        }
 
         boolean mostrarIdRpListado = true;
 
@@ -224,10 +250,7 @@ public class BuscarRequerimientosComprasAction extends PortletAction {
         );
     }
 
-    private Map<Integer, RequerimientoCompraReclamoPrestacional>
-    cargarRelacionesRpListado(
-            List<RequerimientoCompra> requerimientos)
-            throws Exception {
+    private List<Integer> idsRequerimientosListado(List<RequerimientoCompra> requerimientos) {
 
         List<Integer> ids =
                 new ArrayList<Integer>();
@@ -251,7 +274,7 @@ public class BuscarRequerimientosComprasAction extends PortletAction {
             }
         }
 
-        return reclamoHelper.obtenerRelacionesPorRequerimientos(ids);
+        return ids;
     }
 
     private void validarPermisoView(User user) throws Exception {

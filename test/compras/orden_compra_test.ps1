@@ -21,6 +21,11 @@ $classpath = $classpathEntries -join ';'
 $sources = @(
     'ext-impl\src\ar\com\ospim\compras\WebKeysCompras.java',
     'ext-impl\src\ar\com\ospim\compras\requerimientos\action\CambiarEstadoRequerimientoCompraAction.java',
+    'ext-impl\src\ar\com\ospim\compras\requerimientos\action\ConciliarOrdenExternaAction.java',
+    'ext-impl\src\ar\com\ospim\compras\requerimientos\helper\ConciliacionOrdenExterna.java',
+    'ext-impl\src\ar\com\ospim\compras\requerimientos\helper\DocumentoOrdenExterna.java',
+    'test\compras\ComprasConciliacionOrdenExternaTest.java',
+    'test\compras\ComprasOrdenExternaLoteTest.java',
     'ext-impl\src\ar\com\ospim\compras\requerimientos\action\RequerimientoCompraOrdenAction.java',
     'ext-impl\src\ar\com\ospim\compras\requerimientos\action\ActualizarContactoAfiliadoCompraAction.java',
     'ext-impl\src\ar\com\ospim\compras\requerimientos\action\ActualizarContactoAfiliadoCompraToken.java',
@@ -58,7 +63,7 @@ $compileOutput = @(& 'C:\Program Files\Java\jdk1.8.0_251\bin\javac.exe' '-encodi
 $compileExit = $LASTEXITCODE
 [System.IO.File]::WriteAllLines((Join-Path $artifactPath 'javac.log'), ($compileOutput + ('javac_exit=' + $compileExit)), $latinEncoding)
 if ($compileExit -ne 0) { $compileOutput | Write-Output; throw ('javac fallo: ' + $compileExit) }
-foreach ($test in @('ComprasOrdenHelperTest', 'ComprasContactoAfiliadoTokenTest', 'ComprasOrdenConsultaTest', 'ComprasOrdenSuministroTest', 'ComprasOrdenPdfTest')) {
+foreach ($test in @('ComprasOrdenHelperTest', 'ComprasConciliacionOrdenExternaTest', 'ComprasOrdenExternaLoteTest', 'ComprasContactoAfiliadoTokenTest', 'ComprasOrdenConsultaTest', 'ComprasOrdenSuministroTest', 'ComprasOrdenPdfTest')) {
     $runOutput = @(& 'C:\Program Files\Java\jdk1.8.0_251\bin\java.exe' '-Djava.awt.headless=true' '-cp' $classpath $test $artifactPath 2>&1 | ForEach-Object { $_.ToString() })
     $runExit = $LASTEXITCODE
     [System.IO.File]::WriteAllLines((Join-Path $artifactPath ($test + '.log')), ($runOutput + ('java_exit=' + $runExit)), $latinEncoding)

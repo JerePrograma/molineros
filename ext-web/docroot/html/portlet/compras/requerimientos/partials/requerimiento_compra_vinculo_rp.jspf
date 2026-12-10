@@ -1,0 +1,76 @@
+<% if (Boolean.TRUE.equals(renderRequest.getAttribute("compras.revisarVinculoRp"))) {
+    boolean vinculoPopup = ar.com.ospim.compras.requerimientos.action.RectificacionCompraPopup.esPopup(renderRequest);
+    int idVinculo = ParamUtil.getInteger(renderRequest,"id_requerimiento_compra");
+    ar.com.ospim.compras.requerimientos.beans.RequerimientoCompraReclamoPrestacional relacionVinculo =
+        (ar.com.ospim.compras.requerimientos.beans.RequerimientoCompraReclamoPrestacional)renderRequest.getAttribute(WebKeysCompras.RELACION_RECLAMO_PRESTACIONAL_COMPRA);
+    PortletURL revisarVinculoURL = renderResponse.createActionURL();
+    if (vinculoPopup) { revisarVinculoURL.setWindowState(LiferayWindowState.EXCLUSIVE);revisarVinculoURL.setParameter("rectificacion_popup","1"); }
+    revisarVinculoURL.setParameter("struts_action", "/compras/ver_requerimiento");
+    String operacionVinculo = ParamUtil.getString(renderRequest, "operacion_vinculo");
+    String numeroRpNuevo = ParamUtil.getString(renderRequest, "rp_nuevo");
+    String motivoVinculo = ParamUtil.getString(renderRequest, "motivo_vinculo");
+    java.util.Map<String,String> revisionVinculo = (java.util.Map<String,String>)renderRequest.getAttribute("compras.correccionVinculoRp");
+%>
+<form action="<%= HtmlUtil.escape(revisarVinculoURL.toString()) %>" method="post">
+    <fieldset class="block-labels">
+        <legend>V&iacute;nculo de RP</legend>
+        <input type="hidden" name="<portlet:namespace />cmd" value="revisar_vinculo_rp" />
+        <input type="hidden" name="<portlet:namespace />id_requerimiento_compra" value="<%= idVinculo %>" />
+        <table class="lfr-table compras-campos-rectificacion">
+            <tr><td>RP asociado:</td><td><%= relacionVinculo == null ? "Sin RP" : String.valueOf(relacionVinculo.getIdReclamoPrestacionalInt()) %></td></tr>
+            <tr><td><label for="<portlet:namespace />operacionVinculoRp">Operaci&oacute;n</label></td>
+                <td><select id="<portlet:namespace />operacionVinculoRp" name="<portlet:namespace />operacion_vinculo">
+                    <option value="">Seleccione...</option>
+                    <option value="ASOCIAR" <%= "ASOCIAR".equals(operacionVinculo) ? "selected" : "" %>>Asociar el RP correcto</option>
+                    <option value="DESVINCULAR" <%= "DESVINCULAR".equals(operacionVinculo) ? "selected" : "" %>>Desvincular el RP actual</option>
+                </select></td></tr>
+            <tr class="compras-rp-destino"><td><label for="<portlet:namespace />rpNuevoVinculo">RP de destino</label></td>
+                <td><input type="text" id="<portlet:namespace />rpNuevoVinculo" name="<portlet:namespace />rp_nuevo" maxlength="10" size="12" value="<%= HtmlUtil.escape(numeroRpNuevo) %>" /></td></tr>
+            <tr><td><label for="<portlet:namespace />motivoVinculoRp">Motivo</label></td>
+                <td><textarea id="<portlet:namespace />motivoVinculoRp" name="<portlet:namespace />motivo_vinculo" rows="3" cols="65" maxlength="500"><%= HtmlUtil.escape(motivoVinculo) %></textarea></td></tr>
+            <tr><td colspan="2"><input type="submit" value="Revisar correcci&oacute;n" /></td></tr>
+        </table>
+    </fieldset>
+</form>
+<% if (revisionVinculo != null) { %>
+    <% if (revisionVinculo.get("impedimento") != null) { %>
+        <div class="portlet-msg-info"><%= HtmlUtil.escape(revisionVinculo.get("impedimento")) %></div>
+    <% } else { %>
+    <form action="<%= HtmlUtil.escape(revisarVinculoURL.toString()) %>" method="post"
+          onsubmit="if (<%= vinculoPopup %>) return true; if(this.enviando)return false;this.enviando=true;this.elements['<portlet:namespace />confirmarCorreccionVinculo'].disabled=true;">
+        <fieldset class="block-labels">
+            <legend>Confirmar correcci&oacute;n</legend>
+            <p><%= HtmlUtil.escape(revisionVinculo.get("consecuencia")) %></p>
+            <input type="hidden" name="<portlet:namespace />cmd" value="corregir_vinculo_rp" />
+            <input type="hidden" name="<portlet:namespace />id_requerimiento_compra" value="<%= idVinculo %>" />
+            <input type="hidden" name="<portlet:namespace />operacion_vinculo" value="<%= HtmlUtil.escape(operacionVinculo) %>" />
+            <input type="hidden" name="<portlet:namespace />rp_nuevo" value="<%= HtmlUtil.escape(revisionVinculo.get("rp_nuevo")) %>" />
+            <input type="hidden" name="<portlet:namespace />revision_vinculo" value="<%= HtmlUtil.escape(revisionVinculo.get("revision")) %>" />
+            <input type="hidden" name="<portlet:namespace />motivo_vinculo" value="<%= HtmlUtil.escape(motivoVinculo) %>" />
+            <input type="hidden" name="<portlet:namespace />compras_save_token" value="<%= HtmlUtil.escape((String)renderRequest.getAttribute("COMPRAS_SAVE_TOKEN")) %>" />
+            <p class="compras-confirmacion"><label><input type="checkbox" name="<portlet:namespace />confirmar_vinculo" value="SI" required="required" />
+                Confirmo el RP y los efectos indicados.</label></p>
+            <input type="submit" name="<portlet:namespace />confirmarCorreccionVinculo" value="Confirmar correcci&oacute;n" />
+        </fieldset>
+    </form>
+    <% } %>
+<% } %>
+<%
+java.util.List<java.util.Map<String,String>> historiaVinculos =
+    (java.util.List<java.util.Map<String,String>>)renderRequest.getAttribute("compras.historialVinculoRp");
+if (historiaVinculos!=null && !historiaVinculos.isEmpty()) { %>
+<p><a href="#" class="compras-rectificacion-historial" aria-expanded="false">Consultar correcciones del v&iacute;nculo</a></p>
+<fieldset class="block-labels compras-historial-rectificacion" style="display:none;">
+    <legend>Correcciones del v&iacute;nculo</legend>
+    <table class="lfr-table taglib-search-iterator">
+        <thead><tr><th>Fecha</th><th>RP anterior</th><th>RP nuevo</th><th>Motivo</th><th>Usuario</th></tr></thead>
+        <tbody><% for (java.util.Map<String,String> h : historiaVinculos) { %>
+            <tr><td><%= HtmlUtil.escape(h.get("fecha")) %></td>
+                <td><%= h.get("id_rp_anterior")==null ? "Sin RP" : HtmlUtil.escape(h.get("id_rp_anterior")) %></td>
+                <td><%= h.get("id_rp_nuevo")==null ? "Sin RP" : HtmlUtil.escape(h.get("id_rp_nuevo")) %></td>
+                <td><%= HtmlUtil.escape(h.get("motivo")) %></td><td><%= HtmlUtil.escape(h.get("usuario")) %></td></tr>
+        <% } %></tbody>
+    </table>
+</fieldset>
+<% } %>
+<% } %>

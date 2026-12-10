@@ -120,11 +120,7 @@ Object puedeCotizarAttr =
 boolean puedeCotizarPresupuestos =
         puedeCotizarAttr instanceof Boolean
                 ? Boolean.TRUE.equals(puedeCotizarAttr)
-                : user != null
-                        && PermissionUtil.userContainsRole(
-                                user,
-                                ar.com.ospim.compras.requerimientos.helper.ConfiguracionComprasHelper.getRolCotizarCompras()
-                        );
+                : ar.com.ospim.compras.requerimientos.helper.ConfiguracionComprasHelper.puedeGestionarCotizaciones(user);
 
 boolean puedeEditarEmpresaPresupuestos =
         cotizacionEmpresaPresupuestos
@@ -134,11 +130,16 @@ boolean puedeEditarEmpresaPresupuestos =
         && !"ver".equalsIgnoreCase(modoPresupuestos)
         && !"/compras/ver_requerimiento".equals(strutsActionPresupuestos);
 
+boolean puedeEditarOfertaPresupuestos = reqPresupuestos != null && puedeCotizarPresupuestos
+        && (reqPresupuestos.puedeAdministrarPresupuestos()
+            || ar.com.ospim.compras.requerimientos.helper.ConfiguracionComprasHelper.puedeRegistrarOferta(user,reqPresupuestos))
+        && !soloLecturaPresupuestos;
 boolean puedeEliminarPresupuestos =
         idRequerimientoCompraPresupuestos > 0
         && puedeCotizarPresupuestos
         && reqPresupuestos != null
         && reqPresupuestos.puedeAdministrarPresupuestos()
+        && Boolean.TRUE.equals(renderRequest.getAttribute("compras.requerimiento.detalleSinRpNiOrden"))
         && !soloLecturaPresupuestos;
 
 PortletURL portletURL =
@@ -150,7 +151,12 @@ portletURL.setWindowState(
 
 List<String> headerNames =
         new ArrayList<String>();
+List<RequerimientoCompraPresupuesto> grillaConHistorial =
+        (List<RequerimientoCompraPresupuesto>) request.getAttribute("compras.requerimiento.presupuestosConHistorial");
 headerNames.add("Archivo");
+if (grillaConHistorial != null) {
+    headerNames.add("Vigencia");
+}
 headerNames.add(
         cotizacionEmpresaPresupuestos
                         ? "Empresa"
@@ -158,7 +164,7 @@ headerNames.add(
 );
 headerNames.add("Descargar");
 headerNames.add("Editar");
-headerNames.add("Eliminar");
+headerNames.add("Retirar");
 
 String mensajeSinResultados =
         idRequerimientoCompraPresupuestos > 0
@@ -195,6 +201,9 @@ Map<Integer, String> downloadUrlsPreparadas =
         );
 
 try {
+    if (grillaConHistorial != null) {
+        presupuestos = grillaConHistorial;
+    }
     if (presupuestos == null) {
         presupuestos =
                 new ArrayList<RequerimientoCompraPresupuesto>();
@@ -273,6 +282,18 @@ try {
         row.addText(
                 HtmlUtil.escape(archivoVisible)
         );
+        if (grillaConHistorial != null) {
+            String vigencia = "Vigente";
+            if (presupuesto.getBajaFecha() != null) {
+                vigencia = "Retirado el " + new java.text.SimpleDateFormat("dd/MM/yyyy HH:mm")
+                        .format(presupuesto.getBajaFecha());
+                if (!WebKeysCompras.isEmpty(presupuesto.getBajaUsr())) {
+                    vigencia += " por " + presupuesto.getBajaUsr();
+                }
+                vigencia += " (registro " + idRequerimientoPresupuesto + ")";
+            }
+            row.addText(HtmlUtil.escape(vigencia));
+        }
 
         if (cotizacionEmpresaPresupuestos) {
             String nombreEmpresa = WebKeysCompras.isEmpty(presupuesto.getDescripcionEmpresa())
@@ -389,7 +410,7 @@ try {
             row.addText(editar.toString());
         } else {
             StringBuilder editar = new StringBuilder();
-            if (puedeEliminarPresupuestos && presupuesto.isActivo()
+            if (puedeEditarOfertaPresupuestos && presupuesto.isActivo()
                     && presupuesto.getIdPrestador() != null
                     && presupuesto.getIdPrestador().intValue() > 0) {
                 editar.append("<a href=\"#\" title=\"Editar presupuesto\" onclick=\"jQuery('#");
@@ -406,11 +427,11 @@ try {
         StringBuilder borrar =
                 new StringBuilder();
 
-        if (puedeEliminarPresupuestos
+        if (puedeEliminarPresupuestos && presupuesto.isActivo()
                 && documentoValido) {
 
             borrar.append(
-                    "<img alt=\"Eliminar presupuesto\" src=\""
+                    "<img alt=\"Retirar presupuesto\" src=\""
             );
             borrar.append(
                     themeDisplay.getPathThemeImages()

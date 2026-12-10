@@ -1,0 +1,195 @@
+<%@ page import="ar.com.ospim.compras.requerimientos.beans.RequerimientoCompraPresupuesto" %>
+<%@ page import="ar.com.ospim.compras.requerimientos.helper.CambioAdjudicadoCompraHelper.PropuestaRenglon" %>
+<%
+PropuestaRenglon propuestaProducto=(PropuestaRenglon)renderRequest.getAttribute("propuestaRenglon");
+List<Map<String,String>> historialProductos=(List<Map<String,String>>)renderRequest.getAttribute("historialRectificacionRenglon");
+List<RequerimientoCompraPresupuesto> fuentesProductos=(List<RequerimientoCompraPresupuesto>)renderRequest.getAttribute("presupuestosRectificacionRenglon");
+List<ar.com.ospim.compras.requerimientos.beans.TipoPrestacionCompra> tiposProductos=
+    (List<ar.com.ospim.compras.requerimientos.beans.TipoPrestacionCompra>)renderRequest.getAttribute("tiposRectificacionRenglon");
+List<ar.com.ospim.autorizaciones.beans.Nomenclador> resultadosProductos=
+    (List<ar.com.ospim.autorizaciones.beans.Nomenclador>)renderRequest.getAttribute("renglonResultados");
+Map<String,String> resultadoProducto=(Map<String,String>)renderRequest.getAttribute("renglonResultado");
+LiferayPortletURL productosAccion=(LiferayPortletURL)renderResponse.createActionURL();
+productosAccion.setEscapeXml(false);productosAccion.setParameter("struts_action","/compras/comparativa");
+if (rectificacionPopup) { productosAccion.setWindowState(LiferayWindowState.EXCLUSIVE);productosAccion.setParameter("rectificacion_popup","1"); }
+LiferayPortletURL productosConsulta=(LiferayPortletURL)renderResponse.createRenderURL();
+productosConsulta.setEscapeXml(false);productosConsulta.setWindowState(rectificacionPopup ? LiferayWindowState.EXCLUSIVE : WindowState.MAXIMIZED);
+if (rectificacionPopup) productosConsulta.setParameter("rectificacion_popup","1");
+productosConsulta.setParameter("struts_action","/compras/comparativa");productosConsulta.setParameter("rectificar_renglones","1");
+productosConsulta.setParameter("id_requerimiento_compra",String.valueOf(comparativaReq.getIdRequerimientoCompra()));
+boolean productoLibre=ar.com.ospim.compras.requerimientos.helper.ConfiguracionComprasHelper.esSectorDetalleObservacion(comparativaReq.getSectorDescripcion());
+String operacionProducto=ParamUtil.getString(renderRequest,"operacion_renglon");
+String anteriorProducto=ParamUtil.getString(renderRequest,"id_detalle_renglon");
+String presupuestoProducto=ParamUtil.getString(renderRequest,"id_presupuesto_renglon");
+%>
+<% if (!rectificacionPopup) { %><h3>Rectificar productos del requerimiento <%= comparativaReq.getIdRequerimientoCompra() %></h3><% } %>
+<% if(comparativaError!=null) { %><div class="portlet-msg-error"><%= HtmlUtil.escape(comparativaError) %></div><% } %>
+<% if(resultadoProducto!=null) { %>
+<div class="portlet-msg-success">Solicitud <%= HtmlUtil.escape(resultadoProducto.get("id_solicitud")) %>: <%= HtmlUtil.escape(resultadoProducto.get("situacion")) %>.
+    <%= HtmlUtil.escape(resultadoProducto.get("consecuencia")) %></div>
+<% } %>
+<% if(ParamUtil.getLong(renderRequest,"solicitud_renglon")==0) { %>
+<form action="<%= HtmlUtil.escape(productosAccion.toString()) %>" method="post" id="<portlet:namespace />propuestaProductoForm" class="uniForm compras-rectificacion-editor">
+<fieldset class="block-labels">
+    <legend>Productos a rectificar</legend>
+    <input type="hidden" name="<portlet:namespace />cmd" value="REVISAR_RENGLON" />
+    <input type="hidden" name="<portlet:namespace />id_requerimiento_compra" value="<%= comparativaReq.getIdRequerimientoCompra() %>" />
+    <table class="lfr-table compras-campos-rectificacion">
+        <tr><td><label for="<portlet:namespace />operacionProducto">Operaci&oacute;n</label></td><td>
+            <select id="<portlet:namespace />operacionProducto" name="<portlet:namespace />operacion_renglon">
+                <option value="">Seleccione...</option>
+                <option value="ALTA" <%= "ALTA".equals(operacionProducto) ? "selected" : "" %>>Agregar producto</option>
+                <option value="BAJA" <%= "BAJA".equals(operacionProducto) ? "selected" : "" %>>Quitar producto</option>
+                <option value="SUSTITUCION" <%= "SUSTITUCION".equals(operacionProducto) ? "selected" : "" %>>Reemplazar producto</option>
+            </select></td></tr>
+        <tr class="producto-actual"><td><label for="<portlet:namespace />anteriorProducto">Producto actual</label></td><td>
+            <select id="<portlet:namespace />anteriorProducto" name="<portlet:namespace />id_detalle_renglon">
+                <option value="0">Seleccione...</option>
+                <% for(RequerimientoCompraDetalle d:comparativaReq.getDetalles()) { %>
+                    <option value="<%= d.getIdInt() %>" <%= String.valueOf(d.getIdInt()).equals(anteriorProducto) ? "selected" : "" %>><%= HtmlUtil.escape(d.getCodigoItemVisible()+" - "+d.getDescripcionItemVisible()) %></option>
+                <% } %>
+            </select></td></tr>
+        <tr><td><label for="<portlet:namespace />presupuestoProducto">Presupuesto</label></td><td>
+            <select id="<portlet:namespace />presupuestoProducto" name="<portlet:namespace />id_presupuesto_renglon">
+                <option value="">Seleccione...</option>
+                <% if(fuentesProductos!=null) for(RequerimientoCompraPresupuesto fuente:fuentesProductos) { %>
+                    <option value="<%= fuente.getIdRequerimientoPresupuesto() %>" <%= fuente.getIdRequerimientoPresupuesto().toString().equals(presupuestoProducto) ? "selected" : "" %>><%= HtmlUtil.escape((fuente.isCotizacionEmpresa() ? fuente.getDescripcionEmpresa() : fuente.getDescripcionPrestador())+" - "+fuente.getNombreOriginal()) %></option>
+                <% } %>
+            </select></td></tr>
+        <% if (!productoLibre) { %>
+        <tr class="producto-nuevo"><td><label for="<portlet:namespace />tipoProducto">Tipo de prestaci&oacute;n</label></td><td>
+            <select id="<portlet:namespace />tipoProducto" name="<portlet:namespace />id_tipo_renglon">
+                <option value="0">Seleccione...</option>
+                <% if(tiposProductos!=null) for(ar.com.ospim.compras.requerimientos.beans.TipoPrestacionCompra tipo:tiposProductos) {
+                    if(tipo.getIdSectorInt()>0 && tipo.getIdSectorInt()!=comparativaReq.getIdSector().intValue()) continue; %>
+                    <option value="<%= tipo.getIdInt() %>" <%= String.valueOf(tipo.getIdInt()).equals(ParamUtil.getString(renderRequest,"id_tipo_renglon")) ? "selected" : "" %>><%= HtmlUtil.escape(tipo.getDescripcionVisible()) %></option>
+                <% } %>
+            </select></td></tr>
+        <tr class="producto-nuevo"><td><label for="<portlet:namespace />codigoProducto">C&oacute;digo</label></td><td>
+            <input type="text" id="<portlet:namespace />codigoProducto" name="<portlet:namespace />codigo_renglon_busqueda" maxlength="100" value="<%= HtmlUtil.escape(ParamUtil.getString(renderRequest,"codigo_renglon_busqueda")) %>" />
+        </td></tr>
+        <tr class="producto-nuevo"><td><label for="<portlet:namespace />descripcionProducto">Descripci&oacute;n</label></td><td>
+            <input type="text" id="<portlet:namespace />descripcionProducto" name="<portlet:namespace />descripcion_renglon_busqueda" maxlength="100" size="45" value="<%= HtmlUtil.escape(ParamUtil.getString(renderRequest,"descripcion_renglon_busqueda")) %>" />
+            <button type="submit" name="<portlet:namespace />buscar_producto_rectificacion" value="SI">Buscar</button>
+        </td></tr>
+        <tr class="producto-nuevo"><td><label for="<portlet:namespace />nuevoProducto">Producto nuevo</label></td><td>
+            <select id="<portlet:namespace />nuevoProducto" name="<portlet:namespace />id_producto_renglon">
+                <option value="0">Seleccione...</option>
+                <% if(resultadosProductos!=null) for(ar.com.ospim.autorizaciones.beans.Nomenclador n:resultadosProductos) { %>
+                    <option value="<%= n.getId_prestacion() %>" <%= String.valueOf(n.getId_prestacion()).equals(ParamUtil.getString(renderRequest,"id_producto_renglon")) ? "selected" : "" %>><%= HtmlUtil.escape(n.getCodigo()+" - "+n.getDescripcion()) %></option>
+                <% } else if(ParamUtil.getInteger(renderRequest,"id_producto_renglon")>0) { %>
+                    <option value="<%= ParamUtil.getInteger(renderRequest,"id_producto_renglon") %>" selected>Producto seleccionado. Revisar en la vista previa.</option>
+                <% } %>
+            </select></td></tr>
+        <% } else { %>
+        <tr class="producto-nuevo"><td><label for="<portlet:namespace />descripcionProductoLibre">Descripci&oacute;n</label></td><td>
+            <textarea id="<portlet:namespace />descripcionProductoLibre" name="<portlet:namespace />descripcion_renglon_nueva" rows="3" cols="65" maxlength="500"><%= HtmlUtil.escape(ParamUtil.getString(renderRequest,"descripcion_renglon_nueva")) %></textarea>
+        </td></tr>
+        <% } %>
+        <tr class="producto-nuevo"><td><label for="<portlet:namespace />cantidadProducto">Cantidad</label></td><td><input type="text" id="<portlet:namespace />cantidadProducto" name="<portlet:namespace />cantidad_renglon" size="10" value="<%= HtmlUtil.escape(ParamUtil.getString(renderRequest,"cantidad_renglon")) %>" />
+            <label for="<portlet:namespace />unitarioProducto" style="display:inline;margin-left:20px;">Precio unitario:</label> <input type="text" id="<portlet:namespace />unitarioProducto" name="<portlet:namespace />unitario_renglon" size="15" value="<%= HtmlUtil.escape(ParamUtil.getString(renderRequest,"unitario_renglon")) %>" /></td></tr>
+        <tr><td><label for="<portlet:namespace />motivoProducto">Motivo</label></td><td><textarea id="<portlet:namespace />motivoProducto" name="<portlet:namespace />motivo_renglon" rows="3" cols="65" maxlength="500"><%= HtmlUtil.escape(ParamUtil.getString(renderRequest,"motivo_renglon")) %></textarea></td></tr>
+    </table>
+    <% if(comparativaReq.esSectorSinCotizacionPrestador()) { %>
+    <table class="lfr-table">
+        <thead><tr><th>Otros productos</th><th>Unitario seg&uacute;n presupuesto</th></tr></thead><tbody>
+        <% for(RequerimientoCompraDetalle d:comparativaReq.getDetalles()) { %>
+        <tr class="producto-empresa" data-detalle="<%= d.getIdInt() %>"><td><%= HtmlUtil.escape(d.getDescripcionItemVisible()) %></td><td>
+            <input type="text" name="<portlet:namespace />unitario_renglon_empresa_<%= d.getIdInt() %>" size="15" value="<%= HtmlUtil.escape(ParamUtil.getString(renderRequest,"unitario_renglon_empresa_"+d.getIdInt(),d.getPrecioUnitarioEstimadoString())) %>" />
+        </td></tr><% } %></tbody>
+    </table>
+    <% } %>
+    <div class="compras-rectificacion-botones"><input type="submit" value="Revisar cambios" /></div>
+</fieldset>
+</form>
+<script type="text/javascript">
+jQuery(function() {
+    var formulario=jQuery('#<portlet:namespace />propuestaProductoForm');
+    function actualizarProductos() {
+        var operacion=formulario.find('#<portlet:namespace />operacionProducto').val();
+        var nuevo=operacion=='ALTA' || operacion=='SUSTITUCION';
+        formulario.find('.producto-nuevo').each(function() {
+            jQuery(this).toggle(nuevo).find('input, select, button, textarea').attr('disabled', !nuevo);
+        });
+        formulario.find('.producto-actual').toggle(operacion=='BAJA' || operacion=='SUSTITUCION');
+        var anterior=operacion=='ALTA' ? '0' : formulario.find('#<portlet:namespace />anteriorProducto').val();
+        formulario.find('.producto-empresa').each(function() {
+            var afectado=jQuery(this).attr('data-detalle')==anterior;
+            jQuery(this).toggle(!afectado).find('input').attr('disabled',afectado);
+        });
+    }
+    formulario.find('#<portlet:namespace />operacionProducto, #<portlet:namespace />anteriorProducto').change(actualizarProductos);
+    actualizarProductos();
+});
+</script>
+<% } %>
+<% if(propuestaProducto!=null) { %>
+<div class="compras-rectificacion-revision">
+<fieldset class="block-labels">
+    <legend>Revisar productos e importes</legend>
+    <p><%= HtmlUtil.escape(propuestaProducto.vista.get("nombre_proveedor")) %>. <%= HtmlUtil.escape(propuestaProducto.operacion) %>.</p>
+    <table class="lfr-table"><thead><tr><th>C&oacute;digo</th><th>Descripci&oacute;n</th><th>Cantidad</th><th>Unitario</th><th>Total</th></tr></thead><tbody>
+    <% for(Map<String,String> fila:propuestaProducto.renglones) { %>
+        <tr><td><%= HtmlUtil.escape(fila.get("codigo")) %></td><td><%= HtmlUtil.escape(fila.get("descripcion")) %></td>
+            <td><%= HtmlUtil.escape(fila.get("cantidad")) %></td><td><%= HtmlUtil.escape(fila.get("unitario")) %></td><td><%= HtmlUtil.escape(fila.get("total")) %></td></tr>
+    <% } %></tbody></table>
+    <p>Subtotal vigente: <%= HtmlUtil.escape(propuestaProducto.vista.get("total_anterior")) %>. Subtotal propuesto: <%= HtmlUtil.escape(propuestaProducto.vista.get("total_nuevo")) %>.</p>
+    <p><%= HtmlUtil.escape(propuestaProducto.vista.get("consecuencia")) %></p>
+    <% PortletURL fuenteProductoURL=renderResponse.createActionURL();
+       fuenteProductoURL.setParameter("struts_action","/compras/descargar_presupuesto");
+       fuenteProductoURL.setParameter("id_requerimiento_compra",String.valueOf(propuestaProducto.requerimiento));
+       fuenteProductoURL.setParameter("id_requerimiento_presupuesto",String.valueOf(propuestaProducto.presupuesto)); %>
+    <p><a href="<%= HtmlUtil.escape(fuenteProductoURL.toString()) %>">Descargar presupuesto</a></p>
+</fieldset>
+<form action="<%= HtmlUtil.escape(productosAccion.toString()) %>" method="post"
+    onsubmit="if (<%= rectificacionPopup %>) return true; if(this.enviando)return false;this.enviando=true;this.elements['<portlet:namespace />confirmarProducto'].disabled=true;">
+<fieldset class="block-labels">
+    <legend>Confirmar rectificaci&oacute;n</legend>
+    <input type="hidden" name="<portlet:namespace />cmd" value="CONFIRMAR_RENGLON" />
+    <input type="hidden" name="<portlet:namespace />id_requerimiento_compra" value="<%= propuestaProducto.requerimiento %>" />
+    <input type="hidden" name="<portlet:namespace />solicitud_renglon" value="<%= propuestaProducto.solicitud %>" />
+    <input type="hidden" name="<portlet:namespace />operacion_renglon" value="<%= HtmlUtil.escape(propuestaProducto.operacion) %>" />
+    <input type="hidden" name="<portlet:namespace />id_detalle_renglon" value="<%= propuestaProducto.anterior %>" />
+    <input type="hidden" name="<portlet:namespace />id_producto_renglon" value="<%= propuestaProducto.prestacion %>" />
+    <input type="hidden" name="<portlet:namespace />descripcion_renglon_nueva" value="<%= HtmlUtil.escape(propuestaProducto.descripcion) %>" />
+    <input type="hidden" name="<portlet:namespace />id_tipo_renglon" value="<%= propuestaProducto.tipo %>" />
+    <input type="hidden" name="<portlet:namespace />cantidad_renglon" value="<%= propuestaProducto.cantidad %>" />
+    <input type="hidden" name="<portlet:namespace />unitario_renglon" value="<%= propuestaProducto.unitario.toPlainString() %>" />
+    <input type="hidden" name="<portlet:namespace />id_presupuesto_renglon" value="<%= propuestaProducto.presupuesto %>" />
+    <input type="hidden" name="<portlet:namespace />motivo_renglon" value="<%= HtmlUtil.escape(propuestaProducto.motivo) %>" />
+    <input type="hidden" name="<portlet:namespace />revision_renglon" value="<%= HtmlUtil.escape(propuestaProducto.revision) %>" />
+    <input type="hidden" name="<portlet:namespace />compras_save_token" value="<%= HtmlUtil.escape((String)renderRequest.getAttribute("tokenRectificacionRenglon")) %>" />
+    <% if(comparativaReq.esSectorSinCotizacionPrestador()) {
+        org.json.JSONObject preciosProducto=new org.json.JSONObject(propuestaProducto.preciosEmpresa);
+        java.util.Iterator clavesProducto=preciosProducto.keys();while(clavesProducto.hasNext()) {String claveProducto=(String)clavesProducto.next(); %>
+        <input type="hidden" name="<portlet:namespace />unitario_renglon_empresa_<%= HtmlUtil.escape(claveProducto) %>" value="<%= HtmlUtil.escape(preciosProducto.optString(claveProducto)) %>" />
+    <% }} %>
+    <p class="compras-confirmacion"><label><input type="checkbox" name="<portlet:namespace />confirmar_renglon" value="SI" required="required" /> Revis&eacute; los productos, importes y efectos contra el presupuesto original.</label></p>
+    <input type="submit" name="<portlet:namespace />confirmarProducto" value="<%= "PENDIENTE".equals(propuestaProducto.situacion) ? "Registrar pendiente" : "Aplicar rectificaci&oacute;n" %>" />
+</fieldset>
+    <% if (propuestaProducto.solicitud == 0 && rectificacionPopup) { %><input type="button" value="Modificar propuesta" class="compras-rectificacion-editar" /><% } %>
+</form>
+</div>
+<% } %>
+<% if(historialProductos!=null && !historialProductos.isEmpty()) { %>
+<p><a href="#" class="compras-rectificacion-historial" aria-expanded="false">Consultar rectificaciones de productos</a></p>
+<fieldset class="block-labels compras-historial-rectificacion" style="display:none;"><legend>Rectificaciones de productos</legend>
+<table class="lfr-table taglib-search-iterator"><thead><tr><th>Fecha</th><th>Operaci&oacute;n</th><th>Situaci&oacute;n</th><th>Motivo</th><th>Acciones</th></tr></thead><tbody>
+<% for(Map<String,String> h:historialProductos) { %>
+<tr><td><%= HtmlUtil.escape(h.get("fecha")) %></td><td><%= HtmlUtil.escape(h.get("operacion")) %></td>
+    <td><%= HtmlUtil.escape(h.get("situacion")) %><% if(h.get("area")!=null) { %> - <%= HtmlUtil.escape(h.get("area")) %><% } %></td>
+    <td><%= HtmlUtil.escape(h.get("motivo")) %></td><td><% if("PENDIENTE".equals(h.get("situacion"))) {
+        productosConsulta.setParameter("solicitud_renglon",h.get("id_solicitud")); %><a class="compras-rectificacion-enlace" href="<%= HtmlUtil.escape(productosConsulta.toString()) %>">Revisar y retomar</a><% } %></td></tr>
+<% } %></tbody></table></fieldset>
+<% } %>
+<% productosConsulta.setParameter("solicitud_renglon","0"); %>
+<div class="compras-rectificacion-botones">
+<% if (propuestaProducto != null || resultadoProducto != null || ParamUtil.getLong(renderRequest,"solicitud_renglon") > 0) { %>
+<input type="button" value="Nueva propuesta" class="compras-rectificacion-nueva" data-url="<%= HtmlUtil.escape(productosConsulta.toString()) %>"
+       onclick="if (!<%= rectificacionPopup %>) window.location.href=this.getAttribute('data-url');return false;" />
+<% } %>
+<% LiferayPortletURL productosVolver=(LiferayPortletURL)renderResponse.createRenderURL();productosVolver.setEscapeXml(false);
+   productosVolver.setParameter("struts_action","/compras/ver_requerimiento");productosVolver.setParameter("id_requerimiento_compra",String.valueOf(comparativaReq.getIdRequerimientoCompra())); %>
+<% if (rectificacionPopup) { %><input type="button" class="compras-rectificacion-cerrar" value="Cerrar" />
+<% } else { %><input type="button" value="Volver" onclick="window.location.href='<%= HtmlUtil.escape(productosVolver.toString()) %>';" /><% } %>
+</div>

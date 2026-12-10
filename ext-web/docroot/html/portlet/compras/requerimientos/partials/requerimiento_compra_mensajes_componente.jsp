@@ -356,6 +356,8 @@ if (!errorRespuestaOperacionCompra
         int cantidad = ParamUtil.getInteger(renderRequest, "presupuestos_guardados", 0);
         mensajeGuardadoCompra = cantidad > 1 ? "Se guardaron " + cantidad + " presupuestos."
                 : "Presupuesto guardado correctamente.";
+    } else if ("repararAdjudicadoRP".equals(comprasOperacion) && guardadoConfirmado) {
+        mensajeGuardadoCompra = "Adjudicaci\u00f3n completada con el presupuesto seleccionado.";
     } else if ("presupuestoBorrar".equals(comprasOperacion)) {
         mensajeGuardadoCompra = "Presupuesto eliminado correctamente.";
     } else if ("saveCotizacion".equals(comprasOperacion) || "cerrarCotizacion".equals(comprasOperacion)

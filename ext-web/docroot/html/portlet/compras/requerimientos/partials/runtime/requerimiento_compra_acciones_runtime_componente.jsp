@@ -32,4 +32,7 @@ PortletURL imprimirURL = (PortletURL) request.getAttribute("compras.requerimient
 String namespaceCompra = renderResponse.getNamespace();
 %>
 
+<div id="<portlet:namespace />rectificacionRegion_acciones">
 <%@ include file="/html/portlet/compras/requerimientos/partials/requerimiento_compra_acciones_componente.jsp" %>
+
+</div>

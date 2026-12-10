@@ -82,7 +82,7 @@ public class ComprasReservaRpJavaTest {
         comprobar(datos.reservarCreacion(e.con,1388,"nonce"," u ")&&"u".equals(e.relacion.getAltaUsr())&&!e.cerrada&&e.commits==0,
                 "Bridge publico Connection ejecuta guardas Java y conserva control TX del caller");
         String[] codigos = {"P4001","P4002","P4003","P4004","P4005","P4006","XX000"};
-        String[] motivos = {"Orden de Compra", "estado del requerimiento", "requieren reconciliacion",
+        String[] motivos = {"Orden de Compra", "estado del requerimiento", "Verifique con Autorizaciones la baja del RP asociado",
                 "Liquidaciones o Reintegros", "Solicite a Sistemas", "notificacion de autorizacion",
                 "No se pudo confirmar el estado del vinculo"};
         for (int i = 0; i < codigos.length; i++) {
@@ -93,6 +93,10 @@ public class ComprasReservaRpJavaTest {
                 new Datos(e).cicloRecreacion(e.con, 1388);
             } catch (Exception rechazo) {
                 motivo = rechazo.getMessage();
+            }
+            if ("P4003".equals(codigos[i])) {
+                comprobar(motivo != null && motivo.contains("con Compras") && motivo.contains("requerimiento 1388"),
+                        "La revision del vinculo identifica el area y el requerimiento");
             }
             comprobar(motivo != null && motivo.contains(motivos[i]) && !motivo.contains("detalle de PostgreSQL"),
                     "Rechazo " + codigos[i] + " informa su motivo seguro");

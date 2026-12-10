@@ -28,7 +28,9 @@ function run(adjudicados, editable, eliminar, corregir) {
         puedeEliminarDetalle:!!eliminar, puedeCorregirItemDetalle:!!corregir, mostrarTipoCotizacionDetalle:false,
         requerimientoPersistidoDetalle:true,
         t_detallesCompra:originales, t_detalleAdjudicadoVista:adjudicados,
+        t_ofertaAdjudicacion:function(){return null;},
         t_actualizarVisibilidadColumnasDetalleCompra:function(){},
+        t_mostrarComparacionAdjudicacion:function(){},
         t_esDetalleMedicamentosFarmaciaCompra:function(){return false;},
         t_detalleEscapeHtml:function(s){return s == null ? '' : String(s);},
         jQuery:function(selector) {
@@ -42,6 +44,25 @@ function run(adjudicados, editable, eliminar, corregir) {
     assert.strictEqual(JSON.stringify(originales), before, 'Render no modifica modelo que se envia al servidor');
     return rows;
 }
+var inicioImporte = jsp.indexOf('    function <portlet:namespace />ofertaAdjudicacion(detalle)');
+var finImporte = jsp.indexOf('    function <portlet:namespace />capturarPrestadorAdjudicado()', inicioImporte);
+assert(inicioImporte >= 0 && finImporte > inicioImporte, 'Funciones de proyeccion presentes');
+var calculo = jsp.slice(inicioImporte, finImporte).replace(/<portlet:namespace \/>/g, 't_');
+var base = {id:'11', cantidad:'10', precioUnitario:'120.00'};
+var contextoOferta = {
+    t_ofertasAdjudicacion:{A:{'11':{cantidad:'7', precioUnitario:'120.00', precioTotal:'840.00'}},
+            B:{'11':{cantidad:'0', precioUnitario:'0.00', precioTotal:'0.00'}}},
+    t_idPrestadorAdjudicado:'A', t_detallesCompra:[base], t_parseImporteDetalle:Number
+};
+vm.runInNewContext(calculo, contextoOferta);
+assert.strictEqual(contextoOferta.t_calcularTotalDetalle(0), '840.00', 'Cantidad cotizada distinta de la solicitada');
+contextoOferta.t_idPrestadorAdjudicado='B';
+base.precioUnitario='0.00';
+assert.strictEqual(contextoOferta.t_calcularTotalDetalle(0), '0.00', 'Renglon omitido por otro prestador');
+contextoOferta.t_idPrestadorAdjudicado='C';
+base.precioUnitario='120.00';
+assert.strictEqual(contextoOferta.t_calcularTotalDetalle(0), '1200.00', 'Oferta anterior sin desglose conserva el calculo manual');
+assert.strictEqual(base.cantidad, '10', 'La vista previa conserva la cantidad original del formulario');
 var vista = {'11':{cantidad:'7',precioUnitario:'120.00',precioTotal:'840.00'},
              '12':{cantidad:'0',precioUnitario:'0.00',precioTotal:'0.00'}};
 var rows = run(vista, false);
@@ -136,4 +157,42 @@ baja.opciones.alQuitar();
 assert.strictEqual(cotizacion.length, 1);
 assert.strictEqual(cotizacion[0].precioUnitario, '11.50', 'Conserva la edicion de la otra prestacion');
 assert.strictEqual(enviarBaja(cotizacion, false, true, true), null, 'El ultimo renglon tampoco se envia al cotizar');
+var inicioComparacion = jsp.indexOf('    function <portlet:namespace />mostrarComparacionAdjudicacion');
+var finComparacion = jsp.indexOf('    function <portlet:namespace />capturarPrestadorAdjudicado', inicioComparacion);
+var comparacion = jsp.slice(inicioComparacion, finComparacion).replace(/<portlet:namespace \/>/g, 't_');
+function elementoComparacion() {
+    return {length:1, hijos:[], valor:'', attr:function(){return this;},
+        append:function(nodo){this.hijos.push(nodo);return this;},
+        text:function(v){if (arguments.length) {this.valor=v;return this;} return this.valor;},
+        empty:function(){this.hijos=[];return this;}, hide:function(){this.visible=false;}, show:function(){this.visible=true;}};
+}
+var cuerpoComparacion = elementoComparacion();
+var tablaComparacion = elementoComparacion();
+tablaComparacion.find = function(){return cuerpoComparacion;};
+var anteriorComparacion = elementoComparacion();
+var selectorComparacion = {find:function(opcion){
+    return elementoComparacion().text(opcion == 'option:selected' ? 'Candidato' : 'Prestador anterior');
+}};
+var historicosComparacion = {11:{prestador:'22',origen:'baja de RP',cantidad:'',precioUnitario:'2.00',precioTotal:'4.00'},
+    12:{prestador:'22',origen:'baja de RP',omitido:true},15:{prestador:'22',origen:'baja de RP',cantidad:'2',precioUnitario:'3',precioTotal:'6'}};
+var baseComparacion = JSON.stringify(historicosComparacion);
+var ctxComparacion = {t_adjudicacionAnterior:historicosComparacion, t_idPrestadorAdjudicado:'77',
+    t_detallesCompra:[{id:'11',descripcionItem:'<Item 1>'},{id:'12'},{id:'14'}],
+    t_ofertasAdjudicacion:{77:{11:{cantidad:'2',precioUnitario:'0.00',precioTotal:'0.00'},12:{cantidad:'0'},14:{cantidad:'3',precioUnitario:'2.00',precioTotal:'6.00'}}},
+    jQuery:function(id){if(id=='#t_comparacion_adjudicacion')return tablaComparacion;
+        if(id=='#t_adjudicacion_anterior')return anteriorComparacion;
+        return elementoComparacion();}};
+vm.runInNewContext(comparacion,ctxComparacion);
+ctxComparacion.t_mostrarComparacionAdjudicacion(selectorComparacion);
+var celdasComparacion = cuerpoComparacion.hijos.map(function(fila){return fila.hijos.map(function(celda){return celda.valor;});});
+assert.deepStrictEqual(celdasComparacion,[['#11 <Item 1>','Sin registrar','2.00','4.00','2','0.00','0.00'],
+    ['#12','No cotizado','No cotizado'],['#14','Sin anterior identificable','3','2.00','6.00'],['#15','2','3','6','Fuera del detalle actual']]);
+assert.strictEqual(anteriorComparacion.valor,'Anterior (baja de RP) - Prestador anterior');
+ctxComparacion.t_idPrestadorAdjudicado='78';
+ctxComparacion.t_mostrarComparacionAdjudicacion(selectorComparacion);
+assert.strictEqual(cuerpoComparacion.hijos[0].hijos[4].valor,'Sin desglose verificable');
+assert.strictEqual(JSON.stringify(historicosComparacion),baseComparacion);
+ctxComparacion.t_idPrestadorAdjudicado='';
+ctxComparacion.t_mostrarComparacionAdjudicacion(selectorComparacion);
+assert.strictEqual(tablaComparacion.visible,false);
 console.log('DETALLE_ADJUDICADO_TABLA_OK; funcion real con ramas JSP simuladas, sin navegador ni JSP desplegado');

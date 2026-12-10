@@ -14,6 +14,8 @@ public class ComprasDetalleAdjudicadoVistaTest {
     public static void main(String[] args) throws Exception {
         ConfiguracionComprasDatosFixture.instalar();
         casoBase();
+        seleccionarOtraOferta();
+        respaldoProductoNuevo();
         decimalesYExtras();
         elegibilidad();
         datosInvalidos();
@@ -22,6 +24,77 @@ public class ComprasDetalleAdjudicadoVistaTest {
         precargaAdjudicacionParcial();
         mensajeCotizacionTrasRedireccion();
         System.out.println("DETALLE_ADJUDICADO_VISTA_OK checks=" + checks + "; sin DB, UI ni persistencia real");
+    }
+    private static void respaldoProductoNuevo() throws Exception {
+        Method validar = EditarRequerimientoCompraHelper.class.getDeclaredMethod("debeOmitirProductoNuevo",
+                new Class[] {Boolean.class, Integer.class, RequerimientoCompraDetalle.class, BigDecimal.class, Map.class});
+        validar.setAccessible(true);
+        EditarRequerimientoCompraHelper helper = new EditarRequerimientoCompraHelper();
+        Integer ganador = Integer.valueOf(20);
+        RequerimientoCompraDetalle flete = requerimiento().getDetalles().get(1);
+        Integer idFlete = flete.getIdPrestacion();
+        Map<Integer, RequerimientoCompraComparativaDetalle> sinFlete = new HashMap<Integer, RequerimientoCompraComparativaDetalle>();
+        sinFlete.put(Integer.valueOf(101), cotizado(101, 7, "120"));
+        Object[] entrada = {Boolean.FALSE, ganador, flete, new BigDecimal("200"), sinFlete};
+        check(Boolean.TRUE.equals(validar.invoke(helper, entrada)), "El ganador que omite flete no hereda el importe de otro");
+        Map<Integer, RequerimientoCompraComparativaDetalle> conFlete = new HashMap<Integer, RequerimientoCompraComparativaDetalle>(sinFlete);
+        conFlete.put(idFlete, cotizado(idFlete.intValue(), 1, "200"));
+        entrada[4] = conFlete;
+        try {
+            validar.invoke(helper, entrada);
+            throw new AssertionError("El reemplazo heredo un importe de la oferta previa.");
+        } catch (InvocationTargetException error) {
+            check(error.getCause().getMessage().indexOf("nuevo PDF") >= 0, "Importe con respaldo anterior rechazado");
+        }
+        entrada[0] = Boolean.TRUE;
+        check(Boolean.FALSE.equals(validar.invoke(helper, entrada)), "Desglose y PDF posterior habilitan el importe nuevo");
+        conFlete.put(idFlete, cotizado(idFlete.intValue(), 0, "0"));
+        entrada[0] = Boolean.FALSE;
+        check(Boolean.TRUE.equals(validar.invoke(helper, entrada)), "Flete con cantidad cero permanece excluido");
+        entrada[4] = null;
+        try {
+            validar.invoke(helper, entrada);
+            throw new AssertionError("El reemplazo sin desglose heredo un precio manual.");
+        } catch (InvocationTargetException error) {
+            check(error.getCause().getMessage().indexOf("desglose") >= 0, "Precio manual sin renglon respaldado rechazado");
+        }
+        entrada[3] = BigDecimal.ZERO;
+        check(Boolean.TRUE.equals(validar.invoke(helper, entrada)), "Flete legado a cero se excluye del ganador");
+        check(sinFlete.get(Integer.valueOf(101)).getCantidad().intValue() == 7,
+                "La oferta ganadora mantiene su otro producto adjudicable");
+    }
+
+    private static void seleccionarOtraOferta() throws Exception {
+        RequerimientoCompra r = requerimiento();
+        r.setEstado(2);
+        RequerimientoCompraComparativa segunda = comparativa();
+        segunda.setIdPrestador(21);
+        segunda.getDetalles().get(0).setCantidad(Integer.valueOf(3));
+        RequerimientoCompraComparativa historica = comparativa();
+        historica.setIdPrestador(22);
+        historica.getDetalles().clear();
+        RequerimientoCompraComparativa incompleta = comparativa();
+        incompleta.setIdPrestador(23);
+        incompleta.getDetalles().get(0).setCantidad(null);
+        List<RequerimientoCompraComparativa> ofertas = new ArrayList<RequerimientoCompraComparativa>();
+        ofertas.add(comparativa());
+        ofertas.add(segunda);
+        ofertas.add(historica);
+        ofertas.add(incompleta);
+        Map<Integer, String> errores = new HashMap<Integer, String>();
+        Fuente fuente = new Fuente();
+        Map<Integer, Map<Integer, RequerimientoCompraDetalle>> vistas = fuente.obtenerOfertasParaAdjudicar(r, ofertas, errores);
+        valores(vistas.get(Integer.valueOf(20)).get(Integer.valueOf(11)), 7, "120.00", "840.00");
+        valores(vistas.get(Integer.valueOf(21)).get(Integer.valueOf(11)), 3, "120.00", "360.00");
+        valores(vistas.get(Integer.valueOf(21)).get(Integer.valueOf(12)), 0, "0.00", "0.00");
+        check(vistas.get(Integer.valueOf(22)) == null && !errores.containsKey(Integer.valueOf(22)), "Legado sin desglose");
+        check(errores.containsKey(Integer.valueOf(23)), "La oferta incompleta tiene su propio aviso");
+        valores(r.getDetalles().get(0), 10, "100.00", "1000.00");
+        ofertas.add(segunda);
+        errores.clear();
+        vistas = fuente.obtenerOfertasParaAdjudicar(r, ofertas, errores);
+        check(!vistas.containsKey(Integer.valueOf(21)) && errores.containsKey(Integer.valueOf(21))
+                && vistas.containsKey(Integer.valueOf(20)), "Aislar la oferta duplicada de las restantes");
     }
     private static void casoBase() throws Exception {
         Fuente f = new Fuente(); RequerimientoCompra r = requerimiento();

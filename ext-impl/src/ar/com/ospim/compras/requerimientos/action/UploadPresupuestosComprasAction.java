@@ -110,9 +110,7 @@ public class UploadPresupuestosComprasAction extends PortletAction {
                             actionRequest
                     );
 
-            validarPermisoCotizar(
-                    user
-            );
+            validarPermisoCotizar(user);
 
             UploadPortletRequest uploadReq =
                     PortalUtil.getUploadPortletRequest(
@@ -140,11 +138,52 @@ public class UploadPresupuestosComprasAction extends PortletAction {
                             idRequerimientoCompra
                     );
 
+            if ("recuperarPresupuestoRP".equals(cmd)) {
+                modo = MODO_VER;
+                actionResponse.setRenderParameter("revisar_originales", "true");
+                if (!ar.com.ospim.compras.requerimientos.helper.EditarRequerimientoCompraHelper.puedeRepararExpediente(user)) {
+                    throw new IllegalArgumentException("Se requiere ABM de Compras para recuperar un presupuesto.");
+                }
+                String tipo = actionRequest.getContentType();
+                if (!"POST".equalsIgnoreCase(PortalUtil.getHttpServletRequest(actionRequest).getMethod())
+                        || tipo == null || !"multipart/form-data".equalsIgnoreCase(tipo.split(";", 2)[0].trim())) {
+                    throw new IllegalArgumentException("La recuperacion requiere un POST con el archivo original.");
+                }
+                if (!"SI".equals(ParamUtil.getString(uploadReq, "recuperacion_revision"))) {
+                    throw new IllegalArgumentException("Confirme que reviso el original comercial, su proveedor y el expediente.");
+                }
+                RequerimientoCompraGuardadoToken.consumir(actionRequest,
+                        ParamUtil.getString(uploadReq, RequerimientoCompraGuardadoToken.PARAMETRO));
+                String fuenteDl = ParamUtil.getString(uploadReq, "recuperacion_dl").trim();
+                long entrada = 0L;
+                if (fuenteDl.length() > 0) {
+                    if (!fuenteDl.matches("[0-9]{1,19}")) throw new IllegalArgumentException("La entrada DL del RP no es valida.");
+                    try {
+                        entrada = Long.parseLong(fuenteDl);
+                    } catch (NumberFormatException fueraDeRango) {
+                        throw new IllegalArgumentException("La entrada DL del RP no es valida.", fueraDeRango);
+                    }
+                    if (entrada <= 0) throw new IllegalArgumentException("La entrada DL del RP debe ser positiva.");
+                }
+                presupuestoHelper.recuperarPresupuestoRp(idRequerimientoCompra,
+                        ParamUtil.getInteger(uploadReq, "id_reclamo_prestacional"),
+                        new PresupuestoCompraHelper.PresupuestoEntrada(0, uploadReq.getFile("presupuesto_0"),
+                                uploadReq.getFileName("presupuesto_0"), ParamUtil.getInteger(uploadReq, "presupuesto_0_id_prestador")),
+                        entrada, ParamUtil.getString(uploadReq, "recuperacion_fuente"),
+                        ParamUtil.getString(uploadReq, "recuperacion_huella"), obtenerServicioDocumento(actionRequest),
+                        (com.liferay.portal.theme.ThemeDisplay) actionRequest.getAttribute(com.liferay.portal.util.WebKeys.THEME_DISPLAY));
+                prepararRetorno(actionRequest, actionResponse, idRequerimientoCompra, modo);
+                actionResponse.setRenderParameter("compras_guardado", "true");
+                actionResponse.setRenderParameter("compras_operacion", cmd);
+                SessionMessages.add(actionRequest, "requerimiento-compra-presupuesto-guardado");
+                return;
+            }
             RequerimientoCompra requerimiento =
                     validarContextoEdicion(
                             idRequerimientoCompra,
                             modo,
-                            "completarEmpresa".equals(cmd) || "editarEmpresa".equals(cmd)
+                            "completarEmpresa".equals(cmd) || "editarEmpresa".equals(cmd),
+                            ("guardarComparativa".equals(cmd) || Constants.ADD.equals(cmd)) ? user : null
                     );
 
             ServiceContext serviceContext =
@@ -182,6 +221,7 @@ public class UploadPresupuestosComprasAction extends PortletAction {
                 RequerimientoCompraComparativa comparativa = comparativaHelper.cargarPrestador(
                         comparativaHelper.obtenerRequerimiento(idRequerimientoCompra), idPrestador);
                 Map<String, String> entrada = new HashMap<String, String>();
+                entrada.put("revision_oferta", ParamUtil.getString(uploadReq, "revision_oferta"));
                 String sufijo = "_" + idPrestador;
                 String[] campos = {"prestador", "fecha", "pago", "plazo", "validez", "envio", "iva", "iibb"};
                 for (String campo : campos) {
@@ -200,7 +240,10 @@ public class UploadPresupuestosComprasAction extends PortletAction {
                         new PresupuestoCompraHelper.PresupuestoEntrada(0,
                                 uploadReq.getFile("presupuesto_0"),
                                 uploadReq.getFileName("presupuesto_0"), idPrestador),
-                        entrada, serviceContext, usuario);
+                        entrada, serviceContext, usuario,
+                        ConfiguracionComprasHelper.puedeRegistrarOferta(user, requerimiento)
+                                ? (com.liferay.portal.theme.ThemeDisplay)actionRequest.getAttribute(com.liferay.portal.util.WebKeys.THEME_DISPLAY)
+                                : null);
                 actionResponse.setRenderParameter("prestador_comparativa", "");
                 actionResponse.setRenderParameter("presupuestos_guardados", "1");
                 actionResponse.setRenderParameter("compras_operacion", OPERACION_PRESUPUESTO_AGREGAR);
@@ -222,13 +265,13 @@ public class UploadPresupuestosComprasAction extends PortletAction {
                                         .esSectorSinCotizacionPrestador()
                         );
 
-                int guardados =
-                        presupuestoHelper.guardarPresupuestos(
-                                idRequerimientoCompra,
-                                entradas,
-                                serviceContext,
-                                usuario
-                        );
+                com.liferay.portal.theme.ThemeDisplay temaEmpresa = (com.liferay.portal.theme.ThemeDisplay)
+                        actionRequest.getAttribute(com.liferay.portal.util.WebKeys.THEME_DISPLAY);
+                int guardados = requerimiento.esSectorSinCotizacionPrestador()
+                        && ConfiguracionComprasHelper.puedeRegistrarOferta(user, requerimiento)
+                        ? presupuestoHelper.guardarPresupuestos(idRequerimientoCompra, entradas, serviceContext,
+                                usuario, temaEmpresa, ParamUtil.getString(uploadReq, "revision_empresas"))
+                        : presupuestoHelper.guardarPresupuestos(idRequerimientoCompra, entradas, serviceContext, usuario);
 
                 actionResponse.setRenderParameter(
                         "presupuestos_guardados",
@@ -304,6 +347,10 @@ public class UploadPresupuestosComprasAction extends PortletAction {
                         "No se pudo procesar el presupuesto del requerimiento.";
             }
 
+            if ("recuperarPresupuestoRP".equals(cmd) && !(e instanceof IllegalArgumentException)
+                    && !(e instanceof ValidacionCompraException)) {
+                mensaje = "No se pudo verificar el original o guardar el presupuesto. Revise el expediente antes de reintentar.";
+            }
             errorUpload(
                     actionRequest,
                     mensaje
@@ -393,8 +440,8 @@ public class UploadPresupuestosComprasAction extends PortletAction {
             }
 
             if (!soloLectura
-                    && !requerimiento
-                    .puedeAdministrarPresupuestos()) {
+                    && !requerimiento.puedeAdministrarPresupuestos()
+                    && !ConfiguracionComprasHelper.puedeRegistrarOferta(user, requerimiento)) {
 
                 soloLectura = true;
             }
@@ -562,7 +609,7 @@ public class UploadPresupuestosComprasAction extends PortletAction {
     private RequerimientoCompra validarContextoEdicion(
             int idRequerimientoCompra,
             String modo,
-            boolean completarEmpresa) throws Exception {
+            boolean completarEmpresa, User usuarioOferta) throws Exception {
 
         if (idRequerimientoCompra <= 0) {
             throw new Exception(
@@ -591,7 +638,8 @@ public class UploadPresupuestosComprasAction extends PortletAction {
                 || (completarEmpresa
                     ? !requerimiento.isActivo() || !requerimiento.esSectorSinCotizacionPrestador()
                         || (!requerimiento.puedeAdministrarPresupuestos() && !requerimiento.isOrdenCompra())
-                    : !requerimiento.puedeAdministrarPresupuestos())) {
+                    : !requerimiento.puedeAdministrarPresupuestos()
+                        && !ConfiguracionComprasHelper.puedeRegistrarOferta(usuarioOferta, requerimiento))) {
 
             throw new Exception(
                     "El requerimiento no se encuentra disponible "
@@ -694,6 +742,10 @@ public class UploadPresupuestosComprasAction extends PortletAction {
         }
     }
 
+    protected ServiceContext obtenerServicioDocumento(ActionRequest request) throws Exception {
+        return ServiceContextFactory.getInstance(DLFileEntry.class.getName(), request);
+    }
+
     private void errorUpload(
             ActionRequest request,
             String mensaje) {
@@ -757,11 +809,7 @@ public class UploadPresupuestosComprasAction extends PortletAction {
     private void validarPermisoCotizar(
             User user) throws Exception {
 
-        if (user == null
-                || !PermissionUtil.userContainsRole(
-                user,
-                ConfiguracionComprasHelper.getRolCotizarCompras()
-        )) {
+        if (!ConfiguracionComprasHelper.puedeGestionarCotizaciones(user)) {
 
             throw new Exception(
                     "No posee permisos para administrar presupuestos "

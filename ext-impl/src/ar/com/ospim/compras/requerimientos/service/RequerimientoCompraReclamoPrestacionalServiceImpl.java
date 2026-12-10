@@ -49,6 +49,33 @@ public class RequerimientoCompraReclamoPrestacionalServiceImpl {
         }
     }
 
+    public boolean tieneRectificacionAdjudicado(int id) throws Exception {
+        Connection con = ConnectionHelper.getConnection();
+        try {
+            return tieneRectificacionAdjudicado(con, id);
+        } finally {
+            ConnectionHelper.cerrar(con);
+        }
+    }
+
+    public boolean tieneRectificacionAdjudicado(Connection con, int id) throws Exception {
+        PreparedStatement ps = con.prepareStatement("SELECT compras.tiene_rectificacion_adjudicado(?)");
+        try {
+            ps.setInt(1, id);
+            ResultSet rs = ps.executeQuery();
+            try {
+                if (!rs.next()) throw new SQLException("No se pudo verificar el historial comercial.");
+                boolean rectificado = rs.getBoolean(1);
+                if (rs.wasNull()) throw new SQLException("No se pudo verificar el historial comercial.");
+                return rectificado;
+            } finally {
+                rs.close();
+            }
+        } finally {
+            ps.close();
+        }
+    }
+
     public long cicloRecreacion(Connection con, int idRequerimiento) throws Exception {
         PreparedStatement stmt = null;
         ResultSet rs = null;
@@ -65,7 +92,7 @@ public class RequerimientoCompraReclamoPrestacionalServiceImpl {
             }
             return ciclo;
         } catch (SQLException e) {
-            throw traducirErrorReapertura(e);
+            throw traducirErrorReapertura(e, idRequerimiento, 0);
         } finally {
             closeQuietly(rs);
             ConnectionHelper.cerrar(stmt);
@@ -109,29 +136,51 @@ public class RequerimientoCompraReclamoPrestacionalServiceImpl {
                 throw new SQLException("No se confirmo el retorno del requerimiento a cotizacion.");
             }
         } catch (SQLException e) {
-            throw traducirErrorReapertura(e);
+            throw traducirErrorReapertura(e, idRequerimiento, idReclamo);
         } finally {
             closeQuietly(rs);
             ConnectionHelper.cerrar(stmt);
         }
     }
 
-    private Exception traducirErrorReapertura(SQLException e) {
+    public void recuperarBajaAnterior(Connection con, int idRequerimiento, int idReclamo, String usuario)
+            throws Exception {
+        PreparedStatement stmt = null;
+        ResultSet rs = null;
+        try {
+            stmt = con.prepareStatement("SELECT compras.recuperar_baja_rp(?,?,?)");
+            stmt.setInt(1, idRequerimiento);
+            stmt.setInt(2, idReclamo);
+            stmt.setString(3, usuario);
+            rs = stmt.executeQuery();
+            if (!rs.next() || !rs.getBoolean(1)) {
+                throw new IllegalStateException("No se pudo confirmar la reapertura del requerimiento.");
+            }
+        } catch (SQLException e) {
+            throw traducirErrorReapertura(e, idRequerimiento, idReclamo);
+        } finally {
+            closeQuietly(rs);
+            ConnectionHelper.cerrar(stmt);
+        }
+    }
+
+    private Exception traducirErrorReapertura(SQLException e, int idRequerimiento, int idReclamo) {
         String estado = e.getSQLState();
+        String referenciaRp = idReclamo > 0 ? "RP " + idReclamo : "RP asociado";
         if ("P4001".equals(estado)) {
-            return new IllegalStateException("El requerimiento tiene una Orden de Compra. "
-                    + "No se puede reabrir la cotizacion.", e);
+            return new IllegalStateException("El requerimiento " + idRequerimiento + " tiene una Orden de Compra vigente. "
+                    + "Compras debe revisarla en el listado de OC antes de reabrir por el " + referenciaRp + ".", e);
         }
         if ("P4002".equals(estado)) {
             return new IllegalStateException("El estado del requerimiento impide reabrir la cotizacion.", e);
         }
         if ("P4003".equals(estado)) {
-            return new IllegalStateException("Los datos del RP, del vinculo o de la adjudicacion "
-                    + "requieren reconciliacion.", e);
+            return new IllegalStateException("Verifique con Autorizaciones la baja del " + referenciaRp
+                    + " y con Compras el vínculo y la adjudicación del requerimiento " + idRequerimiento + ".", e);
         }
         if ("P4004".equals(estado)) {
-            return new IllegalStateException("El RP tiene una referencia en Liquidaciones o Reintegros. "
-                    + "Revise la imputacion antes de reabrir la cotizacion.", e);
+            return new IllegalStateException("Solicite a Liquidaciones o Reintegros la revisión de la imputación del "
+                    + referenciaRp + " antes de reabrir el requerimiento " + idRequerimiento + ".", e);
         }
         if ("P4005".equals(estado)) {
             return new IllegalStateException("No se pudo dar de baja el RP. Solicite a Sistemas la actualización de Compras.", e);

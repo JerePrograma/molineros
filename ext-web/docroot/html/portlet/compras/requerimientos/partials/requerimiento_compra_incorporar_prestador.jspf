@@ -1,0 +1,110 @@
+<% if (Boolean.TRUE.equals(renderRequest.getAttribute("compras.puedeIncorporarPrestador"))) {
+    PortletURL incorporarFichaURL = renderResponse.createActionURL();
+    incorporarFichaURL.setParameter("struts_action", "/compras/cambiar_estado_requerimiento");
+    String consultaFicha = renderRequest.getParameter("buscar_prestador_tardio");
+    java.util.List fichasEncontradas = (java.util.List) renderRequest.getAttribute("compras.fichasPrestador");
+%>
+<div class="compras-seccion">
+<fieldset class="block-labels">
+    <legend>Incorporar prestador</legend>
+    <% if ("incorporado".equals(renderRequest.getParameter("resultado_prestador"))) { %>
+        <div class="portlet-msg-success">Prestador incorporado. Ya puede cargar el presupuesto.</div>
+    <% } else if ("existente".equals(renderRequest.getParameter("resultado_prestador"))) { %>
+        <div class="portlet-msg-info">El prestador ya est&aacute; disponible para este requerimiento.</div>
+    <% } %>
+    <form method="post" action="<%= HtmlUtil.escape(incorporarFichaURL.toString()) %>">
+        <input type="hidden" name="<portlet:namespace />operacion_prestador" value="buscar" />
+        <input type="hidden" name="<portlet:namespace />id_requerimiento_compra" value="<%= req.getIdRequerimientoCompra() %>" />
+        <table class="lfr-table">
+            <tr>
+                <td><label for="<portlet:namespace />buscarFichaPrestador">Raz&oacute;n social, CUIT o n&uacute;mero de prestador</label></td>
+                <td><input type="text" id="<portlet:namespace />buscarFichaPrestador" name="<portlet:namespace />buscar_prestador_tardio"
+                           maxlength="100" value="<%= HtmlUtil.escape(consultaFicha == null ? "" : consultaFicha) %>" /></td>
+                <td><input type="submit" value="Buscar prestador" /></td>
+            </tr>
+        </table>
+    </form>
+    <% if (Boolean.TRUE.equals(renderRequest.getAttribute("compras.errorBuscarPrestador"))) { %>
+        <div class="portlet-msg-error">No se pudo consultar el padr&oacute;n.</div>
+    <% } else if (fichasEncontradas != null && fichasEncontradas.isEmpty()) { %>
+        <div class="portlet-msg-info">No se encontraron prestadores activos.</div>
+    <% } else if (fichasEncontradas != null) { %>
+        <form method="post" action="<%= HtmlUtil.escape(incorporarFichaURL.toString()) %>">
+            <input type="hidden" name="<portlet:namespace />id_requerimiento_compra" value="<%= req.getIdRequerimientoCompra() %>" />
+            <input type="hidden" name="<portlet:namespace />revision_prestador"
+                   value="<%= HtmlUtil.escape(ar.com.ospim.compras.requerimientos.helper.NotificarCotizacionPrestadorHelper.revisionPrestadores(req)) %>" />
+            <input type="hidden" name="<portlet:namespace />compras_save_token" value="<%= HtmlUtil.escape((String) renderRequest.getAttribute("COMPRAS_SAVE_TOKEN")) %>" />
+            <table class="lfr-table">
+                <tr><td><label for="<portlet:namespace />fichaPrestador">Prestador</label></td>
+                    <td><select name="<portlet:namespace />ficha_prestador" id="<portlet:namespace />fichaPrestador">
+                        <option value="">Seleccione el prestador</option>
+                        <% for (int numeroFicha=0; numeroFicha < fichasEncontradas.size() && numeroFicha < 50; numeroFicha++) {
+                            ar.com.ospim.compras.requerimientos.beans.PrestadorCotizacion ficha =
+                                (ar.com.ospim.compras.requerimientos.beans.PrestadorCotizacion) fichasEncontradas.get(numeroFicha); %>
+                            <option value="<%= ficha.getIdPrestador() %>"
+                                    data-requiere-excepcion="<%= "Rubro incompatible".equals(ficha.getSituacionRubro()) %>"><%= HtmlUtil.escape(ficha.getEtiquetaVisible()) %>
+                                (Nro. <%= ficha.getIdPrestador() %><%= ficha.getSucursal() == null ? "" : ", suc. " + HtmlUtil.escape(ficha.getSucursal()) %>) &mdash;
+                                <%= ficha.getEmail() == null || ficha.getEmail().trim().length() == 0 ? "Sin correo" : HtmlUtil.escape(ficha.getEmail()) %>
+                                &mdash; <%= HtmlUtil.escape(ficha.getSituacionRubro()) %></option>
+                        <% } %>
+                    </select><% if (fichasEncontradas.size() > 50) { %> Hay m&aacute;s resultados. Precise la b&uacute;squeda.<% } %></td></tr>
+                <tr id="<portlet:namespace />filaExceptuarRubro"><td colspan="2"><label for="<portlet:namespace />exceptuarRubro">
+                    <input type="checkbox" id="<portlet:namespace />exceptuarRubro" name="<portlet:namespace />exceptuar_rubro" value="true" />
+                    Autorizar excepci&oacute;n de rubro para este requerimiento</label></td></tr>
+                <tr id="<portlet:namespace />filaMotivoRubro"><td><label for="<portlet:namespace />motivoExcepcionRubro">Motivo de la excepci&oacute;n</label></td>
+                    <td><input type="text" id="<portlet:namespace />motivoExcepcionRubro" name="<portlet:namespace />motivo_excepcion_rubro"
+                               maxlength="250" size="45" /></td></tr>
+                <tr><td><label for="<portlet:namespace />motivoPrestador">Motivo de la incorporaci&oacute;n sin correo</label></td>
+                    <td><input type="text" id="<portlet:namespace />motivoPrestador" name="<portlet:namespace />motivo_incorporacion" maxlength="250" /></td></tr>
+                <tr>
+                    <td colspan="2" align="center">
+                        <span id="<portlet:namespace />accionesPrestador" style="display:none">
+                            <input type="hidden" name="<portlet:namespace />operacion_prestador" id="<portlet:namespace />operacionPrestador" disabled="disabled" />
+                            <input type="submit" value="Incorporar sin enviar correo"
+                                   onclick="document.getElementById('<portlet:namespace />operacionPrestador').value = 'incorporar';" />
+                            <% if (req.isACotizar() && Boolean.TRUE.equals(renderRequest.getAttribute("compras.requerimiento.detalleSinRpNiOrden"))) { %>
+                            <input type="submit" value="Enviar invitaci&oacute;n"
+                                   onclick="if (!confirm('&iquest;Enviar la invitaci&oacute;n al prestador seleccionado?')) return false; document.getElementById('<portlet:namespace />operacionPrestador').value = 'invitar';" />
+                            <% } %>
+                        </span>
+                        <noscript>
+                            <button type="submit" name="<portlet:namespace />operacion_prestador" value="incorporar">Incorporar sin enviar correo</button>
+                            <% if (req.isACotizar() && Boolean.TRUE.equals(renderRequest.getAttribute("compras.requerimiento.detalleSinRpNiOrden"))) { %>
+                            <button type="submit" name="<portlet:namespace />operacion_prestador" value="invitar">Enviar invitaci&oacute;n</button>
+                            <% } %>
+                        </noscript>
+                    </td>
+                </tr>
+            </table>
+        </form>
+        <script type="text/javascript">
+        (function () {
+            var prestador = document.getElementById('<portlet:namespace />fichaPrestador');
+            var excepcion = document.getElementById('<portlet:namespace />exceptuarRubro');
+            var motivo = document.getElementById('<portlet:namespace />motivoExcepcionRubro');
+
+            function actualizarExcepcion() {
+                var opcion = prestador.options[prestador.selectedIndex];
+                var requiere = opcion && opcion.getAttribute('data-requiere-excepcion') == 'true';
+                excepcion.disabled = !requiere;
+                motivo.disabled = !requiere || !excepcion.checked;
+                if (excepcion.disabled) excepcion.checked = false;
+                if (motivo.disabled) motivo.value = '';
+                document.getElementById('<portlet:namespace />filaExceptuarRubro').style.display = requiere ? '' : 'none';
+                document.getElementById('<portlet:namespace />filaMotivoRubro').style.display = motivo.disabled ? 'none' : '';
+            }
+
+            prestador.onchange = function () {
+                excepcion.checked = false;
+                actualizarExcepcion();
+            };
+            excepcion.onclick = actualizarExcepcion;
+            actualizarExcepcion();
+            document.getElementById('<portlet:namespace />operacionPrestador').disabled = false;
+            document.getElementById('<portlet:namespace />accionesPrestador').style.display = '';
+        })();
+        </script>
+    <% } %>
+</fieldset>
+</div>
+<% } %>

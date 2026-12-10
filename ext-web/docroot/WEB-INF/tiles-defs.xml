@@ -4602,6 +4602,14 @@
         <put name="portlet_content" value="/portlet/compras/requerimientos/requerimiento_compra_comparativa.jsp" />
     </definition>
 
+    <definition name="portlet.compras.conciliar_orden_externa" extends="portlet.compras">
+        <put name="portlet_content" value="/portlet/compras/requerimientos/requerimiento_compra_ordenes_externas.jsp" />
+    </definition>
+
+    <definition name="portlet.compras.requerimiento_compra_cambio_empresa" extends="portlet.compras">
+        <put name="portlet_content" value="/portlet/compras/requerimientos/requerimiento_compra_cambio_empresa.jsp" />
+    </definition>
+
     <definition name="portlet.compras.orden_compra" extends="portlet.compras">
         <put name="portlet_content" value="/portlet/compras/requerimientos/requerimiento_compra_orden.jsp" />
     </definition>

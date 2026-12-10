@@ -62,12 +62,29 @@ public class NotificarAutorizacionCompraHelper {
     private boolean correoConfirmado;
     private boolean pedidoActualGenerado;
     private boolean comparativaActualGenerada;
+    private int presupuestoAdjudicadoAplicado;
     private RequerimientoCompra requerimientoPreparado;
     private String huellaPreparada;
+    private String destinatariosPreparados;
     private int rpPreparado;
     private int adjudicadoPreparado;
     private ThemeDisplay contextoPreparado;
     private final Map<Long, String> identidadesPreparadas = new LinkedHashMap<Long, String>();
+
+    public static boolean habilitarReintentoRechazado(int id, String version, String motivo,
+            com.liferay.portal.model.User usuario) throws Exception {
+        if (!EditarRequerimientoCompraHelper.puedeRepararExpediente(usuario)) {
+            throw new IllegalArgumentException("Se requiere el permiso ABM de Compras.");
+        }
+        if (id <= 0 || version == null || !version.matches("[a-f0-9]{32}")) {
+            throw new IllegalArgumentException("Vuelva a consultar el aviso que desea revisar.");
+        }
+        if (motivo == null || motivo.trim().length() == 0 || motivo.trim().length() > 500) {
+            throw new IllegalArgumentException("Indique el motivo de la revisi\u00f3n (hasta 500 caracteres).");
+        }
+        return EditarRequerimientoCompraServiceUtil.habilitarReintentoAvisoRechazado(
+                id, version, motivo.trim(), EditarRequerimientoCompraHelper.normalizarUsuarioAuditoria(usuario.getScreenName()));
+    }
 
     public String getAdvertenciaNotificacion() { return advertenciaNotificacion; }
     public boolean isCorreoConfirmado() { return correoConfirmado; }
@@ -90,6 +107,53 @@ public class NotificarAutorizacionCompraHelper {
         notificarConResultado(id, usuario, contexto);
     }
 
+    public static boolean admiteRevisionOriginales(RequerimientoCompra r) {
+        return r != null && r.isActivo() && r.getIdRequerimientoCompra() > 0 && !r.esSectorSinCotizacionPrestador()
+                && (WebKeysCompras.puedeEnviarAAutorizar(r.getEstado()) || WebKeysCompras.esParaAutorizar(r.getEstado()));
+    }
+
+    /** Consulta de originales solicitada en el expediente. No reserva ni prepara un correo. */
+    public Map<String, String> revisarOriginales(RequerimientoCompra r, ThemeDisplay contexto) {
+        Map<String, String> resultado = new LinkedHashMap<String, String>();
+        if (!admiteRevisionOriginales(r) || !contextoIdentificado(contexto)) {
+            resultado.put("Expediente", "Actualice el requerimiento y verifique su estado y sus permisos.");
+            return resultado;
+        }
+        limpiarResultado(true);
+        requerimientoPreparado = r;
+        adjudicadoPreparado = r.getIdPrestadorAdjudicadoInt();
+        int id = r.getIdRequerimientoCompra();
+        resultado.put("Presupuestos", adjudicadoPreparado > 0 ? revisarGrupoOriginal(id, contexto, true)
+                : "Falta identificar el prestador adjudicado. Revise la adjudicación con Compras.");
+        resultado.put("Órdenes médicas", revisarGrupoOriginal(id, contexto, false));
+        return resultado;
+    }
+
+    private String revisarGrupoOriginal(int id, ThemeDisplay contexto, boolean presupuestos) {
+        advertenciaNotificacion = null;
+        try {
+            List<AdjuntoOrdenMedica> originales = presupuestos ? recuperarPresupuestos(id, contexto)
+                    : recuperarOrdenes(id, contexto, false);
+            if (originales == null || originales.isEmpty()) {
+                return "Falta el original activo en Compras. Solicite el documento y la revisión de su asociación.";
+            }
+            return "Originales activos con contenido verificado: " + originales.size() + ".";
+        } catch (Exception e) {
+            if (advertenciaNotificacion != null) {
+                return presupuestos ? e.getMessage() + " Solicite a Sistemas revisar el acceso o el original asociado en Compras."
+                        : e.getMessage();
+            }
+            _log.error("No se pudo completar la consulta de originales de la compra " + id + " (" + e.getClass().getName() + ").");
+            return "No se pudo completar la consulta. Solicite a Sistemas revisar el expediente.";
+        }
+    }
+
+    private static boolean contextoIdentificado(ThemeDisplay contexto) {
+        return contexto != null && contexto.getCompanyId() > 0L && contexto.getScopeGroupId() > 0L
+                && contexto.getUser() != null && contexto.getPermissionChecker() != null
+                && contexto.getPermissionChecker().getUserId() == contexto.getUser().getUserId();
+    }
+
     private void limpiarResultado(boolean inicial) {
         envioInicial = inicial;
         etapa = Etapa.PREPARACION;
@@ -97,8 +161,10 @@ public class NotificarAutorizacionCompraHelper {
         correoConfirmado = false;
         pedidoActualGenerado = false;
         comparativaActualGenerada = false;
+        presupuestoAdjudicadoAplicado = 0;
         requerimientoPreparado = null;
         huellaPreparada = null;
+        destinatariosPreparados = null;
         rpPreparado = 0;
         adjudicadoPreparado = 0;
         contextoPreparado = null;
@@ -131,7 +197,11 @@ public class NotificarAutorizacionCompraHelper {
                 advertenciaNotificacion = "No se envio el aviso en esta solicitud por un error de "
                         + categoria + ". Actualice la pantalla y revise el registro antes de reintentar.";
             }
-            _log.error("No se pudo confirmar el correo de autorizacion. Consulte el estado vigente. id=" + id, e);
+            if (etapa == Etapa.SMTP) {
+                _log.error("Correo de autorizacion. id=" + id + ". " + advertenciaNotificacion, e);
+            } else {
+                _log.error("No se inicio el envio del correo de autorizacion. etapa=" + etapa + ", id=" + id, e);
+            }
             if (envioInicial && etapa == Etapa.PREPARACION) {
                 throw new PreparacionAutorizacionException(advertenciaNotificacion, e);
             }
@@ -156,10 +226,7 @@ public class NotificarAutorizacionCompraHelper {
             cambiarEstado(id, usuario);
             return;
         }
-        if (id <= 0 || contexto == null || contexto.getCompanyId() <= 0L
-                || contexto.getScopeGroupId() <= 0L || contexto.getUser() == null
-                || contexto.getPermissionChecker() == null
-                || contexto.getPermissionChecker().getUserId() != contexto.getUser().getUserId()) {
+        if (id <= 0 || !contextoIdentificado(contexto)) {
             throw falloPreparacion("No se pudo determinar el contexto del envio a autorizar.", null);
         }
         // La huella precede a la relectura: la reserva detecta tambien cambios durante la preparacion.
@@ -172,6 +239,7 @@ public class NotificarAutorizacionCompraHelper {
         adjudicadoPreparado = requerimiento.getIdPrestadorAdjudicadoInt();
         contextoPreparado = contexto;
         String[] destinos = resolverDestinatarios();
+        destinatariosPreparados = com.liferay.portal.kernel.util.StringUtil.merge(destinos, ", ");
 
         // Primero los originales: un faltante externo nunca se sustituye ni se oculta regenerando.
         List<AdjuntoOrdenMedica> presupuestos = recuperarPresupuestos(id, contexto);
@@ -408,11 +476,22 @@ public class NotificarAutorizacionCompraHelper {
 
     protected List<RequerimientoCompraComparativa> obtenerCotizaciones(int id) throws Exception {
         // La consulta de recuperacion parte de las cotizaciones persistidas, no de los adjuntos que aun existen.
-        return RequerimientoCompraComparativaServiceUtil.listarParaRecuperacion(id);
+        List<RequerimientoCompraComparativa> columnas = RequerimientoCompraComparativaServiceUtil.listarParaRecuperacion(id);
+        new RequerimientoCompraComparativaHelper().usarAdjudicacionVigente(requerimientoPreparado,columnas);
+        return columnas;
     }
 
     protected List<RequerimientoCompraPresupuesto> obtenerPresupuestos(int id) throws Exception {
-        return BusquedaRequerimientoCompraServiceUtil.listarPresupuestos(id);
+        List<RequerimientoCompraPresupuesto> presupuestos = new ArrayList<RequerimientoCompraPresupuesto>(
+                BusquedaRequerimientoCompraServiceUtil.listarPresupuestos(id));
+        RequerimientoCompraPresupuesto aplicada = PresupuestoCompraHelper.fuenteAdjudicada(requerimientoPreparado);
+        if (aplicada != null) {
+            presupuestoAdjudicadoAplicado = aplicada.getIdRequerimientoPresupuesto().intValue();
+            java.util.Iterator<RequerimientoCompraPresupuesto> it = presupuestos.iterator();
+            while (it.hasNext()) if (aplicada.getIdPrestador().equals(it.next().getIdPrestador())) it.remove();
+            presupuestos.add(aplicada);
+        }
+        return presupuestos;
     }
 
     protected List<RequerimientoCompraPresupuesto> obtenerOrdenes(int id) throws Exception {
@@ -574,6 +653,9 @@ public class NotificarAutorizacionCompraHelper {
             try {
                 contenidoComparativa = DocumentoLibraryComprasHelper.leerContenidoDocumentLibrary(comparativa);
             } catch (NoSuchFileException e) {
+                if (DocumentoLibraryComprasHelper.esComparativaRecuperada(comparativa)) {
+                    throw falloLecturaDocumento("comparativa recuperada de la compra " + id, e);
+                }
                 reconstruir = true;
             } catch (Exception e) {
                 throw falloLecturaDocumento("comparativa (DL " + comparativa.getFileEntryId() + ")", e);
@@ -599,14 +681,19 @@ public class NotificarAutorizacionCompraHelper {
                 throw falloPreparacion("La comparativa archivada de la compra " + id + " y RP " + rp
                         + " no contiene un PDF valido.", e);
             }
-            byte[] historico = contenidoComparativa;
-            try {
-                contenidoComparativa = generarComparativaActual(id);
-            } catch (RequerimientoCompraComparativaHelper.SinComparativaGuardadaException sinDatos) {
-                contenidoComparativa = historico;
-            } catch (Exception e) {
-                throw falloPreparacion("No se pudo generar la comparativa vigente de la compra " + id
-                        + " y RP " + rp + ".", e);
+            if (DocumentoLibraryComprasHelper.esComparativaRecuperada(comparativa)) {
+                RecuperacionDocumentoComparativaHelper.validarVigenciaArchivada(comparativa, id, rp, contenidoComparativa, true, contexto.getPermissionChecker());
+            } else {
+                RecuperacionDocumentoComparativaHelper.validarNumeroComparativaImpresa(contenidoComparativa, id);
+                try {
+                    byte[] actual = generarComparativaActual(id);
+                    contenidoComparativa = actual;
+                } catch (RequerimientoCompraComparativaHelper.SinComparativaGuardadaException sinDatos) {
+                    // Se conserva el documento archivado ya validado.
+                } catch (Exception e) {
+                    throw falloPreparacion("No se pudo generar la comparativa vigente de la compra " + id
+                            + " y RP " + rp + ".", e);
+                }
             }
         }
         try {
@@ -651,9 +738,15 @@ public class NotificarAutorizacionCompraHelper {
         if (cotizaciones == null || cotizaciones.isEmpty()) {
             throw falloPreparacion("No hay cotizaciones persistidas suficientes para reconstruir la comparativa actual.", null);
         }
-        Set<Integer> prestaciones = new HashSet<Integer>();
-        for (int i = 0; i < requerimientoPreparado.getDetalles().size(); i++) {
-            prestaciones.add(requerimientoPreparado.getDetalles().get(i).getIdPrestacion());
+        Set<Integer> originalesPendientes = new HashSet<Integer>();
+        for (RequerimientoCompraPresupuesto presupuesto : obtenerPresupuestos(id)) {
+            originalesPendientes.add(presupuesto.getIdPrestador());
+        }
+        Map<Integer, RequerimientoCompraDetalle> prestaciones = new HashMap<Integer, RequerimientoCompraDetalle>();
+        Set<Integer> adjudicadosPendientes = new HashSet<Integer>();
+        for (RequerimientoCompraDetalle detalle : requerimientoPreparado.getDetalles()) {
+            prestaciones.put(detalle.getIdPrestacion(), detalle);
+            if (detalle.getCantidad().intValue() > 0) adjudicadosPendientes.add(detalle.getIdPrestacion());
         }
         boolean ganadorCotizado = false;
         for (int i = 0; i < cotizaciones.size(); i++) {
@@ -662,11 +755,12 @@ public class NotificarAutorizacionCompraHelper {
                     || c.getIdPrestador() <= 0 || c.getIncompleto() || c.getDetalles() == null) {
                 throw falloPreparacion("Hay una cotizacion persistida inconsistente; no se puede reconstruir la comparativa.", null);
             }
+            originalesPendientes.remove(Integer.valueOf(c.getIdPrestador()));
             Set<Integer> vistas = new HashSet<Integer>();
             for (int j = 0; j < c.getDetalles().size(); j++) {
                 RequerimientoCompraComparativaDetalle d = c.getDetalles().get(j);
                 if (d != null && d.getIdDetalle() > 0 && d.getIdPrestacion() > 0
-                        && !prestaciones.contains(Integer.valueOf(d.getIdPrestacion()))) {
+                        && !prestaciones.containsKey(Integer.valueOf(d.getIdPrestacion()))) {
                     continue;
                 }
                 if (d == null || d.getIdDetalle() <= 0 || d.getIdPrestacion() <= 0
@@ -684,7 +778,13 @@ public class NotificarAutorizacionCompraHelper {
                             + " conserva una cantidad o importe incompleto.", null);
                 }
                 if (c.getIdPrestador() == adjudicadoPreparado && d.getCantidad().intValue() > 0) {
+                    RequerimientoCompraDetalle adjudicado = prestaciones.get(Integer.valueOf(d.getIdPrestacion()));
+                    if (!d.getCantidad().equals(adjudicado.getCantidad()) || adjudicado.getPrecioUnitarioEstimado() == null)
+                        throw falloPreparacion("La cantidad o el precio del adjudicado difiere de la oferta.", null);
+                    if (d.getImporteUnitario().compareTo(adjudicado.getPrecioUnitarioEstimado()) != 0)
+                        throw falloPreparacion(RecuperacionDocumentoComparativaHelper.diferenciaUnitario(adjudicado, d.getImporteUnitario()), null);
                     ganadorCotizado = true;
+                    adjudicadosPendientes.remove(adjudicado.getIdPrestacion());
                 }
             }
             if (c.getDetalles().isEmpty()) {
@@ -692,13 +792,21 @@ public class NotificarAutorizacionCompraHelper {
                         + " no conserva prestaciones cotizadas vigentes.", null);
             }
         }
-        if (!ganadorCotizado) {
+        if (!originalesPendientes.isEmpty()) {
+            throw falloPreparacion("Hay presupuestos originales sin cotizaciones persistidas. Recupere la comparativa completa antes de enviar.", null);
+        }
+        if (!ganadorCotizado || !adjudicadosPendientes.isEmpty()) {
             throw falloPreparacion("El adjudicado " + adjudicadoPreparado
                     + " no conserva una cotizacion vigente suficiente para reconstruir la comparativa.", null);
         }
     }
 
     protected List<AdjuntoOrdenMedica> recuperarOrdenes(int id, ThemeDisplay contexto) throws Exception {
+        return recuperarOrdenes(id, contexto, true);
+    }
+
+    private List<AdjuntoOrdenMedica> recuperarOrdenes(int id, ThemeDisplay contexto,
+            boolean mostrarNombreOriginal) throws Exception {
         List<RequerimientoCompraPresupuesto> ordenes;
         try {
             ordenes = obtenerOrdenes(id);
@@ -730,19 +838,27 @@ public class NotificarAutorizacionCompraHelper {
             validarVistaDocumento(entry, contexto, referencia);
             String nombre = DocumentoLibraryComprasHelper.normalizarNombreArchivoSeguro(orden.getNombreOriginal())
                     .replaceAll("[^\\p{L}\\p{N}\\p{M} ._()\\-]", "_");
-            if (nombre.length() > 0) referencia += " (" + nombre + ")";
+            if (mostrarNombreOriginal && nombre.length() > 0) referencia += " (" + nombre + ")";
             DocumentoLibraryComprasHelper.OrdenMedicaContenido contenido;
             try {
-                contenido = DocumentoLibraryComprasHelper.leerOrdenMedicaValidada(entry, orden.getNombreOriginal());
+                contenido = DocumentoLibraryComprasHelper.leerOrdenMedicaValidada(entry, orden.getNombreOriginal(),
+                        contexto.getPermissionChecker());
+            } catch (DocumentoLibraryComprasHelper.OrdenMedicaIlegibleException e) {
+                throw falloOrdenIlegible(referencia, mostrarNombreOriginal ? nombre : "", e);
             } catch (Exception e) {
                 throw falloLecturaDocumento(referencia, e);
             }
+            if (contenido.getFuenteRecuperada() != null)
+                validarVistaDocumento(contenido.getFuenteRecuperada(), contexto, "original de la orden médica");
             try {
-                adjuntos.add(adjunto(contenido.getContenido(), contenido.getNombreOriginal(),
-                        contenido.getContentType(), true));
+                if ("image/jpeg".equals(contenido.getContentType())) {
+                    // El lector ya decodificó por completo el JPEG que se va a adjuntar.
+                    adjuntos.add(new AdjuntoOrdenMedica(contenido.getContenido(), contenido.getNombreOriginal(), contenido.getContentType()));
+                } else {
+                    adjuntos.add(adjunto(contenido.getContenido(), contenido.getNombreOriginal(), contenido.getContentType(), true));
+                }
             } catch (Exception e) {
-                throw falloPreparacion("La " + referencia + " tiene contenido invalido. "
-                        + "Solicite a Sistemas reemplazarla por una copia completa antes de reintentar.", e);
+                throw falloOrdenIlegible(referencia, mostrarNombreOriginal ? nombre : "", e);
             }
         }
         return adjuntos;
@@ -778,7 +894,7 @@ public class NotificarAutorizacionCompraHelper {
                     || presupuesto.getTipoDocumento() == null
                     || presupuesto.getTipoDocumento().intValue() != RequerimientoCompraPresupuesto.TIPO_DOCUMENTO_PRESUPUESTO
                     || presupuesto.getIdPrestador() == null || presupuesto.getIdPrestador().intValue() <= 0
-                    || !presupuesto.isActivo()) {
+                    || (!presupuesto.isActivo() && presupuesto.getIdRequerimientoPresupuesto().intValue()!=presupuestoAdjudicadoAplicado)) {
                 throw falloPreparacion("La asociacion de un presupuesto original es inconsistente en la compra " + id + ".", null);
             }
             presentes.add(presupuesto.getIdPrestador());
@@ -828,6 +944,8 @@ public class NotificarAutorizacionCompraHelper {
             } catch (Exception e) {
                 throw falloPreparacion("El " + referencia + " tiene un PDF invalido; debe recuperarse el original.", e);
             }
+            String motivo = RecuperacionDocumentoComparativaHelper.motivoPresupuestoAjeno(contenido, id);
+            if (motivo != null) throw falloPreparacion(motivo, null);
         }
         return adjuntos;
     }
@@ -859,6 +977,15 @@ public class NotificarAutorizacionCompraHelper {
             throw falloLecturaDocumento(referencia, e);
         }
         identidadesPreparadas.put(Long.valueOf(entry.getFileEntryId()), identidadDocumento(entry));
+    }
+
+    private Exception falloOrdenIlegible(String referencia, String nombre, Exception causa) {
+        String archivo = nombre.length() > 0 ? " «" + nombre + "»" : "";
+        String accion = requerimientoPreparado != null && requerimientoPreparado.isReclamoRP()
+                ? " En Adjuntos, seleccione Reemplazar archivo y cargue una copia completa de la misma orden."
+                : " Se necesita una copia completa de la misma orden.";
+        return falloPreparacion("No se puede abrir la orden médica" + archivo + "." + accion,
+                new Exception("Contenido inválido de la " + referencia, causa));
     }
 
     private String identidadDocumento(DLFileEntry entry) {
@@ -947,7 +1074,7 @@ public class NotificarAutorizacionCompraHelper {
             // La huella incluye el estado: se verifica antes de modificarlo, bajo el bloqueo.
             if (envioInicial) edicion.cambiarEstadoEnTransaccion(tx, id, paraAutorizar, usuarioAuditoria);
             String token = java.util.UUID.randomUUID().toString();
-            if (tx.insertarReservaCorreoAutorizacion(id, token, usuario) != 1) {
+            if (tx.insertarReservaCorreoAutorizacion(id, token, usuario, destinatariosPreparados) != 1) {
                 Map<String, Object> registro = tx.obtenerReservaCorreoAutorizacion(id);
                 if (registro != null && "ENVIADO".equals(registro.get("estado_envio"))) {
                     advertenciaNotificacion = "El aviso ya fue aceptado por el servidor SMTP. No se realizo otro envio.";

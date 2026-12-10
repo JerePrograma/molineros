@@ -7173,6 +7173,16 @@
 					path="portlet.compras.result.search" />
 		</action>
 
+        <action path="/compras/conciliar_orden_externa"
+                type="ar.com.ospim.compras.requerimientos.action.ConciliarOrdenExternaAction">
+            <forward name="portlet.compras.conciliar_orden_externa" path="portlet.compras.conciliar_orden_externa" />
+        </action>
+
+        <action path="/compras/rectificar_empresa_adjudicada"
+                type="ar.com.ospim.compras.requerimientos.action.RectificarEmpresaAdjudicadaAction">
+            <forward name="portlet.compras.requerimiento_compra_cambio_empresa" path="portlet.compras.requerimiento_compra_cambio_empresa" />
+        </action>
+
         <action path="/compras/orden_compra"
                 type="ar.com.ospim.compras.requerimientos.action.RequerimientoCompraOrdenAction">
             <forward name="portlet.compras.orden_compra" path="portlet.compras.orden_compra" />

@@ -8,6 +8,7 @@ public final class DocumentoComprasCreado {
     private final String uuid;
     private final String nombrePersistido;
     private final String titulo;
+    private final double version;
 
     public DocumentoComprasCreado(
             long groupId,
@@ -16,7 +17,12 @@ public final class DocumentoComprasCreado {
             String uuid,
             String nombrePersistido,
             String titulo) {
+        this(groupId, folderId, fileEntryId, uuid, nombrePersistido, titulo, 0);
+    }
 
+    public DocumentoComprasCreado(long groupId, long folderId, long fileEntryId, String uuid,
+            String nombrePersistido, String titulo, double version) {
+        this.version = version;
         this.groupId = groupId;
         this.folderId = folderId;
         this.fileEntryId = fileEntryId;
@@ -43,6 +49,10 @@ public final class DocumentoComprasCreado {
 
     public String getNombrePersistido() {
         return nombrePersistido;
+    }
+
+    public double getVersion() {
+        return version;
     }
 
     public String getTitulo() {

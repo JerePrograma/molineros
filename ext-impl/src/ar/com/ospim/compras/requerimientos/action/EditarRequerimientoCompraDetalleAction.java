@@ -40,7 +40,7 @@ public class EditarRequerimientoCompraDetalleAction extends PortletAction {
                         Constants.CMD
                 );
 
-        boolean volverConsulta = "corregirItem".equals(cmd)
+        boolean volverConsulta = "corregirItem".equals(cmd) || "sustituirItem".equals(cmd)
                 || ("deleteItem".equals(cmd) && "ver".equals(detalleHelper.getParametroTrim(actionRequest, "modo")));
 
         int idRequerimientoCompra =
@@ -71,13 +71,23 @@ public class EditarRequerimientoCompraDetalleAction extends PortletAction {
                 detalleHelper.validarPermisoABM(user);
             }
 
+            if (("agregarItemCotizacion".equals(cmd) || "restaurarItemCotizacion".equals(cmd)
+                    || "sustituirItem".equals(cmd))
+                    && !"POST".equalsIgnoreCase(PortalUtil.getHttpServletRequest(actionRequest).getMethod())) {
+                throw new IllegalArgumentException("Confirme el cambio del renglon mediante el formulario.");
+            }
             String usuario =
                     detalleHelper.getUsuario(
                             user
                     );
 
-            if ("corregirItem".equals(cmd)) {
-                detalleHelper.corregirItemDesdeRequest(actionRequest, usuario);
+            if ("corregirItem".equals(cmd) || "sustituirItem".equals(cmd)) {
+                boolean sustituir = "sustituirItem".equals(cmd);
+                if (sustituir) {
+                    RequerimientoCompraGuardadoToken.consumir(actionRequest,
+                            detalleHelper.getParametroTrim(actionRequest, RequerimientoCompraGuardadoToken.PARAMETRO));
+                }
+                detalleHelper.corregirItemDesdeRequest(actionRequest, usuario, sustituir);
                 actionResponse.setRenderParameter("compras_guardado", "true");
                 actionResponse.setRenderParameter("id_requerimiento_compra",
                         String.valueOf(idRequerimientoCompra));
@@ -87,7 +97,17 @@ public class EditarRequerimientoCompraDetalleAction extends PortletAction {
                 return;
             }
 
-            if ("addItem".equals(cmd)
+            if ("agregarItemCotizacion".equals(cmd) || "restaurarItemCotizacion".equals(cmd)) {
+                RequerimientoCompraGuardadoToken.consumir(actionRequest,
+                        detalleHelper.getParametroTrim(actionRequest, RequerimientoCompraGuardadoToken.PARAMETRO));
+                detalleHelper.guardarAltaRenglonCotizacion(actionRequest, idRequerimientoCompra,
+                        "restaurarItemCotizacion".equals(cmd), usuario);
+                detalleHelper.setRenderEdicion(actionResponse, idRequerimientoCompra);
+                actionResponse.setRenderParameter("compras_operacion", cmd);
+                actionResponse.setRenderParameter("compras_guardado", "true");
+                SessionMessages.add(actionRequest, "requerimiento-compra-item-guardado");
+
+            } else if ("addItem".equals(cmd)
                     || "updateItem".equals(cmd)) {
 
                 detalleHelper.guardarDetalleDesdeRequest(

@@ -18,8 +18,35 @@ Efectos secundarios:
 --%>
 <fieldset id="<portlet:namespace />detalle_editor_contenedor"
           class="block-labels compras-detalle-editor"
-          <%= !puedeABMDetalle ? "style=\"display:none;\"" : "" %>>
+          <%= !puedeABMDetalle && !puedeAgregarRenglonCotizacion ? "style=\"display:none;\"" : "" %>>
 
+    <% if (puedeAgregarRenglonCotizacion) {
+        List<RequerimientoCompraDetalle> bajasManuales =
+                (List<RequerimientoCompraDetalle>) request.getAttribute("compras.renglonesBajaManual");
+    %>
+        <legend>Agregar o restaurar un rengl&oacute;n en cotizaci&oacute;n</legend>
+        <input type="hidden" id="<portlet:namespace />revision_alta_detalle"
+               value="<%= HtmlUtil.escape(ar.com.ospim.compras.requerimientos.helper.NotificarCotizacionPrestadorHelper.revisionPrestadores(reqDetalle)) %>" />
+        <table class="lfr-table">
+            <tr><td><label for="<portlet:namespace />motivo_alta_detalle">Motivo</label></td>
+                <td><input type="text" id="<portlet:namespace />motivo_alta_detalle" maxlength="500" size="55" /></td></tr>
+            <% if (bajasManuales != null && !bajasManuales.isEmpty()) { %>
+                <tr><td><label for="<portlet:namespace />renglon_baja_manual">Renglones dados de baja</label></td>
+                    <td><select id="<portlet:namespace />renglon_baja_manual">
+                        <option value="">Seleccione el rengl&oacute;n</option>
+                        <% for (RequerimientoCompraDetalle baja : bajasManuales) { %>
+                            <option value="<%= baja.getIdInt() %>">#<%= baja.getIdInt() %> &mdash;
+                                <%= HtmlUtil.escape(baja.getCodigoNomenclador()) %> <%= HtmlUtil.escape(baja.getDescripcionNomenclador()) %>
+                                (cantidad <%= baja.getCantidadInt() %>)</option>
+                        <% } %>
+                    </select>
+                    <input type="button" value="Restaurar rengl&oacute;n" onclick="return <portlet:namespace />restaurarRenglonCotizacion();" /></td></tr>
+            <% } else if (Boolean.TRUE.equals(request.getAttribute("compras.errorBajasManuales"))) { %>
+                <tr><td colspan="2">No se pudieron consultar los renglones dados de baja.</td></tr>
+            <% } %>
+        </table>
+        <p>El rengl&oacute;n se incorpora sin precio. Para adjudicarlo, cargue la oferta y el respaldo actualizado del prestador.</p>
+    <% } %>
     <input type="hidden"
            id="<portlet:namespace />detalle_edit_index"
            value="-1" />
@@ -292,6 +319,22 @@ Efectos secundarios:
             <td colspan="3"
                 align="center"
                 class="compras-detalle-acciones">
+                <div id="<portlet:namespace />detalle_operacion_correccion" style="display:none;">
+                    <label for="<portlet:namespace />detalle_operacion">Tipo de cambio</label>
+                    <select id="<portlet:namespace />detalle_operacion" onchange="jQuery('#<portlet:namespace />detalle_motivo_sustitucion').toggle(this.value == 'sustituirItem');">
+                        <option value="">Seleccione</option>
+                        <option value="corregirItem">Corregir la misma prestaci&oacute;n y conservar sus importes</option>
+                        <% if ((reqDetalle.isPendiente() || reqDetalle.isACotizar()) && !reqDetalle.esSectorSinCotizacionPrestador()
+                                && user != null && PermissionUtil.userContainsRole(user,
+                                    ar.com.ospim.compras.requerimientos.helper.ConfiguracionComprasHelper.getRolAbmCompras())) { %>
+                        <option value="sustituirItem">Sustituir por otro producto y solicitar un nuevo presupuesto</option>
+                        <% } %>
+                    </select>
+                    <span id="<portlet:namespace />detalle_motivo_sustitucion" style="display:none;">
+                        <label for="<portlet:namespace />motivo_sustitucion">Motivo</label>
+                        <input id="<portlet:namespace />motivo_sustitucion" type="text" maxlength="500" size="45" />
+                    </span>
+                </div>
                 <input type="button"
                        id="<portlet:namespace />detalle_submit"
                        value="Agregar"

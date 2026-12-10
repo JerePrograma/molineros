@@ -20,10 +20,16 @@ import ar.com.ospim.compras.requerimientos.service.RequerimientoCompraReclamoPre
 import ar.com.ospim.compras.requerimientos.service.RequerimientoCompraReclamoPrestacionalTransaccion;
 
 import com.liferay.portal.model.User;
+import com.liferay.portal.theme.ThemeDisplay;
+import ar.com.ospim.compras.requerimientos.service.EditarRequerimientoCompraServiceUtil;
+import ar.com.ospim.compras.requerimientos.service.EditarRequerimientoCompraServiceUtil.Transaccion;
 import com.liferay.portal.service.ServiceContext;
 import com.liferay.portal.security.permission.PermissionChecker;
 import com.liferay.portal.security.auth.PrincipalException;
 import com.liferay.portal.security.permission.ActionKeys;
+import ar.com.ospim.compras.requerimientos.beans.RequerimientoCompraPresupuesto;
+import ar.com.ospim.compras.requerimientos.service.BusquedaRequerimientoCompraServiceUtil;
+import com.liferay.portlet.documentlibrary.service.DLFileEntryLocalServiceUtil;
 import com.liferay.portlet.documentlibrary.model.DLFileEntry;
 import com.liferay.portlet.documentlibrary.service.permission.DLFileEntryPermission;
 import ar.com.ospim.util.PermissionUtil;
@@ -41,6 +47,68 @@ import java.util.Random;
  * se ejecutan mediante la infraestructura transaccional del servicio.
  */
 public final class RequerimientoCompraReclamoPrestacionalHelper {
+    private void validarActorCorreccion(ThemeDisplay tema) {
+        if (tema == null || !tema.isSignedIn() || tema.getUser() == null || tema.getScopeGroupId()<=0
+                || tema.getUserId()!=tema.getUser().getUserId() || tema.getCompanyId()!=tema.getUser().getCompanyId()
+                || !EditarRequerimientoCompraHelper.puedeRepararExpediente(tema.getUser())) {
+            throw new IllegalArgumentException("Se requiere ABM de Compras para corregir el vinculo de RP.");
+        }
+    }
+
+    public List<Map<String,String>> historialCorreccionVinculo(int id, ThemeDisplay tema) throws Exception {
+        validarActorCorreccion(tema);
+        Transaccion tx = EditarRequerimientoCompraServiceUtil.abrirTransaccion();
+        try {
+            return tx.historialCorreccionVinculoRp(id);
+        } finally {
+            tx.cerrar();
+        }
+    }
+
+    public Map<String,String> revisarCorreccionVinculo(int id, int nuevo, ThemeDisplay tema) throws Exception {
+        validarActorCorreccion(tema);
+        if (id<=0 || nuevo<0) throw new IllegalArgumentException("Indique el requerimiento y el RP que desea asociar.");
+        Transaccion tx = EditarRequerimientoCompraServiceUtil.abrirTransaccion();
+        try {
+            return tx.revisarCorreccionVinculoRp(id, nuevo);
+        } finally {
+            tx.cerrar();
+        }
+    }
+
+    public long corregirVinculo(int id, int nuevo, String revision, String motivo, ThemeDisplay tema) throws Exception {
+        validarActorCorreccion(tema);
+        if (id<=0 || nuevo<0 || revision==null || !revision.matches("[0-9a-f]{32}")
+                || motivo==null || motivo.trim().length()==0 || motivo.trim().length()>500) {
+            throw new IllegalArgumentException("Revise el vinculo e indique un motivo de hasta 500 caracteres.");
+        }
+        Transaccion tx = EditarRequerimientoCompraServiceUtil.abrirTransaccion();
+        boolean confirmando = false;
+        try {
+            tx.bloquearYObtenerRequerimiento(id);
+            Map<String,String> actual = tx.revisarCorreccionVinculoRp(id, nuevo);
+            if (!revision.equals(actual.get("revision"))) throw new IllegalArgumentException("Los datos cambiaron. Vuelva a revisar el vinculo.");
+            if (actual.get("impedimento")!=null) throw new IllegalArgumentException(actual.get("impedimento"));
+            long resultado = tx.corregirVinculoRp(id, nuevo, revision, motivo.trim(), tema.getUser().getScreenName());
+            confirmando = true;
+            tx.commit();
+            return resultado;
+        } catch (Exception error) {
+            try { tx.rollback(); } catch (Exception falloRollback) {
+                error.addSuppressed(falloRollback);
+                throw new Exception("No se pudo confirmar la correccion. Consulte el vinculo actual antes de repetirla.", error);
+            }
+            if (confirmando) throw new Exception("No se pudo confirmar la correccion. Consulte el vinculo actual antes de repetirla.", error);
+            if (error instanceof java.sql.SQLException) {
+                com.liferay.portal.kernel.log.LogFactoryUtil.getLog(getClass()).warn("No se pudo corregir el vinculo de RP. Requerimiento="+id,error);
+                throw new IllegalArgumentException("El vinculo o sus movimientos cambiaron. Vuelva a revisar la correccion.");
+            }
+            throw error;
+        } finally {
+            tx.cerrar();
+        }
+    }
+
 
     public RequerimientoCompraReclamoPrestacional obtenerPorRequerimiento(
             int idRequerimientoCompra) throws Exception {
@@ -316,17 +384,17 @@ public final class RequerimientoCompraReclamoPrestacionalHelper {
             long grupo, long compania, PermissionChecker checker, User user) throws Exception {
         boolean requierePermisoIndividual = requierePermisoIndividualReclamo(user, grupo, compania, checker);
         return leerComparativaDeConsulta(idCompra, idReclamo, grupo, compania,
-                requierePermisoIndividual ? checker : null);
+                requierePermisoIndividual ? checker : null, checker);
     }
 
     private byte[] leerComparativaDeConsulta(int idCompra, int idReclamo, long grupo, long compania,
-            PermissionChecker permisoIndividual) throws Exception {
+            PermissionChecker permisoIndividual, PermissionChecker checkerFuentes) throws Exception {
         validarVinculoDocumentoVigente(idCompra, idReclamo);
         DLFileEntry documento = obtenerComparativaDelSitio(idCompra, idReclamo, grupo, compania);
         if (permisoIndividual != null) {
             DLFileEntryPermission.check(permisoIndividual, documento.getFolderId(), documento.getName(), ActionKeys.VIEW);
         }
-        byte[] contenido = leerComparativaVinculada(idCompra, idReclamo, documento, null, null);
+        byte[] contenido = leerComparativaVinculada(idCompra, idReclamo, documento, checkerFuentes, null);
         DLFileEntry vigente = obtenerComparativaDelSitio(idCompra, idReclamo, grupo, compania);
         if (documento.getFileEntryId() != vigente.getFileEntryId() || !documento.getUuid().equals(vigente.getUuid())) {
             throw new IllegalStateException("La comparativa del RP cambio durante la lectura.");
@@ -364,7 +432,8 @@ public final class RequerimientoCompraReclamoPrestacionalHelper {
         DLFileEntry documento = DocumentoLibraryComprasHelper.obtenerComparativaReclamoPrestacional(
                 idCompra, idReclamo, grupo);
         if (documento == null) {
-            throw new IllegalArgumentException("No hay una comparativa disponible para imprimir.");
+            throw new RequerimientoCompraComparativaHelper.SinComparativaGuardadaException(
+                    "No hay una comparativa disponible para imprimir.");
         }
         if (documento.getCompanyId() != compania) {
             throw new PrincipalException();
@@ -375,6 +444,12 @@ public final class RequerimientoCompraReclamoPrestacionalHelper {
     private byte[] leerComparativaVinculada(int idCompra, int idReclamo, DLFileEntry documento,
             PermissionChecker checker, ServiceContext actualizacion) throws Exception {
         byte[] contenido;
+        if (DocumentoLibraryComprasHelper.esComparativaRecuperada(documento)) {
+            contenido = DocumentoLibraryComprasHelper.leerContenidoDocumentLibrary(documento);
+            RecuperacionDocumentoComparativaHelper.validarVigenciaArchivada(documento, idCompra, idReclamo, contenido, false, checker);
+            DocumentoLibraryComprasHelper.validarPdfParaCorreoAutorizacion(contenido, documento.getTitle());
+            return contenido;
+        }
         try {
             contenido = new PdfServlet().crearComparativaCompraComoAdjunto(idCompra);
         } catch (RequerimientoCompraComparativaHelper.SinComparativaGuardadaException historica) {
@@ -384,6 +459,7 @@ public final class RequerimientoCompraReclamoPrestacionalHelper {
                     || contenido[3] != 'F' || contenido[4] != '-') {
                 throw new Exception("La comparativa no contiene un PDF valido.", historica);
             }
+            RecuperacionDocumentoComparativaHelper.validarNumeroComparativaImpresa(contenido, idCompra);
             return contenido;
         }
 
@@ -406,6 +482,12 @@ public final class RequerimientoCompraReclamoPrestacionalHelper {
     public byte[] obtenerPdfComparativa(int idRequerimientoCompra, User user,
             ServiceContext serviceContext, PermissionChecker permissionChecker,
             boolean actualizarAdjunto) throws Exception {
+        return obtenerPdfComparativa(idRequerimientoCompra, user, serviceContext, permissionChecker, actualizarAdjunto, false);
+    }
+
+    public byte[] obtenerPdfComparativa(int idRequerimientoCompra, User user,
+            ServiceContext serviceContext, PermissionChecker permissionChecker,
+            boolean actualizarAdjunto, boolean archivada) throws Exception {
         validarIdRequerimiento(idRequerimientoCompra);
         RequerimientoCompraReclamoPrestacional relacion =
                 obtenerPorRequerimiento(idRequerimientoCompra);
@@ -423,10 +505,15 @@ public final class RequerimientoCompraReclamoPrestacionalHelper {
                     || relacion.getBajaFecha() != null) {
                 throw new IllegalArgumentException("No hay una comparativa disponible para imprimir.");
             }
+            if (archivada || RequerimientoCompraReclamoPrestacionalServiceUtil.tieneRectificacionAdjudicado(idRequerimientoCompra)) {
+                return consultarPdfRectificacion(idRequerimientoCompra, relacion.getIdReclamoPrestacionalInt(),
+                        serviceContext, permissionChecker, archivada);
+            }
             return leerComparativaDeConsulta(idRequerimientoCompra, relacion.getIdReclamoPrestacionalInt(),
-                    serviceContext.getScopeGroupId(), serviceContext.getCompanyId(), null);
+                    serviceContext.getScopeGroupId(), serviceContext.getCompanyId(), null, permissionChecker);
         }
         if (relacion == null || !relacion.isVinculado()) {
+            if (archivada) throw new IllegalArgumentException("No hay una comparativa archivada en un RP vinculado.");
             return new PdfServlet().crearComparativaCompraComoAdjunto(
                     idRequerimientoCompra);
         }
@@ -437,14 +524,17 @@ public final class RequerimientoCompraReclamoPrestacionalHelper {
         long compania = serviceContext.getCompanyId();
         validarIdentidadConsulta(user, grupo, compania, permissionChecker);
         int idReclamo = relacion.getIdReclamoPrestacionalInt();
+        if (archivada || RequerimientoCompraReclamoPrestacionalServiceUtil.tieneRectificacionAdjudicado(idRequerimientoCompra)) {
+            return consultarPdfRectificacion(idRequerimientoCompra, idReclamo, serviceContext, permissionChecker, archivada);
+        }
         if (!actualizarAdjunto) {
-            return leerComparativaDeConsulta(idRequerimientoCompra, idReclamo, grupo, compania, null);
+            return leerComparativaDeConsulta(idRequerimientoCompra, idReclamo, grupo, compania, null, permissionChecker);
         }
         validarVinculoDocumentoVigente(idRequerimientoCompra, idReclamo);
         DLFileEntry adjunto = obtenerComparativaDelSitio(idRequerimientoCompra, idReclamo, grupo, compania);
         if (!DLFileEntryPermission.contains(permissionChecker, adjunto, ActionKeys.VIEW)
                 || !DLFileEntryPermission.contains(permissionChecker, adjunto, ActionKeys.UPDATE)) {
-            return leerComparativaDeConsulta(idRequerimientoCompra, idReclamo, grupo, compania, null);
+            return leerComparativaDeConsulta(idRequerimientoCompra, idReclamo, grupo, compania, null, permissionChecker);
         }
 
         RequerimientoCompraReclamoPrestacionalTransaccion transaccion = null;
@@ -469,6 +559,12 @@ public final class RequerimientoCompraReclamoPrestacionalHelper {
             }
 
             // Generar despues del bloqueo evita sobrescribir con otra impresion atrasada.
+            if (vinculado && transaccion.tieneRectificacionAdjudicado(idRequerimientoCompra)) {
+                byte[] vigente = consultarPdfRectificacion(idRequerimientoCompra, relacion.getIdReclamoPrestacionalInt(),
+                        serviceContext, permissionChecker, false);
+                transaccion.commit();
+                return vigente;
+            }
             byte[] contenido = vinculado
                     ? resolverComparativaVinculada(idRequerimientoCompra, relacion.getIdReclamoPrestacionalInt(),
                             serviceContext.getScopeGroupId(), serviceContext.getCompanyId(),
@@ -489,6 +585,51 @@ public final class RequerimientoCompraReclamoPrestacionalHelper {
             if (transaccion != null) {
                 transaccion.cerrar();
             }
+        }
+    }
+
+    private byte[] consultarPdfRectificacion(int id, int rp, ServiceContext contexto,
+            PermissionChecker checker, boolean archivada) throws Exception {
+        validarVinculoDocumentoVigente(id, rp);
+        byte[] contenido;
+        if (archivada) {
+            if (!RequerimientoCompraReclamoPrestacionalServiceUtil.tieneRectificacionAdjudicado(id)) {
+                throw new IllegalArgumentException("La compra no tiene una rectificaci\u00f3n de adjudicatario.");
+            }
+            DLFileEntry archivo = obtenerComparativaDelSitio(id, rp, contexto.getScopeGroupId(), contexto.getCompanyId());
+            DLFileEntryPermission.check(checker, archivo.getFolderId(), archivo.getName(), ActionKeys.VIEW);
+            long idArchivo = archivo.getFileEntryId();
+            String uuid = archivo.getUuid();
+            double version = archivo.getVersion();
+            contenido = RecuperacionDocumentoComparativaHelper.leerArchivoHistorico(archivo, id, rp, checker);
+            DLFileEntry actual = obtenerComparativaDelSitio(id, rp, contexto.getScopeGroupId(), contexto.getCompanyId());
+            if (actual.getFileEntryId() != idArchivo || uuid == null || !uuid.equals(actual.getUuid())
+                    || actual.getVersion() != version) throw new IllegalStateException("El archivo del RP cambi\u00f3 durante la lectura.");
+        } else {
+            DLFileEntry archivo = DocumentoLibraryComprasHelper.obtenerComparativaReclamoPrestacional(id, rp, contexto.getScopeGroupId());
+            if (archivo != null) {
+                if (archivo.getCompanyId() != contexto.getCompanyId() || archivo.getGroupId() != contexto.getScopeGroupId()) {
+                    throw new PrincipalException();
+                }
+            } else {
+                validarPresupuestosDelSitio(id, contexto);
+            }
+            contenido = new PdfServlet().crearComparativaCompraComoAdjunto(id);
+        }
+        validarVinculoDocumentoVigente(id, rp);
+        return contenido;
+    }
+
+    private void validarPresupuestosDelSitio(int id, ServiceContext contexto) throws Exception {
+        List<RequerimientoCompraPresupuesto> presupuestos = BusquedaRequerimientoCompraServiceUtil.listarPresupuestos(id);
+        if (presupuestos == null || presupuestos.isEmpty()) throw new PrincipalException();
+        for (RequerimientoCompraPresupuesto p : presupuestos) {
+            DocumentoLibraryComprasHelper.validarIdentidadAsociacionDocumento(p);
+            if (!Integer.valueOf(id).equals(p.getIdRequerimiento()) || !p.isActivo() || !p.isPresupuestoPrestador()
+                    || p.getDlGroupId().longValue() != contexto.getScopeGroupId()) throw new PrincipalException();
+            DLFileEntry fuente = DLFileEntryLocalServiceUtil.getDLFileEntry(p.getDlFileEntryId().longValue());
+            if (!DocumentoLibraryComprasHelper.coincideIdentidadAsociacionDocumento(p, fuente)
+                    || fuente.getCompanyId() != contexto.getCompanyId()) throw new PrincipalException();
         }
     }
 
@@ -829,6 +970,37 @@ public final class RequerimientoCompraReclamoPrestacionalHelper {
                         prestacion.getCodigoPrestacion() != null ? prestacion.getCodigoPrestacion().trim() : "")) {
                 throw new Exception("La referencia tecnica del borrador ya no coincide con el nomenclador canonico.");
             }
+        }
+    }
+
+    public void recuperarBajaAnterior(int idRequerimiento, int idReclamo, int estadoRevisado,
+            String usuario) throws Exception {
+        if (idRequerimiento <= 0 || idReclamo <= 0 || estadoRevisado <= 0
+                || usuario == null || usuario.trim().length() == 0) {
+            throw new IllegalArgumentException("Faltan los datos del requerimiento o del RP dado de baja.");
+        }
+        RequerimientoCompraReclamoPrestacionalTransaccion tx =
+                RequerimientoCompraReclamoPrestacionalServiceUtil.abrirTransaccion();
+        try {
+            // Bloquea el RP, el vínculo y la cabecera que corresponden a esta compra.
+            bloquearRequerimiento(tx, idRequerimiento);
+            RequerimientoCompraReclamoPrestacional vinculo = tx.obtenerPorRequerimiento(idRequerimiento);
+            Map<String,Object> cabecera = tx.obtenerCabeceraReserva(idRequerimiento);
+            if (vinculo == null || !vinculo.isBaja() || vinculo.getIdReclamoPrestacionalInt() != idReclamo
+                    || cabecera == null || !Integer.valueOf(estadoRevisado).equals(cabecera.get("estado"))) {
+                throw new IllegalStateException("El estado o el vínculo con el RP cambió. Vuelva a consultar la compra.");
+            }
+            tx.recuperarBajaAnterior(idRequerimiento, idReclamo, usuario);
+            tx.commit();
+        } catch (Exception e) {
+            try {
+                tx.rollback();
+            } catch (Exception fallo) {
+                e.addSuppressed(fallo);
+            }
+            throw e;
+        } finally {
+            tx.cerrar();
         }
     }
 

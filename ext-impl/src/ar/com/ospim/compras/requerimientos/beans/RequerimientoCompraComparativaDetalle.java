@@ -12,6 +12,7 @@ public class RequerimientoCompraComparativaDetalle {
     private BigDecimal importeUnitario;
     private BigDecimal subtotal;
     private boolean bajaReal;
+    private boolean precioAnterior;
 
     public int getIdDetalle() { return idDetalle; }
     public void setIdDetalle(int idDetalle) { this.idDetalle = idDetalle; }
@@ -30,6 +31,9 @@ public class RequerimientoCompraComparativaDetalle {
 
     public BigDecimal getImporteUnitario() { return importeUnitario; }
     public void setImporteUnitario(BigDecimal importeUnitario) { this.importeUnitario = importeUnitario; }
+
+    public boolean isPrecioAnterior() { return precioAnterior; }
+    public void setPrecioAnterior(boolean precioAnterior) { this.precioAnterior = precioAnterior; }
 
     public boolean isBajaReal() { return bajaReal; }
     public void setBajaReal(boolean bajaReal) { this.bajaReal = bajaReal; }

@@ -338,7 +338,7 @@ Efectos secundarios:
             var url = <portlet:namespace />buscarItemTecnicoURL
                     + '&<portlet:namespace />cmd=CONSULTAR_CONFIGURACION'
                     + '&<portlet:namespace />modo_correccion='
-                    + (<portlet:namespace />detalleModoCorreccion ? 'true' : 'false')
+                    + (<portlet:namespace />detalleModoCorreccion || <%= puedeAgregarRenglonCotizacion ? "true" : "false" %> ? 'true' : 'false')
                     + '&<portlet:namespace />id_requerimiento_compra='
                     + encodeURIComponent(<portlet:namespace />idRequerimientoCompraDetalle)
                     + '&<portlet:namespace />sector_id=' + encodeURIComponent(idSector)
@@ -597,7 +597,7 @@ Efectos secundarios:
         var url =
                 <portlet:namespace />buscarItemTecnicoURL
                 + '&<portlet:namespace />modo_correccion='
-                + (<portlet:namespace />detalleModoCorreccion ? 'true' : 'false')
+                + (<portlet:namespace />detalleModoCorreccion || <%= puedeAgregarRenglonCotizacion ? "true" : "false" %> ? 'true' : 'false')
                 + '&<portlet:namespace />id_requerimiento_compra='
                 + encodeURIComponent(
                         <portlet:namespace />idRequerimientoCompraDetalle
@@ -736,7 +736,7 @@ Efectos secundarios:
                     <portlet:namespace />buscarItemTecnicoURL
                     + '&<portlet:namespace />cmd=CONSULTAR_DROGA'
                     + '&<portlet:namespace />modo_correccion='
-                    + (<portlet:namespace />detalleModoCorreccion ? 'true' : 'false')
+                    + (<portlet:namespace />detalleModoCorreccion || <%= puedeAgregarRenglonCotizacion ? "true" : "false" %> ? 'true' : 'false')
                     + '&<portlet:namespace />id_requerimiento_compra='
                     + encodeURIComponent(
                             <portlet:namespace />idRequerimientoCompraDetalle
@@ -932,9 +932,10 @@ Efectos secundarios:
 
         function <portlet:namespace />limpiarEditorDetalle(configuracionActualizada) {
             <portlet:namespace />detalleModoCorreccion = false;
+            jQuery('#<portlet:namespace />detalle_operacion_correccion').hide();
             jQuery('#<portlet:namespace />detalle_cantidad, #<portlet:namespace />detalle_observaciones')
                     .removeAttr('readonly');
-            <% if (!puedeABMDetalle) { %>
+            <% if (!puedeABMDetalle && !puedeAgregarRenglonCotizacion) { %>
                 jQuery('#<portlet:namespace />detalle_editor_contenedor').hide();
             <% } %>
             jQuery(
@@ -1013,6 +1014,10 @@ Efectos secundarios:
             return false;
         }
         <portlet:namespace />detalleModoCorreccion = corregir === true;
+        jQuery('#<portlet:namespace />detalle_operacion_correccion').toggle(corregir === true);
+        jQuery('#<portlet:namespace />detalle_operacion').val('');
+        jQuery('#<portlet:namespace />motivo_sustitucion').val('');
+        jQuery('#<portlet:namespace />detalle_motivo_sustitucion').hide();
         jQuery('#<portlet:namespace />detalle_cantidad, #<portlet:namespace />detalle_observaciones')
                 .removeAttr('readonly');
         jQuery('#<portlet:namespace />detalle_editor_contenedor').show();
@@ -1524,6 +1529,17 @@ Efectos secundarios:
         return true;
     }
 
+    function <portlet:namespace />restaurarRenglonCotizacion() {
+        var id = jQuery('#<portlet:namespace />renglon_baja_manual').val();
+        if (!id) {
+            alert('Seleccione el renglon dado de baja.');
+            return false;
+        }
+        if (<portlet:namespace />detalleAccionEnCurso) return false;
+        <portlet:namespace />setDetalleAccionEnCurso(true);
+        return <portlet:namespace />postDetalleServidor('restaurarItemCotizacion', {id: id});
+    }
+
     function <portlet:namespace />postDetalleServidor(cmd, detalle, alQuitar) {
         var idReq = <portlet:namespace />idRequerimientoCompraDetalle;
 
@@ -1555,7 +1571,18 @@ Efectos secundarios:
         addHidden('<%= Constants.CMD %>', cmd);
         addHidden('id_requerimiento_compra', idReq);
         addHidden('id_detalle', detalle.id);
-        if (cmd == 'deleteItem') {
+        if (cmd == 'agregarItemCotizacion' || cmd == 'restaurarItemCotizacion') {
+            var motivoAlta = jQuery.trim(jQuery('#<portlet:namespace />motivo_alta_detalle').val());
+            if (!motivoAlta) {
+                alert('Indique el motivo de la incorporacion.');
+                jQuery('#<portlet:namespace />motivo_alta_detalle').focus();
+                return <portlet:namespace />liberarDetalleAccion(0);
+            }
+            addHidden('motivo_alta_detalle', motivoAlta);
+            addHidden('revision_alta_detalle', jQuery('#<portlet:namespace />revision_alta_detalle').val());
+        }
+        if (cmd == 'deleteItem' || cmd == 'sustituirItem'
+                || cmd == 'agregarItemCotizacion' || cmd == 'restaurarItemCotizacion') {
             var campoToken = jQuery('#<portlet:namespace />compras_save_token');
             addHidden('compras_save_token', campoToken.length ? campoToken.val() : <portlet:namespace />tokenBajaConsulta);
         }
@@ -1573,7 +1600,12 @@ Efectos secundarios:
         addHidden('descripcion_nomenclador', detalle.descripcionNomenclador);
 
         addHidden('cantidad', detalle.cantidad);
-        if (cmd != 'corregirItem') {
+        if (cmd == 'sustituirItem') {
+            addHidden('motivo_sustitucion', detalle.motivoSustitucion);
+            addHidden('prestacion_anterior', detalle.prestacionAnterior);
+            addHidden('cantidad_anterior', detalle.cantidadAnterior);
+        }
+        if (cmd != 'corregirItem' && cmd != 'sustituirItem') {
             addHidden('observaciones_detalle', detalle.observaciones);
         }
 
@@ -1597,7 +1629,7 @@ Efectos secundarios:
         if (<portlet:namespace />detalleAccionEnCurso) {
             return false;
         }
-        if ((!<portlet:namespace />detalleModoCorreccion && !<%= puedeABMDetalle ? "true" : "false" %>)
+        if ((!<portlet:namespace />detalleModoCorreccion && !<%= puedeABMDetalle || puedeAgregarRenglonCotizacion ? "true" : "false" %>)
                 || (<portlet:namespace />detalleModoCorreccion && !<%= puedeCorregirItemDetalle ? "true" : "false" %>)) {
             return false;
         }
@@ -1634,6 +1666,32 @@ Efectos secundarios:
                 && editIndex >= 0
                 && <portlet:namespace />detallesCompra[editIndex];
 
+        var cmdDetalle = esEdicion ? 'updateItem' : 'addItem';
+        <% if (puedeAgregarRenglonCotizacion) { %>
+            if (!esEdicion) cmdDetalle = 'agregarItemCotizacion';
+        <% } %>
+        if (<portlet:namespace />detalleModoCorreccion) {
+            cmdDetalle = jQuery('#<portlet:namespace />detalle_operacion').val();
+            if (!cmdDetalle) {
+                alert('Seleccione el tipo de cambio del producto.');
+                return false;
+            }
+            if (cmdDetalle == 'sustituirItem') {
+                var anterior = <portlet:namespace />detallesCompra[editIndex];
+                detalle.motivoSustitucion = jQuery.trim(jQuery('#<portlet:namespace />motivo_sustitucion').val());
+                detalle.prestacionAnterior = anterior.idPrestacion || 0;
+                detalle.cantidadAnterior = anterior.cantidad;
+                if (!detalle.motivoSustitucion || String(detalle.idPrestacion) == String(detalle.prestacionAnterior)) {
+                    alert('Seleccione otra prestaci\u00f3n identificable e informe el motivo de la sustituci\u00f3n.');
+                    return false;
+                }
+                if (!confirm('Retirar ' + (anterior.descripcionItem || anterior.descripcionNomenclador)
+                        + ' e incorporar ' + (detalle.descripcionItem || detalle.descripcionNomenclador)
+                        + ' sin precio ni prestador asignado?')) {
+                    return false;
+                }
+            }
+        }
         <portlet:namespace />setDetalleAccionEnCurso(true);
 
         if (esEdicion) {
@@ -1643,8 +1701,7 @@ Efectos secundarios:
 
         if (<portlet:namespace />requerimientoPersistidoDetalle) {
             return <portlet:namespace />postDetalleServidor(
-                    <portlet:namespace />detalleModoCorreccion
-                            ? 'corregirItem' : (esEdicion ? 'updateItem' : 'addItem'),
+                    cmdDetalle,
                     detalle
             );
         }

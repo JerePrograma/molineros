@@ -16,6 +16,43 @@ public class PrestadorCotizacion {
     private String tipoPrestador;
     private String estadoEnvio;
     private String emailDestino;
+    private String sucursal;
+    private boolean incorporacionManual;
+    private String situacionRubro;
+    private java.util.Date fechaExcepcionRubro;
+    private String usuarioExcepcionRubro;
+    private String motivoExcepcionRubro;
+
+    public String getSituacionRubro() { return situacionRubro; }
+    public void setSituacionRubro(String valor) { situacionRubro = valor; }
+    public java.util.Date getFechaExcepcionRubro() { return fechaExcepcionRubro; }
+    public void setFechaExcepcionRubro(java.util.Date valor) { fechaExcepcionRubro = valor; }
+    public String getUsuarioExcepcionRubro() { return usuarioExcepcionRubro; }
+    public void setUsuarioExcepcionRubro(String valor) { usuarioExcepcionRubro = valor; }
+    public String getMotivoExcepcionRubro() { return motivoExcepcionRubro; }
+    public void setMotivoExcepcionRubro(String valor) { motivoExcepcionRubro = valor; }
+
+    public boolean isIncorporacionManual() {
+        return incorporacionManual;
+    }
+
+    public void setIncorporacionManual(boolean valor) {
+        incorporacionManual = valor;
+    }
+
+    public static final String INCORPORADO = "INCORPORADO";
+
+    public String getSucursal() {
+        return sucursal;
+    }
+
+    public void setSucursal(String valor) {
+        sucursal = valor;
+    }
+
+    public boolean admitePresupuesto(String enviado, String cotizado) {
+        return INCORPORADO.equals(estadoEnvio) || enviado.equals(estadoEnvio) || cotizado.equals(estadoEnvio);
+    }
 
     public java.util.Date getBajaFecha() { return bajaFecha; }
     public void setBajaFecha(java.util.Date fecha) { bajaFecha = fecha; }
@@ -124,6 +161,8 @@ public class PrestadorCotizacion {
     }
 
     public String getEstadoEnvioVisible() {
+        if (INCORPORADO.equals(estadoEnvio)) return "Incorporado sin correo";
+        if (incorporacionManual) return "Cotizado por otro medio";
         return estadoEnvio != null
                 ? estadoEnvio
                 : "";

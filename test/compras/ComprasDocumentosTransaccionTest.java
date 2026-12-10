@@ -153,6 +153,8 @@ public class ComprasDocumentosTransaccionTest {
                 public Object invoke(Object proxy,Method method,Object[] args) {
                     if("next".equals(method.getName()))return Boolean.valueOf(exists&&cursor++==0);
                     if("getInt".equals(method.getName()))return Integer.valueOf(value);
+                    if("getLong".equals(method.getName()))return Long.valueOf(value);
+                    if("getBoolean".equals(method.getName()))return Boolean.valueOf(value!=0);
                     if("getString".equals(method.getName()))return String.valueOf(value);
                     return defaults(method.getReturnType());
                 }
@@ -230,6 +232,42 @@ public class ComprasDocumentosTransaccionTest {
         for(int i=f.statements.size()-1;i>=0;i--)if(f.statements.get(i).indexOf(fragment)>=0)return f.bindings.get(i);
         throw new AssertionError("Falta sentencia raw esperada: "+fragment);
     }
+    private static com.liferay.portal.theme.ThemeDisplay temaOferta(final com.liferay.portal.service.ServiceContext contexto, final String nombreRol) {
+        final com.liferay.portal.model.Role rol = (com.liferay.portal.model.Role)Proxy.newProxyInstance(
+                com.liferay.portal.model.Role.class.getClassLoader(),new Class[]{com.liferay.portal.model.Role.class},new InvocationHandler(){
+                    public Object invoke(Object p,Method m,Object[] a) {
+                        if ("getName".equals(m.getName())) return nombreRol;
+                        return defaults(m.getReturnType());
+                    }
+                });
+        com.liferay.portal.model.User user = (com.liferay.portal.model.User)Proxy.newProxyInstance(
+                com.liferay.portal.model.User.class.getClassLoader(),new Class[]{com.liferay.portal.model.User.class},new InvocationHandler(){
+                    public Object invoke(Object p,Method m,Object[] a) {
+                        if ("getRoles".equals(m.getName())) return Collections.singletonList(rol);
+                        if ("getUserId".equals(m.getName())) return Long.valueOf(contexto.getUserId());
+                        if ("getCompanyId".equals(m.getName())) return Long.valueOf(contexto.getCompanyId());
+                        if ("getScreenName".equals(m.getName())) return "fixture";
+                        return defaults(m.getReturnType());
+                    }
+                });
+        com.liferay.portal.theme.ThemeDisplay tema = new com.liferay.portal.theme.ThemeDisplay() {
+            public long getUserId() { return contexto.getUserId(); }
+            public long getCompanyId() { return contexto.getCompanyId(); }
+            public long getScopeGroupId() { return contexto.getScopeGroupId(); }
+        };
+        tema.setUser(user);
+        tema.setPermissionChecker((com.liferay.portal.security.permission.PermissionChecker)Proxy.newProxyInstance(
+                com.liferay.portal.security.permission.PermissionChecker.class.getClassLoader(),
+                new Class[]{com.liferay.portal.security.permission.PermissionChecker.class},new InvocationHandler(){
+                    public Object invoke(Object p,Method m,Object[] a) {
+                        if ("getUserId".equals(m.getName())) return Long.valueOf(contexto.getUserId());
+                        return defaults(m.getReturnType());
+                    }
+                }));
+        tema.setSignedIn(true);
+        return tema;
+    }
+
     private static File evidence;
     private static final class DlBoundary {
         final Object fixture;
@@ -265,6 +303,15 @@ public class ComprasDocumentosTransaccionTest {
         return result;
     }
     public static void main(String[] args) throws Exception {
+        // Ninguna dependencia del portal puede enviar datos durante esta prueba.
+        System.setSecurityManager(new SecurityManager() {
+            public void checkPermission(java.security.Permission permiso) { }
+            public void checkPermission(java.security.Permission permiso,Object contexto) { }
+            public void checkConnect(String host,int puerto) {
+                throw new SecurityException("La prueba documental no permite conexiones de red.");
+            }
+            public void checkConnect(String host,int puerto,Object contexto) { checkConnect(host,puerto); }
+        });
         evidence=new File(args[0]);
         com.liferay.portal.kernel.util.PortalClassLoaderUtil.setClassLoader(ComprasDocumentosTransaccionTest.class.getClassLoader());
         com.liferay.portal.util.PropsValues.PERMISSIONS_USER_CHECK_ALGORITHM=5;
@@ -284,9 +331,63 @@ public class ComprasDocumentosTransaccionTest {
             reject(new Scenario(){public void run() throws Exception{new PresupuestoCompraHelper().registrarAsociacionEnTransaccion(f.tx,presupuesto(0,101),"fixture");}});
             p.setBajaFecha(new java.util.Date());new PresupuestoCompraHelper().registrarAsociacionEnTransaccion(f.tx,presupuesto(0,101),"fixture");
         }});
-        test("proveedor no ENVIADO no inserta",new Scenario(){public void run() throws Exception{
-            final Fixture f=new Fixture();f.envios.put(Integer.valueOf(101),"COTIZADO");reject(new Scenario(){public void run() throws Exception{new PresupuestoCompraHelper().registrarAsociacionEnTransaccion(f.tx,presupuesto(0,101),"fixture");}});check(f.inserts==0,"se inserto con estado invalido");
-        }});
+        test("prestador no habilitado no inserta presupuesto", new Scenario() {
+            public void run() throws Exception {
+                String[] estados = {null, "PENDIENTE", "ERROR", "ENVIANDO"};
+                for (int i = 0; i < estados.length; i++) {
+                    final Fixture f = new Fixture();
+                    f.envios.put(Integer.valueOf(101), estados[i]);
+                    reject(new Scenario() {
+                        public void run() throws Exception {
+                            new PresupuestoCompraHelper().registrarAsociacionEnTransaccion(
+                                    f.tx, presupuesto(0, 101), "fixture");
+                        }
+                    });
+                    check(f.inserts == 0, "se inserto con estado invalido");
+                    f.sameConnection();
+                }
+            }
+        });
+        test("prestador cotizado sin documento permite asociar su primer PDF", new Scenario() {
+            public void run() throws Exception {
+                Fixture f = new Fixture();
+                f.envios.put(Integer.valueOf(101), "COTIZADO");
+                int id = new PresupuestoCompraHelper().registrarAsociacionEnTransaccion(
+                        f.tx, presupuesto(0, 101), "fixture");
+                check(id > 0 && f.inserts == 1 && f.data.documentos.size() == 1,
+                        "no se asocio el documento faltante");
+                check("COTIZADO".equals(f.envios.get(Integer.valueOf(101))),
+                        "cambio el estado de la oferta existente");
+                f.sameConnection();
+            }
+        });
+        test("prestador cotizado rechaza un segundo presupuesto activo", new Scenario() {
+            public void run() throws Exception {
+                final Fixture f = new Fixture();
+                PresupuestoCompraHelper helper = new PresupuestoCompraHelper();
+                helper.registrarAsociacionEnTransaccion(f.tx, presupuesto(0, 101), "fixture");
+                try {
+                    helper.registrarAsociacionEnTransaccion(f.tx, presupuesto(0, 101), "fixture");
+                    throw new AssertionError("se acepto un segundo presupuesto activo");
+                } catch (IllegalArgumentException esperado) {
+                    check("El prestador ya tiene otro presupuesto activo.".equals(esperado.getMessage()),
+                            "el rechazo debe identificar el presupuesto duplicado");
+                }
+                check(f.inserts == 1 && f.data.documentos.size() == 1, "se duplico el documento");
+                f.sameConnection();
+            }
+        });
+        test("prestador incorporado admite su primer presupuesto sin correo", new Scenario() {
+            public void run() throws Exception {
+                Fixture f = new Fixture();
+                f.envios.put(Integer.valueOf(101), PrestadorCotizacion.INCORPORADO);
+                int id = new PresupuestoCompraHelper().registrarAsociacionEnTransaccion(
+                        f.tx, presupuesto(0, 101), "fixture");
+                check(id > 0 && "COTIZADO".equals(f.envios.get(Integer.valueOf(101))),
+                        "no registro la oferta externa");
+                f.sameConnection();
+            }
+        });
         test("ultimo presupuesto restaura ENVIADO con locks cabecera documento prestador",new Scenario(){public void run() throws Exception{
             Fixture f=new Fixture();f.data.documentos.put(Integer.valueOf(20),presupuesto(20,101));f.envios.put(Integer.valueOf(101),"COTIZADO");
             check(new PresupuestoCompraHelper().cambiarAsociacionEnTransaccion(f.tx,7001,20,false,"fixture"),"baja sin resultado");
@@ -348,6 +449,25 @@ public class ComprasDocumentosTransaccionTest {
         test("advisory SQL conserva namespace y origen autoritativo de la cabecera",new Scenario(){public void run() throws Exception{
             Fixture f=new Fixture();new EditarRequerimientoCompraServiceImpl().bloquearClaveReceta(f.con,7001,java.sql.Date.valueOf("2020-10-10"),"A1");String sql=FuncionesComprasFixture.cuerpo(f.statements.get(0));check(sql.indexOf("hashtext('compras.orden_medica.receta')")>=0&&sql.indexOf("r.afiliado_cuil_titular")>=0&&sql.indexOf("chr(31)")>=0,"clave distinta de instalada");
         }});
+        test("dejar en blanco una oferta anterior no borra el respaldo del adicional", new Scenario() {
+            public void run() throws Exception {
+                Fixture f = new Fixture();
+                List<RequerimientoCompraComparativa> ofertas = comparativa(f);
+                RequerimientoCompraComparativaDetalle adicional = ofertas.get(0).getDetalles().get(0);
+                adicional.setIdDetalle(90);
+                adicional.setPrecioAnterior(true);
+                Map<String,String> cambios = entrada();
+                cambios.put("cantidad_101_1001", "");
+                cambios.put("importe_101_1001", "");
+                new RequerimientoCompraComparativaHelper().guardar(f.tx, ofertas, cambios, "fixture");
+                check(f.comparisonWrites == 1, "solo debe guardarse la cabecera");
+                for (int i = 0; i < f.statements.size(); i++) {
+                    if (f.statements.get(i).contains("compras.eliminar_detalle_comparativa(")) {
+                        check(f.bindings.get(i).isEmpty(), "el guardado intento eliminar el adicional anterior");
+                    }
+                }
+            }
+        });
         test("comparativa guarda JDBC real con guardas Java y conexion del caller",new Scenario(){public void run() throws Exception{
             Fixture f=new Fixture();new RequerimientoCompraComparativaHelper().guardar(f.tx,comparativa(f),entrada(),"fixture");check(f.comparisonWrites==2,"cabecera y detalle no guardados");
             for(String sql:f.statements)check(sql.indexOf("bloquear_guardado_comparativa")<0,"decision en CALL negocio");f.sameConnection();
@@ -387,6 +507,58 @@ public class ComprasDocumentosTransaccionTest {
             final Fixture f=new Fixture();for(String bad:new String[]{"x;","x;x","x;\nY",""}) {f.data.configuracion.put("COMPRAS_COMPARATIVA_ENVIO",bad);reject(new Scenario(){public void run() throws Exception{RequerimientoCompraComparativaHelper.cargarOpciones();}});}
             f.data.configuracion.remove("COMPRAS_COMPARATIVA_ENVIO");reject(new Scenario(){public void run() throws Exception{new RequerimientoCompraComparativa();}});
         }});
+        test("carga de comparativa guarda PDF e importes de prestador ya cotizado", new Scenario() {
+            public void run() throws Exception {
+                Fixture f = new Fixture();
+                DlBoundary dl = new DlBoundary();
+                try {
+                    PresupuestoCompraHelper.PresupuestoEntrada archivo = batch(f, dl, 1).get(0);
+                    RequerimientoCompraComparativa oferta = comparativa(f).get(0);
+                    f.envios.put(Integer.valueOf(101), "COTIZADO");
+                    new PresupuestoCompraHelper().guardarPresupuestoComparativa(
+                            oferta, archivo, entrada(), dl.context, "fixture");
+                    check(f.commits == 1 && f.rollbacks == 0 && f.data.documentos.size() == 1,
+                            "el primer PDF no quedo asociado en una sola transaccion");
+                    check(f.comparisonWrites == 2 && dl.adds() == 1 && dl.deleted.isEmpty(),
+                            "no se guardaron juntos el PDF y los importes");
+                    check("COTIZADO".equals(f.envios.get(Integer.valueOf(101))),
+                            "no se conservo la oferta cotizada");
+                    for (Connection con : f.data.conexiones) {
+                        check(con == f.con, "lectura de comparativa fuera de la transaccion");
+                    }
+                } finally {
+                    dl.close();
+                }
+            }
+        });
+        test("fallo al asociar PDF de prestador cotizado revierte y compensa el archivo", new Scenario() {
+            public void run() throws Exception {
+                Fixture f = new Fixture();
+                DlBoundary dl = new DlBoundary();
+                try {
+                    PresupuestoCompraHelper.PresupuestoEntrada archivo = batch(f, dl, 1).get(0);
+                    RequerimientoCompraComparativa oferta = comparativa(f).get(0);
+                    f.envios.put(Integer.valueOf(101), "COTIZADO");
+                    f.failStatus = true;
+                    try {
+                        new PresupuestoCompraHelper().guardarPresupuestoComparativa(
+                                oferta, archivo, entrada(), dl.context, "fixture");
+                        throw new AssertionError("se acepto una asociacion incompleta");
+                    } catch (IllegalStateException esperado) {
+                        check(esperado.getMessage().indexOf("No se pudo registrar el presupuesto") >= 0,
+                                "el fallo debe provenir de la actualizacion del estado");
+                    }
+                    check(f.rollbacks == 1 && f.commits == 0 && f.data.documentos.isEmpty(),
+                            "se conservo una asociacion parcial");
+                    check(f.comparisonWrites == 0 && dl.adds() == 1 && dl.deleted.size() == 1,
+                            "no se compenso el PDF o se guardaron importes parciales");
+                    check("COTIZADO".equals(f.envios.get(Integer.valueOf(101))),
+                            "el rechazo modifico el estado original");
+                } finally {
+                    dl.close();
+                }
+            }
+        });
         test("batch real DL y presupuesto confirma una vez sin compensar",new Scenario(){public void run() throws Exception{
             Fixture f=new Fixture();DlBoundary dl=new DlBoundary();try {int count=new PresupuestoCompraHelper().guardarPresupuestos(7001,batch(f,dl,1),dl.context,"fixture");check(count==1&&f.commits==1&&f.rollbacks==0&&f.data.documentos.size()==1&&dl.adds()==1&&dl.deleted.isEmpty(),"alta no atomica");for(Connection con:f.data.conexiones)check(con==f.con,"lectura funcional global fueraTX");}finally{dl.close();}
         }});
@@ -478,6 +650,106 @@ public class ComprasDocumentosTransaccionTest {
         }});
         test("falloalmarcar adjudicacion revierte limpieza enAPI real y noCALL",new Scenario(){public void run()throws Exception{
             final Fixture f=new Fixture();f.empresa();RequerimientoCompraPresupuesto old=empresa(30,null,null);old.setEmpresaAdjudicada(true);f.data.documentos.put(Integer.valueOf(30),old);f.data.documentos.put(Integer.valueOf(20),empresa(20,null,null));f.failAdjudMark=true;reject(new Scenario(){public void run()throws Exception{EditarRequerimientoCompraServiceUtil.guardarEmpresaAdjudicada(7001,20,"fixture");}});check(f.rollbacks==1&&f.commits==0&&f.data.documentos.get(Integer.valueOf(30)).isEmpresaAdjudicada()&&!f.data.documentos.get(Integer.valueOf(20)).isEmpresaAdjudicada(),"limpieza parcial sinrollback");noBusinessCall(f);
+        }});
+        test("ABM registra propuestas en todos los estados activos aun con RP",new Scenario(){public void run() throws Exception {
+            for (int estado=1;estado<=7;estado++) {
+                Fixture f=new Fixture(); DlBoundary dl=new DlBoundary();
+                try {
+                    PresupuestoCompraHelper.PresupuestoEntrada archivo=batch(f,dl,1).get(0);
+                    RequerimientoCompraComparativa oferta=comparativa(f).get(0);
+                    f.req.setEstado(estado);f.rpPresent=true;f.envios.put(Integer.valueOf(101),"COTIZADO");
+                    Map<String,String> datos=entrada();datos.put("revision_oferta","1");
+                    new PresupuestoCompraHelper().guardarPresupuestoComparativa(oferta,archivo,datos,dl.context,"fixture",temaOferta(dl.context,"ABM_COMPRAS"));
+                    check(f.commits==1 && f.rollbacks==0 && f.data.documentos.size()==1,"no se registro la propuesta del estado "+estado);
+                    check(f.req.getEstado()==estado && f.rpPresent,"la carga modifico el estado o el vinculo del RP");
+                    check(f.comparisonWrites==2 && f.adjudWrites==0,"la carga altero la adjudicacion vigente");
+                    int versiones=0;for(String sql:f.statements)if(sql.contains("registrar_version_oferta("))versiones++;
+                    check(versiones==2,"no se preservaron las versiones anterior y nueva");
+                    for (Connection con : f.data.conexiones) check(con==f.con,"la propuesta uso otra conexion");
+                } finally {dl.close();}
+            }
+        }});
+        test("propuesta con revision desactualizada se rechaza antes del PDF",new Scenario(){public void run() throws Exception {
+            final Fixture f=new Fixture();final DlBoundary dl=new DlBoundary();
+            try {
+                final PresupuestoCompraHelper.PresupuestoEntrada archivo=batch(f,dl,1).get(0);
+                final RequerimientoCompraComparativa oferta=comparativa(f).get(0);f.req.setEstado(4);f.rpPresent=true;
+                final Map<String,String> datos=entrada();datos.put("revision_oferta","anterior");
+                reject(new Scenario(){public void run() throws Exception {
+                    new PresupuestoCompraHelper().guardarPresupuestoComparativa(oferta,archivo,datos,dl.context,"fixture",temaOferta(dl.context,"ABM_COMPRAS"));
+                }});
+                check(f.commits==0 && f.rollbacks==1 && dl.adds()==0 && f.comparisonWrites==0,"una ficha vieja escribio la propuesta");
+            } finally {dl.close();}
+        }});
+        test("COTIZAR no obtiene facultades de rectificacion de ABM",new Scenario(){public void run() throws Exception {
+            final Fixture f=new Fixture();final DlBoundary dl=new DlBoundary();
+            try {
+                final PresupuestoCompraHelper.PresupuestoEntrada archivo=batch(f,dl,1).get(0);
+                final RequerimientoCompraComparativa oferta=comparativa(f).get(0);f.req.setEstado(4);f.rpPresent=true;
+                final Map<String,String> datos=entrada();datos.put("revision_oferta","1");
+                reject(new Scenario(){public void run() throws Exception {
+                    new PresupuestoCompraHelper().guardarPresupuestoComparativa(oferta,archivo,datos,dl.context,"fixture",temaOferta(dl.context,"COTIZAR_COMPRAS"));
+                }});
+                check(f.commits==0 && dl.adds()==0 && f.comparisonWrites==0,"COTIZAR registro una propuesta avanzada");
+            } finally {dl.close();}
+        }});
+        test("ABM reemplaza propuesta de empresa conservando respaldo adjudicado en los siete estados",new Scenario(){public void run() throws Exception {
+            for (int estado=1;estado<=7;estado++) {
+                Fixture f=new Fixture();DlBoundary dl=new DlBoundary();
+                try {
+                    batch(f,dl,0);f.empresa();f.req.setEstado(estado);f.rpPresent=true;
+                    f.data.empresas.add(new Empresa("20123456786","0001","Empresa padron"));
+                    RequerimientoCompraPresupuesto aplicada=empresa(20,"20123456786","0001");
+                    aplicada.setEmpresaAdjudicada(true);aplicada.setDlGroupId(Long.valueOf(dl.context.getScopeGroupId()));
+                    RequerimientoCompraPresupuesto propuesta=empresa(21,"20123456786","0001");
+                    propuesta.setDlGroupId(Long.valueOf(dl.context.getScopeGroupId()));
+                    f.data.documentos.put(Integer.valueOf(20),aplicada);f.data.documentos.put(Integer.valueOf(21),propuesta);
+                    PresupuestoCompraHelper.PresupuestoEntrada entradaEmpresa=new PresupuestoCompraHelper.PresupuestoEntrada(
+                        0,dl.pdf,"nueva_oferta.pdf",0,"20123456786","0001","Empresa padron");
+                    new PresupuestoCompraHelper().guardarPresupuestos(7001,Collections.singletonList(entradaEmpresa),dl.context,
+                        "fixture",temaOferta(dl.context,"ABM_COMPRAS"),"1");
+                    int actuales=0;
+                    for(RequerimientoCompraPresupuesto doc:f.data.documentos.values())if(doc.isActivo()&&!doc.isEmpresaAdjudicada())actuales++;
+                    check(actuales==1 && aplicada.isActivo() && aplicada.isEmpresaAdjudicada() && !propuesta.isActivo(),
+                        "la carga duplico propuestas o retiro el respaldo aplicado en el estado "+estado);
+                    check(f.req.getEstado()==estado && f.rpPresent && f.adjudWrites==0 && f.commits==1 && f.rollbacks==0,
+                        "la propuesta cambio el estado, RP o adjudicacion de empresa");
+                } finally {dl.close();}
+            }
+        }});
+        test("empresa rechaza ficha vieja y COTIZAR antes de crear un PDF",new Scenario(){public void run() throws Exception {
+            final Fixture f=new Fixture();final DlBoundary dl=new DlBoundary();
+            try {
+                batch(f,dl,0);f.empresa();f.req.setEstado(7);
+                final List<PresupuestoCompraHelper.PresupuestoEntrada> entradasEmpresa=Collections.singletonList(
+                    new PresupuestoCompraHelper.PresupuestoEntrada(0,dl.pdf,"oferta.pdf",0,"20123456786","0001","Empresa"));
+                reject(new Scenario(){public void run()throws Exception {
+                    new PresupuestoCompraHelper().guardarPresupuestos(7001,entradasEmpresa,dl.context,"fixture",temaOferta(dl.context,"ABM_COMPRAS"),"vieja");
+                }});
+                reject(new Scenario(){public void run()throws Exception {
+                    new PresupuestoCompraHelper().guardarPresupuestos(7001,entradasEmpresa,dl.context,"fixture",temaOferta(dl.context,"COTIZAR_COMPRAS"),"1");
+                }});
+                check(dl.adds()==0 && f.adjudWrites==0 && f.commits==0,"el rechazo de empresa produjo escrituras");
+            } finally {dl.close();}
+        }});
+        test("las salidas usan cantidades impuestos y PDF aplicados aunque exista una oferta nueva",new Scenario(){public void run() throws Exception {
+            Fixture f=new Fixture();RequerimientoCompraComparativa columna=comparativa(f).get(0);
+            for(RequerimientoCompraDetalle adjudicado:f.req.getDetalles()) adjudicado.setIdPrestador(Integer.valueOf(101));
+            columna.setIva(new BigDecimal("99"));columna.setIibb(new BigDecimal("5"));
+            org.json.JSONObject cab=new org.json.JSONObject();cab.put("id_comparativa",501);cab.put("iva",new BigDecimal("21"));cab.put("iibb",0);
+            org.json.JSONObject fila=new org.json.JSONObject();fila.put("id_detalle",601);fila.put("id_prestacion",columna.getDetalles().get(0).getIdPrestacion());fila.put("cantidad",2);fila.put("importe_unitario",10);
+            org.json.JSONObject version=new org.json.JSONObject();version.put("id_requerimiento",7001);version.put("id_prestador",101);version.put("aplicada",true);
+            version.put("id_presupuesto",20);version.put("cabecera",cab);version.put("detalles",new org.json.JSONArray().put(fila));
+            org.json.JSONObject documento=new org.json.JSONObject();documento.put("id_requerimiento_presupuesto",20);documento.put("dl_file_entry_id",9001);
+            version.put("documento",documento);version.put("documento_actual",new org.json.JSONObject(documento.toString()).put("baja_fecha","2026-12-09"));
+            RequerimientoCompraComparativaHelper helper=new RequerimientoCompraComparativaHelper();
+            helper.usarOfertaAplicada(f.req,Collections.singletonList(columna),version.toString());
+            check(columna.getIva().compareTo(new BigDecimal("21"))==0 && columna.getDetalles().get(0).getCantidad().intValue()==2
+                    && columna.getDetalles().get(0).getImporteUnitario().compareTo(BigDecimal.TEN)==0,"una propuesta no aplicada se uso como adjudicada");
+            check(RequerimientoCompraComparativaHelper.presupuestoAplicado(f.req,version.toString())==20,"se perdio el PDF aplicado al retirarlo de las propuestas");
+            version.getJSONObject("documento_actual").put("dl_file_entry_id",9999);
+            final String manipulada=version.toString();final RequerimientoCompra req=f.req;
+            reject(new Scenario(){public void run()throws Exception {RequerimientoCompraComparativaHelper.presupuestoAplicado(req,manipulada);}});
         }});
         System.out.println("RESULT passed="+passed+" failed="+failed);
         if(failed>0)System.exit(1);

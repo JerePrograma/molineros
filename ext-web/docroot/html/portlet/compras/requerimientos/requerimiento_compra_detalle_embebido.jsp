@@ -21,6 +21,7 @@ Efectos secundarios:
 
 <%@ include file="/html/portlet/compras/requerimientos/partials/requerimiento_compra_detalle_modelo_componente.jsp" %>
 
+<div id="<portlet:namespace />rectificacionRegion_detalle">
 <fieldset class="block-labels compras-seccion compras-seccion-detalle">
     <legend>Detalle del requerimiento</legend>
 
@@ -48,3 +49,4 @@ Efectos secundarios:
     <%@ include file="/html/portlet/compras/requerimientos/partials/requerimiento_compra_detalle_scripts_edicion_componente.jsp" %>
 
 <% } %>
+</div>

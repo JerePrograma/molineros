@@ -131,6 +131,14 @@ boolean botoneraConsultaRelacionReclamoOk =
                 )
         );
 
+PortletURL botoneraEditarURL = (PortletURL) request.getAttribute("compras.requerimiento.editarURL");
+boolean botoneraPuedeGestionarCotizaciones = botoneraRequerimientoPersistido
+        && Boolean.TRUE.equals(request.getAttribute("compras.requerimiento.soloLecturaSolicitada"))
+        && Boolean.TRUE.equals(request.getAttribute("compras.requerimiento.puedeCotizar"))
+        && (ar.com.ospim.compras.requerimientos.helper.ConfiguracionComprasHelper.puedeRegistrarOferta(user, req)
+            || (req.esSectorSinCotizacionPrestador()
+                ? req.puedeAdministrarPresupuestos() : req.puedeEditarCotizacion()));
+
 boolean botoneraPuedeEnviarACotizar =
         botoneraRequerimientoPersistido
         && botoneraTieneRolCotizar
@@ -198,7 +206,8 @@ boolean botoneraContextoAutorizacionValido =
                         && botoneraRelacionReclamo.isVinculado());
 
 boolean botoneraPuedeAutorizar =
-        botoneraRequerimientoPersistido
+        request.getAttribute("compras.tokenRevisionOC") == null
+        && botoneraRequerimientoPersistido
         && req.isActivo()
         && WebKeysCompras.esParaAutorizar(botoneraEstadoActual)
         && botoneraTieneRolAutorizar
@@ -211,7 +220,8 @@ boolean botoneraPuedeReintentarAutorizacion =
         && WebKeysCompras.esParaAutorizar(botoneraEstadoActual)
         && botoneraTieneRolCotizar
         && botoneraContextoAutorizacionValido
-        && botoneraTokenAutorizacion.length() > 0;
+        && botoneraTokenAutorizacion.length() > 0
+        && Boolean.TRUE.equals(renderRequest.getAttribute("compras.requerimiento.avisoAutorizacionSinReserva"));
 
 boolean botoneraPuedeReintentarCotizacion =
         botoneraRequerimientoPersistido
@@ -237,7 +247,25 @@ if (botoneraCotizacionesEmpresaAttr instanceof java.util.List) {
         }
     }
 }
-PortletURL botoneraComparativaURL = renderResponse.createRenderURL();
+LiferayPortletURL botoneraCambioAdjudicadoURL = (LiferayPortletURL) renderResponse.createRenderURL();
+botoneraCambioAdjudicadoURL.setEscapeXml(false);
+botoneraCambioAdjudicadoURL.setWindowState(LiferayWindowState.EXCLUSIVE);
+botoneraCambioAdjudicadoURL.setParameter("rectificacion_popup", "1");
+botoneraCambioAdjudicadoURL.setParameter("struts_action", "/compras/comparativa");
+botoneraCambioAdjudicadoURL.setParameter("cambio_adjudicado", "1");
+botoneraCambioAdjudicadoURL.setParameter("id_requerimiento_compra", String.valueOf(botoneraIdRequerimientoActual));
+LiferayPortletURL actualizarFichaRectificacionURL = (LiferayPortletURL)renderResponse.createRenderURL();
+actualizarFichaRectificacionURL.setEscapeXml(false);
+actualizarFichaRectificacionURL.setWindowState(LiferayWindowState.EXCLUSIVE);
+actualizarFichaRectificacionURL.setParameter("struts_action", Boolean.TRUE.equals(request.getAttribute("compras.requerimiento.modoEditable"))
+        ? "/compras/editar_requerimiento" : "/compras/ver_requerimiento");
+actualizarFichaRectificacionURL.setParameter("id_requerimiento_compra", String.valueOf(botoneraIdRequerimientoActual));
+boolean botoneraPuedeVerComparativa = botoneraPuedeImprimir
+        && (botoneraHayPresupuestoPrestador || !req.esSectorSinCotizacionPrestador()
+                && botoneraConsultaRelacionReclamoOk && botoneraRelacionReclamo != null
+                && botoneraRelacionReclamo.isVinculado());
+LiferayPortletURL botoneraComparativaURL = (LiferayPortletURL) renderResponse.createRenderURL();
+botoneraComparativaURL.setEscapeXml(false);
 botoneraComparativaURL.setWindowState(LiferayWindowState.EXCLUSIVE);
 botoneraComparativaURL.setParameter("struts_action", "/compras/comparativa");
 botoneraComparativaURL.setParameter("id_requerimiento_compra", String.valueOf(botoneraIdRequerimientoActual));
@@ -270,6 +298,8 @@ boolean botoneraPuedeVerReclamoPrestacional =
         && botoneraRelacionReclamo != null
         && botoneraRelacionReclamo.isVinculado();
 
+boolean botoneraPuedeRecuperarBaja = Boolean.TRUE.equals(renderRequest.getAttribute("compras.puedeRecuperarBajaRp"))
+        && botoneraTokenAutorizacion.length() > 0;
 String botoneraAvisoReclamo = null;
 if (botoneraRequerimientoPersistido && req.isActivo()
         && botoneraConsultaRelacionReclamoOk && botoneraRelacionReclamo != null
@@ -347,6 +377,92 @@ String botoneraReclamoPrestacionalFormId =
         namespaceCompra + "reclamoPrestacionalCompraForm";
 %>
 
+<% if (puedeABM && botoneraConsultaRelacionReclamoOk && botoneraRelacionReclamo != null
+        && botoneraRelacionReclamo.isVinculado() && !WebKeysCompras.esOrdenCompra(botoneraEstadoActual)
+        && botoneraRelacionReclamo.getIdReclamoPrestacionalInt() > 0) { %>
+    <div class="portlet-msg-info">Para volver a cotizar, gestione la baja del RP N&deg;
+        <%= botoneraRelacionReclamo.getIdReclamoPrestacionalInt() %> desde Autorizaciones.</div>
+<% } %>
+<% if (botoneraPuedeRecuperarBaja) { %>
+<form action="<%= botoneraCambiarEstadoURL.toString() %>" method="post"
+      onsubmit="if (this.enviando) return false; if (!confirm('&iquest;Confirma volver a cotizar el requerimiento N&deg; <%= botoneraIdRequerimientoActual %>? Se archivar&aacute; el v&iacute;nculo con el RP N&deg; <%= botoneraRelacionReclamo.getIdReclamoPrestacionalInt() %> y se liberar&aacute; la adjudicaci&oacute;n anterior.')) return false; this.enviando = true; this.elements['<portlet:namespace />confirmarRecuperacion'].disabled = true;">
+    <fieldset class="block-labels">
+        <legend>RP N&deg; <%= botoneraRelacionReclamo.getIdReclamoPrestacionalInt() %> dado de baja</legend>
+        <input type="hidden" name="<portlet:namespace />cmd" value="recuperar_baja_rp" />
+        <input type="hidden" name="<portlet:namespace />id_requerimiento_compra" value="<%= botoneraIdRequerimientoActual %>" />
+        <input type="hidden" name="<portlet:namespace />id_reclamo_prestacional" value="<%= botoneraRelacionReclamo.getIdReclamoPrestacionalInt() %>" />
+        <input type="hidden" name="<portlet:namespace />estado_revisado" value="<%= botoneraEstadoActual %>" />
+        <input type="hidden" name="<portlet:namespace />compras_save_token" value="<%= HtmlUtil.escape(botoneraTokenAutorizacion) %>" />
+        <input type="submit" name="<portlet:namespace />confirmarRecuperacion" value="Volver a cotizar" />
+    </fieldset>
+</form>
+<% } %>
+<%@ include file="/html/portlet/compras/requerimientos/partials/requerimiento_compra_revision_originales.jspf" %>
+<%@ include file="/html/portlet/compras/requerimientos/partials/requerimiento_compra_vinculo_rp.jspf" %>
+<% if (renderRequest.getAttribute("reparacionAdjudicadoPendiente") != null) { %>
+    <div class="portlet-msg-info"><%= HtmlUtil.escape(String.valueOf(renderRequest.getAttribute("reparacionAdjudicadoPendiente"))) %></div>
+<% } %>
+<%
+Integer rpParaAdjudicar = (Integer) renderRequest.getAttribute("reparacionAdjudicadoRp");
+java.util.List<ar.com.ospim.compras.requerimientos.beans.RequerimientoCompraPresupuesto> ofertasParaAdjudicar =
+        (java.util.List<ar.com.ospim.compras.requerimientos.beans.RequerimientoCompraPresupuesto>)
+                renderRequest.getAttribute("reparacionAdjudicadoPresupuestos");
+if (puedeABM && rpParaAdjudicar != null && ofertasParaAdjudicar != null
+        && !ofertasParaAdjudicar.isEmpty() && botoneraTokenAutorizacion.length() > 0) {
+    PortletURL adjudicarRpURL = renderResponse.createActionURL();
+    adjudicarRpURL.setWindowState(WindowState.MAXIMIZED);
+    adjudicarRpURL.setParameter("struts_action", "/compras/editar_requerimiento");
+%>
+    <form action="<%= adjudicarRpURL.toString() %>" method="post"
+          onsubmit="this.elements['<portlet:namespace />repararAdjudicadoBoton'].disabled=true;">
+        <fieldset class="block-labels">
+            <legend>Completar adjudicaci&oacute;n del RP <%= rpParaAdjudicar %></legend>
+            <input type="hidden" name="<portlet:namespace />cmd" value="repararAdjudicadoRP" />
+            <input type="hidden" name="<portlet:namespace />id_requerimiento_compra" value="<%= botoneraIdRequerimientoActual %>" />
+            <input type="hidden" name="<portlet:namespace />id_reclamo_prestacional" value="<%= rpParaAdjudicar %>" />
+            <input type="hidden" name="<portlet:namespace />compras_save_token" value="<%= HtmlUtil.escape(botoneraTokenAutorizacion) %>" />
+            <input type="hidden" name="<portlet:namespace />respaldo_adjudicado_huella" value="<%= HtmlUtil.escape((String) renderRequest.getAttribute("reparacionAdjudicadoHuella")) %>" />
+            <label for="<portlet:namespace />presupuestoAdjudicadoRP">Presupuesto adjudicado</label>
+            <select id="<portlet:namespace />presupuestoAdjudicadoRP" name="<portlet:namespace />id_requerimiento_presupuesto">
+                <option value="">Seleccione el presupuesto</option>
+                <% for (ar.com.ospim.compras.requerimientos.beans.RequerimientoCompraPresupuesto oferta : ofertasParaAdjudicar) { %>
+                    <option value="<%= oferta.getIdRequerimientoPresupuesto() %>"><%= HtmlUtil.escape(oferta.getDescripcionPrestador()) %> (presupuesto <%= oferta.getIdRequerimientoPresupuesto() %>)</option>
+                <% } %>
+            </select>
+            <label for="<portlet:namespace />verifiquePresupuestoAdjudicado">
+                <input type="checkbox" id="<portlet:namespace />verifiquePresupuestoAdjudicado" name="<portlet:namespace />respaldo_adjudicado_verificado" value="1" />
+                Abr&iacute; el presupuesto y cotej&eacute; el prestador, las prestaciones y sus importes con el RP.
+            </label>
+            <input type="submit" name="<portlet:namespace />repararAdjudicadoBoton" value="Completar adjudicaci&oacute;n" />
+        </fieldset>
+    </form>
+<% } %>
+
+<% if (puedeABM && botoneraRequerimientoPersistido && req.isActivo()
+        && !req.esSectorSinCotizacionPrestador() && WebKeysCompras.esCotizado(botoneraEstadoActual)
+        && botoneraConsultaRelacionReclamoOk && botoneraRelacionReclamo == null
+        && botoneraTokenAutorizacion.length() > 0) {
+    java.util.Date fechaCierre = req.getModiFecha() != null ? req.getModiFecha() : req.getAltaFecha();
+    if (fechaCierre instanceof java.sql.Timestamp) { %>
+    <form action="<%= botoneraCambiarEstadoURL.toString() %>" method="post"
+          onsubmit="if (!confirm('Volver a cotizar este requerimiento y retirar la adjudicaci&oacute;n vigente?')) { return false; } this.elements['<portlet:namespace />confirmarReaperturaCotizacion'].disabled=true;">
+        <fieldset class="block-labels">
+            <legend>Volver a cotizar</legend>
+            <input type="hidden" name="<portlet:namespace />cmd" value="reabrirCotizacion" />
+            <input type="hidden" name="<portlet:namespace />id_requerimiento_compra" value="<%= botoneraIdRequerimientoActual %>" />
+            <input type="hidden" name="<portlet:namespace />compras_save_token" value="<%= HtmlUtil.escape(botoneraTokenAutorizacion) %>" />
+            <input type="hidden" name="<portlet:namespace />revision_cotizacion" value="<%= HtmlUtil.escape(fechaCierre.toString()) %>" />
+            <p>Se retirar&aacute; la adjudicaci&oacute;n vigente y podr&aacute; revisar las ofertas y elegir otro ganador.
+                Se conservar&aacute;n los presupuestos recibidos.</p>
+            <label for="<portlet:namespace />motivoReaperturaCotizacion">Motivo de la reapertura</label>
+            <input type="text" id="<portlet:namespace />motivoReaperturaCotizacion"
+                   name="<portlet:namespace />motivo_reapertura" maxlength="500" size="60" />
+            <input type="submit" name="<portlet:namespace />confirmarReaperturaCotizacion" value="Volver a cotizar" />
+        </fieldset>
+    </form>
+<%  }
+} %>
+
 <% if (botoneraPuedeEnviarACotizar) { %>
     <form action="<%= botoneraCambiarEstadoURL.toString() %>"
           method="post"
@@ -373,6 +489,10 @@ String botoneraReclamoPrestacionalFormId =
           <% } %>
           id="<%= botoneraAutorizacionFormId %>"
           style="display:none;">
+        <% if (botoneraPuedeAutorizar) { %>
+        <input type="hidden" name="<portlet:namespace />revision_autorizacion"
+               value="<%= renderRequest.getAttribute("compras.revisionAutorizacion") == null ? "-1" : renderRequest.getAttribute("compras.revisionAutorizacion").toString() %>" />
+        <% } %>
         <% if (botoneraPuedeEnviarAAutorizar && botoneraTokenAutorizacion.length() > 0) { %>
         <input type="hidden" name="<portlet:namespace />compras_save_token"
                value="<%= HtmlUtil.escape(botoneraTokenAutorizacion) %>" />
@@ -480,11 +600,11 @@ String botoneraReclamoPrestacionalFormId =
                        onClick="return <%= namespaceCompra %>guardarCotizacion();" />
             <% } %>
 
-            <%--
-                No se muestra Editar dentro de la vista.
-                La edicion continua disponible en el menu de acciones del
-                listado, respetando la observación funcional más reciente.
-            --%>
+            <% if (botoneraPuedeGestionarCotizaciones) { %>
+                <input type="button" id="<portlet:namespace />btnGestionarCotizaciones"
+                       value="Gestionar cotizaciones"
+                       onclick="window.location.href='<%= botoneraEditarURL.toString() %>';" />
+            <% } %>
 
             <% if (botoneraPuedeEnviarACotizar) { %>
                 <input type="button"
@@ -520,10 +640,64 @@ String botoneraReclamoPrestacionalFormId =
                        );" />
             <% } %>
 
-            <% if (botoneraPuedeImprimir && botoneraHayPresupuestoPrestador) { %>
-                <input type="button" id="<portlet:namespace />btnCrearComparativa"
-                       value="Ver Comparativa"
-                       onclick="return <portlet:namespace />abrirComparativaCompra();" />
+            <% if (botoneraRequerimientoPersistido && botoneraTieneRolAnular
+                    && !req.esSectorSinCotizacionPrestador() && req.getIdPrestadorAdjudicadoInt() > 0) { %>
+                <input type="button" id="<portlet:namespace />btnCambiarAdjudicatario"
+                       value="Rectificar adjudicaci&oacute;n"
+                       data-url="<%= HtmlUtil.escape(botoneraCambioAdjudicadoURL.toString()) %>"
+                       data-operacion="ADJUDICACION" data-requerimiento="<%= botoneraIdRequerimientoActual %>"
+                       data-consulta="<%= HtmlUtil.escape(actualizarFichaRectificacionURL.toString()) %>"
+                       onclick="return <portlet:namespace />abrirRectificacionCompra(this);" />
+            <% } %>
+            <% if (botoneraRequerimientoPersistido && botoneraTieneRolAnular
+                    && req.esSectorSinCotizacionPrestador() && botoneraEmpresasAdjudicadas == 1) {
+                LiferayPortletURL cambiarEmpresaURL = (LiferayPortletURL) renderResponse.createRenderURL();
+                cambiarEmpresaURL.setEscapeXml(false);
+                cambiarEmpresaURL.setWindowState(LiferayWindowState.EXCLUSIVE);
+                cambiarEmpresaURL.setParameter("rectificacion_popup", "1");
+                cambiarEmpresaURL.setParameter("struts_action", "/compras/rectificar_empresa_adjudicada");
+                cambiarEmpresaURL.setParameter("id_requerimiento_compra", String.valueOf(botoneraIdRequerimientoActual));
+            %>
+                <input type="button" id="<portlet:namespace />btnCambiarEmpresaAdjudicada"
+                       value="Cambiar empresa adjudicada"
+                       data-url="<%= HtmlUtil.escape(cambiarEmpresaURL.toString()) %>"
+                       data-operacion="EMPRESA" data-requerimiento="<%= botoneraIdRequerimientoActual %>"
+                       data-consulta="<%= HtmlUtil.escape(actualizarFichaRectificacionURL.toString()) %>"
+                       onclick="return <portlet:namespace />abrirRectificacionCompra(this);" />
+            <% } %>
+            <% if (botoneraRequerimientoPersistido && puedeABM && req.isActivo() && !req.isAnulado()
+                    && ((botoneraRelacionReclamo!=null && botoneraRelacionReclamo.isVinculado()) || req.isCotizado() || req.isOrdenCompra()
+                        || WebKeysCompras.esParaAutorizar(req.getEstado()) || WebKeysCompras.esAutorizado(req.getEstado()))) {
+                LiferayPortletURL rectificarProductosURL=(LiferayPortletURL)renderResponse.createRenderURL();
+                rectificarProductosURL.setEscapeXml(false);rectificarProductosURL.setWindowState(LiferayWindowState.EXCLUSIVE);
+                rectificarProductosURL.setParameter("rectificacion_popup", "1");
+                rectificarProductosURL.setParameter("struts_action","/compras/comparativa");
+                rectificarProductosURL.setParameter("rectificar_renglones","1");
+                rectificarProductosURL.setParameter("id_requerimiento_compra",String.valueOf(botoneraIdRequerimientoActual)); %>
+                <input type="button" value="Rectificar productos" data-url="<%= HtmlUtil.escape(rectificarProductosURL.toString()) %>"
+                       data-operacion="PRODUCTOS" data-requerimiento="<%= botoneraIdRequerimientoActual %>"
+                       data-consulta="<%= HtmlUtil.escape(actualizarFichaRectificacionURL.toString()) %>"
+                       onclick="return <portlet:namespace />abrirRectificacionCompra(this);" />
+            <% } %>
+            <% if (Boolean.TRUE.equals(renderRequest.getAttribute("compras.puedeCorregirVinculoRp"))) {
+                LiferayPortletURL corregirVinculoURL = (LiferayPortletURL)renderResponse.createRenderURL();
+                corregirVinculoURL.setEscapeXml(false);
+                corregirVinculoURL.setWindowState(LiferayWindowState.EXCLUSIVE);
+                corregirVinculoURL.setParameter("rectificacion_popup", "1");
+                corregirVinculoURL.setParameter("struts_action", "/compras/ver_requerimiento");
+                corregirVinculoURL.setParameter("id_requerimiento_compra", String.valueOf(botoneraIdRequerimientoActual));
+                corregirVinculoURL.setParameter("revisar_vinculo_rp", "true");
+            %>
+                <input type="button" value="Corregir v&iacute;nculo de RP" data-url="<%= HtmlUtil.escape(corregirVinculoURL.toString()) %>"
+                       data-operacion="RP" data-requerimiento="<%= botoneraIdRequerimientoActual %>"
+                       data-consulta="<%= HtmlUtil.escape(actualizarFichaRectificacionURL.toString()) %>"
+                       onclick="return <portlet:namespace />abrirRectificacionCompra(this);" />
+            <% } %>
+            <% if (botoneraPuedeVerComparativa) { %>
+                <form action="<%= HtmlUtil.escape(botoneraComparativaURL.toString()) %>" method="post" style="display:inline;"
+                      onsubmit="return <portlet:namespace />abrirComparativaCompra(this.action);">
+                    <input type="submit" id="<portlet:namespace />btnCrearComparativa" value="Ver Comparativa" />
+                </form>
             <% } %>
 
             <% if (botoneraPuedeCrearReclamoPrestacional) { %>
@@ -540,7 +714,7 @@ String botoneraReclamoPrestacionalFormId =
                        onClick="document.getElementById('<%= botoneraReclamoPrestacionalFormId %>').submit(); return false;" />
             <% } %>
 
-            <% if (botoneraAvisoReclamo != null) { %>
+            <% if (botoneraAvisoReclamo != null && !botoneraPuedeRecuperarBaja) { %>
                 <input type="button"
                        value="<%= botoneraAvisoReclamo %>"
                        disabled="disabled" />
@@ -585,7 +759,9 @@ String botoneraReclamoPrestacionalFormId =
 
     var <portlet:namespace />popupComparativaCompra = null;
 
-    function <portlet:namespace />abrirComparativaCompra() {
+    function <portlet:namespace />abrirComparativaCompra(url) {
+        var boton = document.getElementById('<portlet:namespace />btnCrearComparativa');
+        if (boton.disabled) { return false; }
         if (<portlet:namespace />popupComparativaCompra != null) {
             Liferay.Popup.close(<portlet:namespace />popupComparativaCompra);
         }
@@ -594,8 +770,108 @@ String botoneraReclamoPrestacionalFormId =
             modal: true,
             width: 1050
         });
-        jQuery(<portlet:namespace />popupComparativaCompra).load(
-                '<%= botoneraComparativaURL.toString() %>');
+        var contenido = jQuery(<portlet:namespace />popupComparativaCompra);
+<%@ include file="/html/portlet/compras/requerimientos/partials/requerimiento_compra_total_presupuesto.jspf" %>
+        function cargar(urlComparativa, datos, generarSiFalta, recibo) {
+            if (boton.disabled) { return; }
+            boton.disabled = true;
+            var aviso = jQuery('<div class="portlet-msg-info" role="status"></div>').text('Cargando comparativa...');
+            contenido.prepend(aviso);
+            function informarError() {
+                boton.disabled = false;
+                var mensaje = 'No se pudo abrir la comparativa. Vuelva a intentarlo.';
+                if (datos) {
+                    mensaje = datos.tagName == 'FORM'
+                            ? 'No se pudo confirmar si se guard\u00f3 el presupuesto. Vuelva a abrir la comparativa para consultarlo.'
+                            : 'No se pudo confirmar si se gener\u00f3 el PDF. Vuelva a abrir la comparativa para consultarlo.';
+                }
+                aviso.attr('class', 'portlet-msg-error').text(mensaje);
+                var selectorAnterior = contenido.find('select.compras-proveedor-oferta').get(0);
+                if (selectorAnterior) {
+                    selectorAnterior.selectedIndex = selectorAnterior.indiceCargado;
+                }
+            }
+            function mostrar(html) {
+                var respuesta = document.createElement('div');
+                respuesta.innerHTML = html;
+                var panel = jQuery(respuesta).find('#<portlet:namespace />comparativaContenido');
+                if (panel.length != 1) { informarError(); return; }
+                var formularioDevuelto = panel.find('form.compras-oferta-rp');
+                if (datos && datos.tagName == 'FORM' && formularioDevuelto.length
+                        && formularioDevuelto.find('input[name="<portlet:namespace />id_prestador"]').val()
+                                == jQuery(datos).find('input[name="<portlet:namespace />id_prestador"]').val()) {
+                    var archivo = jQuery(datos).find('input[type="file"]').get(0);
+                    if (archivo && archivo.value) {
+                        formularioDevuelto.find('input[type="file"]').replaceWith(archivo);
+                    }
+                }
+                if (recibo && !panel.find('.compras-oferta-guardada').length) {
+                    panel.prepend(jQuery('<div class="portlet-msg-success compras-oferta-guardada" role="status"></div>').text(recibo));
+                }
+                contenido.empty().append(panel);
+                boton.disabled = false;
+                panel.find('select.compras-proveedor-oferta').each(function() {
+                    this.indiceCargado = this.selectedIndex;
+                    jQuery(this).change(function() {
+                        if (boton.disabled) { this.selectedIndex = this.indiceCargado; return; }
+                        cargar(this.value || url, null, !this.value);
+                    });
+                });
+                panel.find('.compras-volver-comparativa').click(function() {
+                    cargar(url, null, true);
+                });
+                panel.find('select.compras-estado-oferta').each(function() {
+                    var estado = this;
+                    function habilitarImportes() {
+                        jQuery(estado).parents('tr').eq(0).find('input[type="text"]').each(function() {
+                            this.disabled = estado.value != 'COTIZADO';
+                            this.required = !this.disabled;
+                        });
+                    }
+                    jQuery(estado).change(habilitarImportes);
+                    habilitarImportes();
+                });
+                function actualizarTotal() { <portlet:namespace />calcularTotalPresupuesto(panel); }
+                formularioDevuelto.find('input[type="text"], select.compras-estado-oferta')
+                        .bind('input keyup change', actualizarTotal);
+                actualizarTotal();
+                formularioDevuelto.submit(function() {
+                    if (boton.disabled || this.presupuestoEnviado) { return false; }
+                    this.presupuestoEnviado = true;
+                    jQuery(this).find(':submit').attr('disabled', 'disabled');
+                    if (!window.FormData) { return true; }
+                    cargar(this.action, this, true);
+                    return false;
+                });
+                var apertura = panel.find('#<portlet:namespace />abrirComparativaForm');
+                if (generarSiFalta && apertura.length) {
+                    cargar(apertura.get(0).action, apertura.serialize(), false, panel.find('.compras-oferta-guardada').text());
+                }
+            }
+            if (datos && datos.tagName == 'FORM') {
+                var envio = new XMLHttpRequest();
+                envio.open('POST', urlComparativa, true);
+                envio.onload = function() {
+                    if (envio.status >= 200 && envio.status < 300) { mostrar(envio.responseText); }
+                    else { informarError(); }
+                };
+                envio.onerror = informarError;
+                envio.onabort = informarError;
+                envio.ontimeout = informarError;
+                envio.timeout = 120000;
+                try { envio.send(new FormData(datos)); }
+                catch (errorEnvio) { informarError(); }
+            } else {
+                jQuery.ajax({
+                    type: datos == null ? 'GET' : 'POST',
+                    url: urlComparativa,
+                    data: datos,
+                    success: mostrar,
+                    error: informarError
+                });
+            }
+        }
+        cargar(url, null, true);
         return false;
     }
 

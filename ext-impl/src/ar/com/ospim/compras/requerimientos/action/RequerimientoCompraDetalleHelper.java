@@ -287,13 +287,37 @@ public class RequerimientoCompraDetalleHelper {
     public void corregirItemDesdeRequest(
             ActionRequest request,
             String usuario) throws Exception {
+        corregirItemDesdeRequest(request, usuario, false);
+    }
+
+    public void corregirItemDesdeRequest(ActionRequest request, String usuario, boolean sustituir) throws Exception {
         RequerimientoCompraDetalle detalle = new RequerimientoCompraDetalle();
         detalle.setId(Integer.valueOf(getIdDetalleFromRequest(request)));
         detalle.setIdRequerimientoCompra(getIdRequerimientoCompraFromRequest(request));
         cargarDetalleTecnicoDesdeRequest(request, "", "Detalle", detalle);
         detalle.setCantidad(parseCantidadDesdeRequest(
                 request, "cantidad", "Detalle - Cantidad"));
-        requerimientoHelper.corregirItem(detalle, usuario);
+        if (sustituir) {
+            int idAnterior = detalle.getIdInt();
+            if (idAnterior <= 0) {
+                throw new IllegalArgumentException("Debe seleccionar el renglon que se sustituye.");
+            }
+            int prestacionAnterior = parseEnteroConDefault(request, "prestacion_anterior", "Prestacion anterior", -1);
+            int cantidadAnterior = parseEnteroConDefault(request, "cantidad_anterior", "Cantidad anterior", -1);
+            requerimientoHelper.guardarDetalle(detalle, usuario, idAnterior, prestacionAnterior, cantidadAnterior,
+                    getParametroTrim(request, "motivo_sustitucion"));
+        } else {
+            requerimientoHelper.corregirItem(detalle, usuario);
+        }
+    }
+
+    public void guardarAltaRenglonCotizacion(ActionRequest request, int id, boolean restaurar,
+            String usuario) throws Exception {
+        int idBaja = restaurar ? getIdDetalleFromRequest(request) : 0;
+        if (restaurar && idBaja <= 0) throw new IllegalArgumentException("Seleccione el renglon dado de baja.");
+        RequerimientoCompraDetalle detalle = restaurar ? null : getDetalleFromRequest(request);
+        requerimientoHelper.guardarAltaRenglonCotizacion(id, detalle, idBaja,
+                getParametroTrim(request, "motivo_alta_detalle"), getParametroTrim(request, "revision_alta_detalle"), usuario);
     }
 
     public void guardarDetalleDesdeRequest(

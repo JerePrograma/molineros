@@ -1,0 +1,174 @@
+<%@ page import="ar.com.ospim.compras.requerimientos.beans.CambioAdjudicadoCompra" %>
+<%
+int cambioIdReq = ParamUtil.getInteger(renderRequest, "id_requerimiento_compra");
+long cambioRecibo = ParamUtil.getLong(renderRequest, "recibo_cambio_adjudicado");
+int cambioIdHistoria = ParamUtil.getInteger(renderRequest, "detalle_cambio_adjudicado");
+CambioAdjudicadoCompra cambioHistorico = null;
+CambioAdjudicadoCompra cambioVista = (CambioAdjudicadoCompra)renderRequest.getAttribute("cambioAdjudicado");
+List<CambioAdjudicadoCompra> cambiosPrevios =
+        (List<CambioAdjudicadoCompra>)renderRequest.getAttribute("cambiosAdjudicado");
+LiferayPortletURL cambioHistoriaURL = (LiferayPortletURL)renderResponse.createRenderURL();
+cambioHistoriaURL.setEscapeXml(false);
+cambioHistoriaURL.setWindowState(rectificacionPopup ? LiferayWindowState.EXCLUSIVE : WindowState.MAXIMIZED);
+if (rectificacionPopup) cambioHistoriaURL.setParameter("rectificacion_popup", "1");
+cambioHistoriaURL.setParameter("struts_action", "/compras/comparativa");
+cambioHistoriaURL.setParameter("id_requerimiento_compra", String.valueOf(cambioIdReq));
+cambioHistoriaURL.setParameter("cambio_adjudicado", "1");
+Map<Integer,String> cambioCandidatos = (Map<Integer,String>)renderRequest.getAttribute("candidatosAdjudicado");
+LiferayPortletURL cambioFichaURL = (LiferayPortletURL)renderResponse.createRenderURL();
+cambioFichaURL.setEscapeXml(false);
+cambioFichaURL.setWindowState(WindowState.MAXIMIZED);
+cambioFichaURL.setParameter("struts_action", "/compras/ver_requerimiento");
+cambioFichaURL.setParameter("id_requerimiento_compra", String.valueOf(cambioIdReq));
+LiferayPortletURL cambioVistaURL = (LiferayPortletURL)renderResponse.createRenderURL();
+cambioVistaURL.setEscapeXml(false);
+cambioVistaURL.setWindowState(rectificacionPopup ? LiferayWindowState.EXCLUSIVE : WindowState.MAXIMIZED);
+if (rectificacionPopup) cambioVistaURL.setParameter("rectificacion_popup", "1");
+cambioVistaURL.setParameter("struts_action", "/compras/comparativa");
+cambioVistaURL.setParameter("id_requerimiento_compra", String.valueOf(cambioIdReq));
+cambioVistaURL.setParameter("cambio_adjudicado", "1");
+%>
+<% if (!rectificacionPopup) { %><h3>Rectificar adjudicaci&oacute;n del requerimiento <%= cambioIdReq %></h3><% } %>
+<% if (comparativaError != null) { %>
+    <div class="portlet-msg-error"><%= HtmlUtil.escape(comparativaError) %></div>
+<% } %>
+<% if (comparativaReq != null) { %>
+    <fieldset class="block-labels"><legend>Adjudicaci&oacute;n vigente</legend>
+    <table class="lfr-table compras-campos-rectificacion"><tr><td>Estado:</td><td><strong><%= HtmlUtil.escape(comparativaReq.getEstadoDescripcionVisible()) %></strong></td></tr><tr><td>Prestador:</td><td><strong><%= comparativaReq.getIdPrestadorAdjudicadoInt() > 0
+                ? HtmlUtil.escape(comparativaReq.getPrestadorAdjudicadoVisible()) : "Sin identificar" %></strong></td></tr></table></fieldset>
+<% } %>
+<% if (cambiosPrevios != null && !cambiosPrevios.isEmpty()) { %>
+    <p><a href="#" class="compras-rectificacion-historial" aria-expanded="false">Consultar cambios de adjudicaci&oacute;n</a></p>
+    <fieldset class="block-labels compras-historial-rectificacion" style="display:none;">
+        <legend>Cambios de adjudicaci&oacute;n</legend>
+        <table class="lfr-table">
+            <thead><tr><th>Solicitud</th><th>Fecha y usuario</th><th>Anterior</th><th>Propuesto</th>
+                <th>Motivo</th><th>Situaci&oacute;n y efectos</th></tr></thead>
+            <tbody>
+            <% for (CambioAdjudicadoCompra previo : cambiosPrevios) {
+                if (previo.getIdSolicitud() == cambioIdHistoria) cambioHistorico = previo;
+                cambioHistoriaURL.setParameter("detalle_cambio_adjudicado", String.valueOf(previo.getIdSolicitud()));
+                cambioVistaURL.setParameter("prestador_propuesto", String.valueOf(previo.getIdNuevo())); %>
+                <tr>
+                    <td><a class="compras-rectificacion-enlace" href="<%= HtmlUtil.escape(cambioHistoriaURL.toString()) %>">Ver solicitud #<%= previo.getIdSolicitud() %></a>
+                        <% if (previo.getIdSolicitud() == cambioRecibo) { %><strong>Registrada</strong><% } %></td>
+                    <td><%= valorComparativa(null, "", previo.getFecha()) %><br /><%= valorComparativa(null, "", previo.getUsuario()) %></td>
+                    <td><%= valorComparativa(null, "", previo.getProveedorAnterior()) %><br /><%= WebKeysCompras.formatearImporte(previo.getTotalAnterior()) %></td>
+                    <td><%= valorComparativa(null, "", previo.getProveedorNuevo()) %><br /><%= WebKeysCompras.formatearImporte(previo.getTotalNuevo()) %></td>
+                    <td><%= valorComparativa(null, "", previo.getMotivo()) %></td>
+                    <td><strong><%= valorComparativa(null, "", previo.getSituacion()) %></strong><br /><%= valorComparativa(null, "", previo.getConsecuencia()) %>
+                        <% if (previo.getIdOrdenNueva() > 0) { %> OC nueva #<%= previo.getIdOrdenNueva() %>.<% } %>
+                        <% if ("APLICADA".equals(previo.getSituacion()) && previo.getIdOrdenAnterior() > 0
+                                && previo.getIdOrdenNueva() > 0 && Boolean.TRUE.equals(renderRequest.getAttribute("cambioPuedeReimprimir"))) { %>
+                            <br /><a href="/pdfservlet/?accion=ordenCompra&amp;id_requerimiento=<%= cambioIdReq %>&amp;id_orden_compra=<%= previo.getIdOrdenAnterior() %>&amp;sustituida=true">PDF original de la OC sustituida #<%= previo.getIdOrdenAnterior() %></a>
+                        <% } %>
+                        <% if (previo.getFechaResolucion() != null) { %>
+                            <br />Resoluci&oacute;n: <%= valorComparativa(null, "", previo.getFechaResolucion()) %>,
+                            <%= valorComparativa(null, "", previo.getUsuarioResolucion()) %>. <%= valorComparativa(null, "", previo.getMotivoResolucion()) %>
+                        <% } %>
+                        <% if ("PENDIENTE".equals(previo.getSituacion())) { %>
+                            <br />&Aacute;rea a cargo: <%= valorComparativa(null, "", previo.getAreaPendiente()) %>.
+                            <br /><a class="compras-rectificacion-enlace" href="<%= HtmlUtil.escape(cambioVistaURL.toString()) %>">Revisar y retomar solicitud</a>
+                        <% } %>
+                    </td>
+                </tr>
+            <% } %>
+            </tbody>
+        </table>
+    </fieldset>
+<% } %>
+<% if (cambioCandidatos != null) { %>
+    <fieldset class="block-labels">
+        <legend>Ofertas del expediente</legend>
+        <% if (cambioCandidatos.isEmpty()) { %>
+            <p>Cargue un presupuesto en PDF desde Gestionar cotizaciones.</p>
+        <% } else { %>
+            <table class="lfr-table taglib-search-iterator">
+                <thead><tr><th scope="col">Prestador</th><th scope="col">Acciones</th></tr></thead>
+                <tbody>
+                <% for (Map.Entry<Integer,String> candidato : cambioCandidatos.entrySet()) {
+                    cambioVistaURL.setParameter("prestador_propuesto", String.valueOf(candidato.getKey())); %>
+                    <tr>
+                        <td><%= valorComparativa(null, "", candidato.getValue()) %></td>
+                        <td><a class="compras-rectificacion-enlace" href="<%= HtmlUtil.escape(cambioVistaURL.toString()) %>">Revisar oferta</a></td>
+                    </tr>
+                <% } %>
+                </tbody>
+            </table>
+        <% } %>
+    </fieldset>
+<% } %>
+<% CambioAdjudicadoCompra cambioComparado = cambioVista != null ? cambioVista : cambioHistorico;
+if (cambioComparado != null) {
+    Map<Integer,RequerimientoCompraDetalle> cambioAnteriores = new java.util.HashMap<Integer,RequerimientoCompraDetalle>();
+    for (RequerimientoCompraDetalle renglon : cambioComparado.getDetallesAnteriores()) cambioAnteriores.put(renglon.getId(), renglon);
+%>
+    <fieldset class="block-labels">
+        <legend><%= cambioVista != null ? "Vista previa del cambio" : "Detalle registrado en la solicitud #" + cambioHistorico.getIdSolicitud() %></legend>
+        <p>De <strong><%= valorComparativa(null, "", cambioComparado.getProveedorAnterior()) %></strong>
+            a <strong><%= valorComparativa(null, "", cambioComparado.getProveedorNuevo()) %></strong>.
+            Presupuesto #<%= cambioComparado.getIdPresupuesto() %>.</p>
+        <table class="lfr-table">
+            <thead><tr><th rowspan="2">Rengl&oacute;n</th><th colspan="3">Adjudicaci&oacute;n vigente</th><th colspan="3">Oferta propuesta</th></tr>
+                <tr><th>Cantidad</th><th>Unitario</th><th>Total</th><th>Cantidad</th><th>Unitario</th><th>Total</th></tr></thead>
+            <tbody>
+            <% for (RequerimientoCompraDetalle propuesto : cambioComparado.getDetallesNuevos()) {
+                RequerimientoCompraDetalle anterior = cambioAnteriores.get(propuesto.getId()); %>
+                <tr><td><%= valorComparativa(null, "", propuesto.getCodigoItemVisible()) %> <%= valorComparativa(null, "", propuesto.getDescripcionItemVisible()) %></td>
+                    <% if (anterior != null && anterior.getCantidadInt() > 0) { %>
+                        <td><%= anterior.getCantidadInt() %></td><td><%= anterior.getPrecioUnitarioEstimadoString() %></td><td><%= anterior.getPrecioTotalEstimadoString() %></td>
+                    <% } else { %><td colspan="3">Omitido</td><% } %>
+                    <% if (propuesto.getCantidadInt() > 0) { %>
+                        <td><%= propuesto.getCantidadInt() %></td><td><%= propuesto.getPrecioUnitarioEstimadoString() %></td><td><%= propuesto.getPrecioTotalEstimadoString() %></td>
+                    <% } else { %><td colspan="3">Omitido</td><% } %>
+                </tr>
+            <% } %>
+            </tbody>
+        </table>
+        <table class="lfr-table">
+            <thead><tr><th>Importes</th><th>Adjudicaci&oacute;n vigente</th><th>Oferta propuesta</th></tr></thead>
+            <tbody>
+                <tr><td>Subtotal neto</td><td><%= WebKeysCompras.formatearImporte(cambioComparado.getTotalAnterior()) %></td><td><%= WebKeysCompras.formatearImporte(cambioComparado.getTotalNuevo()) %></td></tr>
+                <tr><td>IVA</td><td><%= WebKeysCompras.formatearImporte(cambioComparado.getIvaAnterior()) %></td><td><%= WebKeysCompras.formatearImporte(cambioComparado.getIvaNuevo()) %></td></tr>
+                <tr><td>IIBB</td><td><%= WebKeysCompras.formatearImporte(cambioComparado.getIibbAnterior()) %></td><td><%= WebKeysCompras.formatearImporte(cambioComparado.getIibbNuevo()) %></td></tr>
+                <tr><td>Total del presupuesto</td><td><%= WebKeysCompras.formatearImporte(cambioComparado.getTotalDocumentalAnterior()) %></td><td><%= WebKeysCompras.formatearImporte(cambioComparado.getTotalDocumentalNuevo()) %></td></tr>
+            </tbody>
+        </table>
+        <% if (cambioComparado.getIdRp() > 0) { %><p>Reclamo Prestacional #<%= cambioComparado.getIdRp() %>.</p><% } %>
+        <% if (cambioComparado.getIdOrdenAnterior() > 0) { %><p>Orden de Compra #<%= cambioComparado.getIdOrdenAnterior() %>.</p><% } %>
+        <p><strong>Efectos del cambio</strong><br /><%= valorComparativa(null, "", cambioComparado.getConsecuencia()) %></p>
+        <% if (cambioVista != null && "PENDIENTE".equals(cambioVista.getSituacion())) { %>
+            <p class="portlet-msg-info">La solicitud quedar&aacute; pendiente de <strong><%= valorComparativa(null, "", cambioVista.getAreaPendiente()) %></strong>. El adjudicatario vigente se conserva hasta que se resuelva la rectificaci&oacute;n.</p>
+        <% } %>
+    </fieldset>
+<% } %>
+<% if (cambioVista != null) { %>
+    <%
+    LiferayPortletURL cambioConfirmarURL = (LiferayPortletURL)renderResponse.createActionURL();
+    cambioConfirmarURL.setEscapeXml(false);
+    cambioConfirmarURL.setWindowState(rectificacionPopup ? LiferayWindowState.EXCLUSIVE : WindowState.MAXIMIZED);
+    if (rectificacionPopup) cambioConfirmarURL.setParameter("rectificacion_popup", "1");
+    cambioConfirmarURL.setParameter("struts_action", "/compras/comparativa");
+    String cambioMotivo = (String)renderRequest.getAttribute("motivoCambioAdjudicado");
+    %>
+    <form action="<%= HtmlUtil.escape(cambioConfirmarURL.toString()) %>" method="post"
+          onsubmit="if (!<%= rectificacionPopup %>) this.elements['<portlet:namespace />aplicarCambio'].disabled=true;">
+        <fieldset class="block-labels">
+            <legend>Confirmar rectificaci&oacute;n</legend>
+            <input type="hidden" name="<portlet:namespace />cmd" value="CONFIRMAR_CAMBIO_ADJUDICADO" />
+            <input type="hidden" name="<portlet:namespace />id_requerimiento_compra" value="<%= cambioIdReq %>" />
+            <input type="hidden" name="<portlet:namespace />prestador_propuesto" value="<%= cambioVista.getIdNuevo() %>" />
+            <input type="hidden" name="<portlet:namespace />revision_adjudicado" value="<%= HtmlUtil.escape(cambioVista.getRevision()) %>" />
+            <input type="hidden" name="<portlet:namespace />compras_save_token" value="<%= HtmlUtil.escape((String)renderRequest.getAttribute("tokenCambioAdjudicado")) %>" />
+            <table class="lfr-table compras-campos-rectificacion"><tr><td><label for="<portlet:namespace />motivoAdjudicado">Motivo:</label></td><td>
+            <textarea id="<portlet:namespace />motivoAdjudicado" name="<portlet:namespace />motivo_adjudicado" rows="3" cols="72" maxlength="500" required="required"><%= HtmlUtil.escape(cambioMotivo == null ? "" : cambioMotivo) %></textarea></td></tr></table>
+            <p class="compras-confirmacion"><label><input type="checkbox" name="<portlet:namespace />confirmar_adjudicado" value="SI" required="required" />
+                Confirmo el adjudicatario, los importes y los efectos detallados.</label></p>
+            <input type="submit" name="<portlet:namespace />aplicarCambio" value="<%= "PENDIENTE".equals(cambioVista.getSituacion()) ? "Registrar solicitud pendiente" : "Confirmar rectificaci&oacute;n" %>" />
+        </fieldset>
+    </form>
+<% } %>
+<div class="compras-rectificacion-botones">
+<% if (rectificacionPopup) { %><input type="button" class="compras-rectificacion-cerrar" value="Cerrar" />
+<% } else { %><input type="button" value="Volver" onclick="window.location.href='<%= HtmlUtil.escape(cambioFichaURL.toString()) %>';" /><% } %>
+</div>

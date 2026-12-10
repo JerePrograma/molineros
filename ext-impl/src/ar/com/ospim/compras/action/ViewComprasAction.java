@@ -268,6 +268,7 @@ public class ViewComprasAction extends PortletAction {
         request.setAttribute("comprasOrdenesHaySiguiente", Boolean.FALSE);
         try {
             Integer idOrden = getEnteroOrdenes(request, "id_orden_compra", "Numero OC", false);
+            Integer idRp = getEnteroOrdenes(request, "id_reclamo_prestacional", "Numero RP", false);
             Integer idSector = getEnteroOrdenes(request, "id_sector_oc", "Sector", true);
             Date desde = getFechaOrdenes(request, "fechaAltaOCDesde", "fecha de alta OC desde");
             Date hasta = getFechaOrdenes(request, "fechaAltaOCHasta", "fecha de alta OC hasta");
@@ -283,12 +284,12 @@ public class ViewComprasAction extends PortletAction {
             }
             List<RequerimientoCompraOrden> ordenes = RequerimientoCompraOrdenServiceUtil.buscarEmitidas(
                     idOrden, desde, hasta, idSector, ConfiguracionComprasHelper.getEstadoOrdenCompra(),
-                    (int) inicio, porPagina + 1);
+                    (int) inicio, porPagina + 1, idRp);
             if (pagina > 1 && ordenes.isEmpty()) {
                 pagina = 1;
                 ordenes = RequerimientoCompraOrdenServiceUtil.buscarEmitidas(
                         idOrden, desde, hasta, idSector, ConfiguracionComprasHelper.getEstadoOrdenCompra(),
-                        0, porPagina + 1);
+                        0, porPagina + 1, idRp);
             }
             boolean haySiguiente = ordenes.size() > porPagina;
             if (haySiguiente) {

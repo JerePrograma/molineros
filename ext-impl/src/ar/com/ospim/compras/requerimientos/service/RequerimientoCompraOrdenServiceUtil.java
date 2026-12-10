@@ -28,6 +28,13 @@ public class RequerimientoCompraOrdenServiceUtil {
                 idSector, estadoOrdenCompra, inicio, cantidad);
     }
 
+    public static List<RequerimientoCompraOrden> buscarEmitidas(Integer idOrdenCompra,
+            Date fechaAltaDesde, Date fechaAltaHasta, Integer idSector,
+            int estadoOrdenCompra, int inicio, int cantidad, Integer idReclamoPrestacional) throws Exception {
+        return service.buscarEmitidas(idOrdenCompra, fechaAltaDesde, fechaAltaHasta,
+                idSector, estadoOrdenCompra, inicio, cantidad, idReclamoPrestacional);
+    }
+
     public static RequerimientoCompraOrdenSuministro obtenerSuministro(int idOrdenCompra)
             throws Exception {
         return service.obtenerSuministro(idOrdenCompra);
@@ -52,9 +59,57 @@ public class RequerimientoCompraOrdenServiceUtil {
         return new RequerimientoCompraOrdenHelper().actualizar(orden, usuario);
     }
     public static Transaccion abrirTransaccion() throws Exception {return new Transaccion(service.abrirTransaccion());}
+    static Transaccion usarTransaccion(java.sql.Connection con) {
+        return new Transaccion(service.usarTransaccion(con));
+    }
+
+    public static byte[] pdfOrdenSustituida(int req, int orden) throws Exception {
+        return service.pdfOrdenSustituida(req, orden);
+    }
+
     public static class Transaccion {
+        public void archivarParaSustitucion(int req, int orden, int version, String usuario, String proveedor, byte[] pdf) throws Exception {
+            tx.archivarParaSustitucion(req, orden, version, usuario, proveedor, pdf);
+        }
+
+        public void completarSustitucion(int req, int anterior, int nueva, int presupuesto, String usuario) throws Exception {
+            tx.completarSustitucion(req, anterior, nueva, presupuesto, usuario);
+        }
+
         private final RequerimientoCompraOrdenServiceImpl.Transaccion tx;
         private Transaccion(RequerimientoCompraOrdenServiceImpl.Transaccion tx){this.tx=tx;}
+        public Map<String, String> preparacionOrdenExterna(int req, int numero) throws Exception {
+            return tx.preparacionOrdenExterna(req, numero);
+        }
+        public long prepararOrdenExterna(int req, int numero, int rp, java.util.Date fecha, String documento, String huella,
+                String condiciones, String seguimiento, String renglones, java.math.BigDecimal total, long carpeta,
+                String nombre, String version, String usuario, String motivo) throws Exception {
+            return tx.prepararOrdenExterna(req, numero, rp, fecha, documento, huella, condiciones, seguimiento,
+                    renglones, total, carpeta, nombre, version, usuario, motivo);
+        }
+        public long cambiarPreparacionOrdenExterna(long id, int req, String operacion, String huella,
+                String condiciones, String usuario, String motivo) throws Exception {
+            return tx.cambiarPreparacionOrdenExterna(id, req, operacion, huella, condiciones, usuario, motivo);
+        }
+        public void autorizarPreparacion(int req, int autorizado, String usuario) throws Exception {
+            tx.autorizarPreparacion(req, autorizado, usuario);
+        }
+        public List<Map<String, String>> historialPreparacionesOrdenExterna(int numero) throws Exception {
+            return tx.historialPreparacionesOrdenExterna(numero);
+        }
+
+        public Map<String,String> referenciaOrdenExterna(int numero) throws Exception {
+            return tx.referenciaOrdenExterna(numero);
+        }
+        public int consultarOrdenExterna(int numero, String huella) throws Exception {
+            return tx.consultarOrdenExterna(numero, huella);
+        }
+        public List<String> renglonesRpExterna(int req, int rp, int prestador) throws Exception {
+            return tx.renglonesRpExterna(req, rp, prestador);
+        }
+        public int registrarOrdenExterna(int numero, int orden, int rp, String documento, String huella, String usuario, String revision) throws Exception {
+            return tx.registrarOrdenExterna(numero, orden, rp, documento, huella, usuario, revision);
+        }
         public RequerimientoCompra bloquearYObtenerRequerimiento(int id)throws Exception{return tx.bloquearYObtenerRequerimiento(id);}
         public String getConfiguracionCompra(String clave)throws Exception{return tx.getConfiguracionCompra(clave);}
         public Map<String,Object> obtenerSector(int id)throws Exception{return tx.obtenerSector(id);}
@@ -69,6 +124,10 @@ public class RequerimientoCompraOrdenServiceUtil {
         }
         public List<RequerimientoCompraPresupuesto> listarDocumentos(int id,int tipo)throws Exception{return tx.listarDocumentos(id,tipo);}
         public List<RequerimientoCompraPresupuesto> listarOrdenesMedicas(int id)throws Exception{return tx.listarOrdenesMedicas(id);}
+        public String getOfertaAplicada(int id, int prestador) throws Exception {
+            return tx.getOfertaAplicada(id, prestador);
+        }
+
         public List<RequerimientoCompraComparativa> listarComparativas(int id,int prestador)throws Exception{return tx.listarComparativas(id,prestador);}
         public List<ar.com.ospim.global.beans.Empresa> buscarEmpresa(String cuit,String sucursal)throws Exception{return tx.buscarEmpresa(cuit,sucursal);}
         public int obtenerRequerimientoOrigenOrden(int id)throws Exception{return tx.obtenerRequerimientoOrigenOrden(id);}

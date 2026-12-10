@@ -900,3 +900,5 @@ Efectos secundarios:
 
 <%@ include file="/html/portlet/compras/requerimientos/partials/requerimiento_compra_scripts_contacto_afiliado_componente.jsp" %>
 </script>
+
+<%@ include file="/html/portlet/compras/requerimientos/partials/requerimiento_compra_rectificacion_scripts.jspf" %>

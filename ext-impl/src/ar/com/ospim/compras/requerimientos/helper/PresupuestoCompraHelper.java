@@ -17,6 +17,11 @@ import com.liferay.documentlibrary.FileSizeException;
 import com.liferay.portal.kernel.log.Log;
 import com.liferay.portal.kernel.log.LogFactoryUtil;
 import com.liferay.portal.service.ServiceContext;
+import com.liferay.portal.theme.ThemeDisplay;
+import com.liferay.portal.security.permission.ActionKeys;
+import com.liferay.portlet.documentlibrary.service.DLFolderLocalServiceUtil;
+import com.liferay.portlet.documentlibrary.service.permission.DLFileEntryPermission;
+import ar.com.ospim.compras.requerimientos.documentos.DocumentoComprasCreado;
 import com.liferay.portlet.documentlibrary.model.DLFileEntry;
 import com.liferay.portlet.documentlibrary.model.DLFolder;
 import com.liferay.portlet.documentlibrary.service.DLFileEntryLocalServiceUtil;
@@ -56,6 +61,314 @@ public final class PresupuestoCompraHelper {
         RequerimientoCompra actual = BusquedaRequerimientoCompraServiceUtil.getRequerimientoCompra(id);
         return actual != null && actual.isActivo()
                 && actual.esSectorSinCotizacionPrestador() && actual.puedeAdministrarPresupuestos();
+    }
+
+    private static final String MARCA_PRESUPUESTO_RP = "RECUP-RP-";
+
+    private static void validarActorRecuperacion(ThemeDisplay tema) {
+        if (tema == null || !tema.isSignedIn() || tema.getUser() == null || tema.getUser().isDefaultUser()
+                || tema.getUserId() <= 0 || tema.getUserId() != tema.getUser().getUserId()
+                || tema.getCompanyId() != tema.getUser().getCompanyId() || tema.getScopeGroupId() <= 0
+                || tema.getPermissionChecker() == null || tema.getPermissionChecker().getUserId() != tema.getUserId()
+                || !EditarRequerimientoCompraHelper.puedeRepararExpediente(tema.getUser())) {
+            throw new IllegalArgumentException("Se requiere un usuario ABM de Compras autenticado.");
+        }
+    }
+
+    public List<PrestadorCotizacion> prestadoresParaRecuperar(int id, int rp, ThemeDisplay tema) throws Exception {
+        validarActorRecuperacion(tema);
+        if (id <= 0 || rp <= 0 || EditarRequerimientoCompraHelper.tieneComparativaArchivada(id, rp, tema.getScopeGroupId())) {
+            return java.util.Collections.emptyList();
+        }
+        EditarRequerimientoCompraServiceUtil.Transaccion tx = EditarRequerimientoCompraServiceUtil.abrirTransaccion();
+        try {
+            return tx.prestadoresRecuperacionPresupuestoRp(id, rp);
+        } finally {
+            tx.cerrar();
+        }
+    }
+
+    public List<String> fuentesPresupuestosRecuperados(int id, ThemeDisplay tema) throws Exception {
+        validarActorRecuperacion(tema);
+        List<String> notas = new ArrayList<String>();
+        String prefijo = WebKeysCompras.getPrefijoDocumentoRequerimientoCompra(id) + MARCA_PRESUPUESTO_RP;
+        for (RequerimientoCompraPresupuesto p : BusquedaRequerimientoCompraServiceUtil.listarPresupuestos(id)) {
+            if (!p.isActivo() || !p.isPresupuestoPrestador() || p.getTitulo() == null || !p.getTitulo().startsWith(prefijo)) continue;
+            DLFileEntry entrada = DLFileEntryLocalServiceUtil.getDLFileEntry(p.getDlFileEntryId().longValue());
+            validarDocumentoAsociado(p, entrada);
+            comprobarVistaRecuperacion(tema, entrada);
+            String shaVigente = huellaPdf(DocumentoLibraryComprasHelper.leerContenidoDocumentLibrary(entrada));
+            if (!p.getTitulo().endsWith("-" + shaVigente) || !entrada.getDescription().endsWith("SHA-256 " + shaVigente)) {
+                throw new IllegalArgumentException("La fuente recuperada cambio. Concilie el presupuesto " + p.getIdRequerimientoPresupuesto() + ".");
+            }
+            notas.add("Presupuesto " + p.getIdRequerimientoPresupuesto() + " - " + entrada.getDescription());
+        }
+        return notas;
+    }
+
+    private static void comprobarVistaRecuperacion(ThemeDisplay tema, DLFileEntry entrada) throws Exception {
+        if (entrada == null || entrada.getGroupId() != tema.getScopeGroupId() || entrada.getCompanyId() != tema.getCompanyId()) {
+            throw new IllegalArgumentException("El original no pertenece al sitio de Compras.");
+        }
+        DLFileEntryPermission.check(tema.getPermissionChecker(), entrada.getFolderId(), entrada.getName(), ActionKeys.VIEW);
+    }
+
+    private static String huellaPdf(byte[] contenido) throws Exception {
+        return new String(org.apache.commons.codec.binary.Hex.encodeHex(java.security.MessageDigest.getInstance("SHA-256").digest(contenido)));
+    }
+
+    private static boolean existeCopiaRecuperada(long carpeta, String titulo) throws Exception {
+        try {
+            return DLFileEntryLocalServiceUtil.getFileEntryByTitle(carpeta, titulo + ".pdf") != null;
+        } catch (com.liferay.portlet.documentlibrary.NoSuchFileEntryException ausente) {
+            return false;
+        }
+    }
+
+    private static String verificarOrigenRp(long archivoDl, int rp, byte[] contenido, ThemeDisplay tema) throws Exception {
+        if (archivoDl == 0) return "Fuente declarada por el operador";
+        DLFileEntry entrada = DLFileEntryLocalServiceUtil.getDLFileEntry(archivoDl);
+        comprobarVistaRecuperacion(tema, entrada);
+        DLFolder carpeta = DLFolderLocalServiceUtil.getFolder(tema.getScopeGroupId(),
+                WebKeysCompras.DOCUMENT_LIBRARY_PARENT_FOLDER_ID_COMPRAS, "ReclamosPrestacionales");
+        String titulo = entrada.getTitle();
+        if (entrada.getFolderId() != carpeta.getFolderId() || titulo == null || !titulo.startsWith(rp + "-")
+                || titulo.indexOf("-ComparativaCompra_") >= 0 || WebKeysCompras.isEmpty(entrada.getUuid())
+                || !".pdf".equals(DocumentoLibraryComprasHelper.obtenerExtensionSeguraDocumento(entrada.getName()))
+                || !java.security.MessageDigest.isEqual(contenido, DocumentoLibraryComprasHelper.leerContenidoDocumentLibrary(entrada))) {
+            throw new IllegalArgumentException("La entrada de Archivos del RP no coincide con el PDF comercial seleccionado.");
+        }
+        return "Archivos del RP, DL " + entrada.getFileEntryId() + ", UUID " + entrada.getUuid() + ", v" + entrada.getVersion();
+    }
+
+    static final class ArchivoOfertaRp {
+        private final File archivo;
+        private final String nombre;
+        private byte[] contenido;
+        private String descripcion;
+        private boolean altaIniciada;
+        private DocumentoPresupuestoCreado creado;
+
+        ArchivoOfertaRp(File archivo, String nombre) {
+            this.archivo = archivo;
+            this.nombre = nombre;
+        }
+
+        void compensar(Exception fallo, int id) throws Exception {
+            if (!altaIniciada) return;
+            if (creado == null) {
+                throw new Exception("No se pudo confirmar el alta del PDF. Revise los archivos antes de reintentar.", fallo);
+            }
+            DocumentoComprasCreado documento = new DocumentoComprasCreado(creado.getGroupId(), creado.getFolderId(),
+                    creado.getFileEntryId(), creado.getUuid(), creado.getNombre(), creado.getTitulo(), creado.version);
+            try {
+                DocumentoLibraryComprasHelper.compensarComparativaRecuperada(documento, descripcion, contenido);
+            } catch (Exception compensacion) {
+                _log.error("No se pudo conciliar el PDF del presupuesto. compra=" + id + ", DL=" + creado.getFileEntryId(), compensacion);
+                throw new Exception("No se pudo confirmar el retiro de la copia. Revise los archivos antes de reintentar.", fallo);
+            }
+        }
+    }
+
+    int guardarArchivoOfertaRp(EditarRequerimientoCompraServiceUtil.Transaccion tx, int id, int rp,
+            RequerimientoCompraComparativa oferta, ThemeDisplay tema, ServiceContext servicio, ArchivoOfertaRp copia)
+            throws Exception {
+        validarActorRecuperacion(tema);
+        if (servicio == null || servicio.getUserId() != tema.getUserId() || servicio.getCompanyId() != tema.getCompanyId()
+                || servicio.getScopeGroupId() != tema.getScopeGroupId()) {
+            throw new IllegalArgumentException("No se pudo verificar el sitio para guardar el presupuesto.");
+        }
+        int prestador = oferta.getIdPrestador();
+        RequerimientoCompraPresupuesto anterior = null;
+        for (RequerimientoCompraPresupuesto p : tx.listarPresupuestos(id)) {
+            if (p.isActivo() && Integer.valueOf(prestador).equals(p.getIdPrestador())) {
+                if (anterior != null) throw new IllegalArgumentException("Hay dos presupuestos activos para este proveedor.");
+                anterior = tx.bloquearDocumento(id, p.getIdRequerimientoPresupuesto().intValue());
+                if (anterior == null || !anterior.isActivo() || !anterior.isPresupuestoPrestador()
+                        || !Integer.valueOf(id).equals(anterior.getIdRequerimiento())
+                        || !Integer.valueOf(prestador).equals(anterior.getIdPrestador())) {
+                    throw new IllegalArgumentException("El presupuesto cambió. Vuelva a abrir la cotización.");
+                }
+            }
+        }
+        boolean reemplazar = !WebKeysCompras.isEmpty(copia.nombre) || (copia.archivo != null && copia.archivo.length() > 0);
+        DLFileEntry previo = null;
+        byte[] contenidoPrevio = null;
+        if (anterior != null) {
+            DocumentoLibraryComprasHelper.validarIdentidadAsociacionDocumento(anterior);
+            previo = DLFileEntryLocalServiceUtil.getDLFileEntry(anterior.getDlFileEntryId().longValue());
+            validarDocumentoAsociado(anterior, previo);
+            comprobarVistaRecuperacion(tema, previo);
+            try {
+                contenidoPrevio = DocumentoLibraryComprasHelper.leerContenidoDocumentLibrary(previo);
+            } catch (com.liferay.documentlibrary.NoSuchFileException ausente) {
+                if (!reemplazar) throw new IllegalArgumentException("El PDF guardado no está disponible. Seleccione su copia.", ausente);
+                _log.info("Reemplazo de presupuesto sin contenido en DL. compra=" + id + ", DL=" + previo.getFileEntryId());
+            }
+        }
+        if (!reemplazar) {
+            if (anterior == null) throw new IllegalArgumentException("Adjunte el PDF del presupuesto de este proveedor.");
+            validarContenidoOfertaRp(contenidoPrevio, anterior.getNombreOriginal(), id);
+            return anterior.getIdRequerimientoPresupuesto().intValue();
+        }
+        if (previo != null) {
+            DLFileEntryPermission.check(tema.getPermissionChecker(), previo.getFolderId(), previo.getName(), ActionKeys.UPDATE);
+        }
+        String nombre = DocumentoLibraryComprasHelper.normalizarNombreArchivoSeguro(copia.nombre);
+        if (copia.archivo == null || !copia.archivo.isFile() || copia.archivo.length() <= 0
+                || copia.archivo.length() > DocumentoLibraryComprasHelper.obtenerMaximoTamanoDocumento()
+                || !".pdf".equals(DocumentoLibraryComprasHelper.obtenerExtensionSeguraDocumento(nombre))) {
+            throw new IllegalArgumentException("Seleccione un archivo PDF de presupuesto dentro del tamaño permitido.");
+        }
+        copia.contenido = java.nio.file.Files.readAllBytes(copia.archivo.toPath());
+        validarContenidoOfertaRp(copia.contenido, nombre, id);
+        if (contenidoPrevio != null && java.security.MessageDigest.isEqual(copia.contenido, contenidoPrevio)) {
+            return anterior.getIdRequerimientoPresupuesto().intValue();
+        }
+        String sha = huellaPdf(copia.contenido);
+        String clave = MARCA_PRESUPUESTO_RP + rp + "-" + prestador + "-" + (previo == null ? 0L : previo.getFileEntryId()) + "-" + sha;
+        String titulo = WebKeysCompras.getPrefijoDocumentoRequerimientoCompra(id) + clave;
+        PrestadorCotizacion proveedor = new PrestadorCotizacion();
+        proveedor.setIdPrestador(prestador);
+        proveedor.setDescripcion(oferta.getPrestador());
+        copia.descripcion = "Presupuesto del requerimiento " + id + ", RP " + rp + ", proveedor " + prestador
+                + ". Archivo: " + nombre + (previo == null ? "" : ". Reemplaza DL " + previo.getFileEntryId() + ", UUID "
+                + previo.getUuid() + ", v" + previo.getVersion()) + ". SHA-256 " + sha;
+        PresupuestoValidado validado = new PresupuestoValidado(copia.archivo, nombre,
+                RequerimientoCompraPresupuesto.TIPO_DOCUMENTO_PRESUPUESTO, proveedor, null,
+                construirNombrePersistido(id, prestador, clave, ".pdf"), titulo, copia.descripcion);
+        DLFolder carpeta = DocumentoLibraryComprasHelper.obtenerOCrearFolderCompras(servicio);
+        com.liferay.portlet.documentlibrary.service.permission.DLFolderPermission.check(
+                tema.getPermissionChecker(), carpeta, ActionKeys.ADD_DOCUMENT);
+        if (existeCopiaRecuperada(carpeta.getFolderId(), titulo)) {
+            throw new IllegalArgumentException("El PDF ya figura en Compras. Revise el presupuesto guardado.");
+        }
+        copia.altaIniciada = true;
+        copia.creado = crearArchivoPresupuesto(tema.getUserId(), carpeta.getFolderId(), validado, servicio);
+        RequerimientoCompraPresupuesto asociacion = prepararAsociacionPresupuesto(id, validado, copia.creado);
+        DLFileEntry nueva = DLFileEntryLocalServiceUtil.getDLFileEntry(copia.creado.getFileEntryId());
+        validarDocumentoAsociado(asociacion, nueva);
+        comprobarVistaRecuperacion(tema, nueva);
+        if (!copia.descripcion.equals(nueva.getDescription()) || !java.security.MessageDigest.isEqual(copia.contenido,
+                DocumentoLibraryComprasHelper.leerContenidoDocumentLibrary(nueva))) {
+            throw new IllegalArgumentException("La copia del PDF no coincide con el archivo seleccionado.");
+        }
+        int presupuesto = anterior == null ? tx.insertarDocumento(asociacion, tema.getUser().getScreenName())
+                : tx.reemplazarPdfPresupuestoRp(rp, anterior, asociacion, tema.getUser().getScreenName());
+        if (presupuesto <= 0) throw new IllegalStateException("No se pudo guardar el PDF del proveedor.");
+        return presupuesto;
+    }
+
+    private void validarContenidoOfertaRp(byte[] contenido, String nombre, int id) throws Exception {
+        try {
+            DocumentoLibraryComprasHelper.validarPdfParaCorreoAutorizacion(contenido, nombre);
+        } catch (Exception fallo) {
+            throw new IllegalArgumentException("No se puede abrir el presupuesto. Seleccione un PDF completo.", fallo);
+        }
+        String motivo = RecuperacionDocumentoComparativaHelper.motivoPresupuestoAjeno(contenido, id);
+        if (motivo != null) throw new IllegalArgumentException(motivo);
+    }
+
+    public void recuperarPresupuestoRp(int id, int rp, PresupuestoEntrada origen, long archivoDl,
+            String referencia, String huella, ServiceContext servicio, ThemeDisplay tema) throws Exception {
+        validarActorRecuperacion(tema);
+        if (servicio == null || servicio.getUserId() != tema.getUserId() || servicio.getCompanyId() != tema.getCompanyId()
+                || servicio.getScopeGroupId() != tema.getScopeGroupId() || id <= 0 || rp <= 0 || archivoDl < 0
+                || origen == null || origen.getIdPrestador() <= 0 || WebKeysCompras.isEmpty(huella)) {
+            throw new IllegalArgumentException("No se pudo verificar el expediente, el proveedor o el sitio.");
+        }
+        referencia = referencia == null ? "" : referencia.trim();
+        if (referencia.length() < 3 || referencia.length() > 160 || referencia.matches("(?s).*[\\p{Cntrl}<>].*")) {
+            throw new IllegalArgumentException("Identifique el origen del presupuesto con una referencia de 3 a 160 caracteres.");
+        }
+        String nombre = DocumentoLibraryComprasHelper.normalizarNombreArchivoSeguro(origen.getNombreOriginal());
+        File archivo = origen.getArchivo();
+        if (archivo == null || !archivo.isFile() || archivo.length() <= 0 || archivo.length() > DocumentoLibraryComprasHelper.obtenerMaximoTamanoDocumento()
+                || !".pdf".equals(DocumentoLibraryComprasHelper.obtenerExtensionSeguraDocumento(nombre))) {
+            throw new IllegalArgumentException("Seleccione un presupuesto PDF individual dentro del tamano permitido.");
+        }
+        byte[] contenido = java.nio.file.Files.readAllBytes(archivo.toPath());
+        try {
+            DocumentoLibraryComprasHelper.validarPdfParaCorreoAutorizacion(contenido, nombre);
+        } catch (Exception e) {
+            throw new IllegalArgumentException("No se pudo abrir el PDF del presupuesto comercial.", e);
+        }
+        String sha = huellaPdf(contenido);
+        EditarRequerimientoCompraServiceUtil.Transaccion tx = EditarRequerimientoCompraServiceUtil.abrirTransaccion();
+        DocumentoPresupuestoCreado creado = null;
+        boolean commitIniciado = false;
+        boolean altaDlIniciada = false;
+        String descripcion = null;
+        try {
+            RequerimientoCompra compra = tx.bloquearReparacionAdjudicadoRp(id);
+            if (compra == null || !compra.isActivo() || compra.esSectorSinCotizacionPrestador()
+                    || compra.getEstado() != ConfiguracionComprasHelper.getEstadoReclamoRP()) {
+                throw new IllegalArgumentException("El requerimiento ya no admite recuperar un presupuesto en RECLAMO.");
+            }
+            if (!huella.equals(tx.getHuellaPreparacionAutorizacion(id))
+                    || EditarRequerimientoCompraHelper.tieneComparativaArchivada(id, rp, tema.getScopeGroupId())) {
+                throw new IllegalArgumentException("El expediente cambio o ya tiene una comparativa. Vuelva a consultar los originales.");
+            }
+            PrestadorCotizacion candidato = null;
+            for (PrestadorCotizacion p : tx.prestadoresRecuperacionPresupuestoRp(id, rp)) {
+                if (p.getIdPrestador() == origen.getIdPrestador()) candidato = p;
+            }
+            if (candidato == null) {
+                throw new IllegalArgumentException("El proveedor no esta habilitado, su presupuesto ya existe o el RP tiene una OC o un aviso.");
+            }
+            String fuente = verificarOrigenRp(archivoDl, rp, contenido, tema);
+            descripcion = "Presupuesto recuperado del requerimiento " + id + ", RP " + rp + ", proveedor "
+                    + candidato.getIdPrestador() + " (" + candidato.getDescripcion() + "). " + fuente + ": " + referencia
+                    + ". SHA-256 " + sha;
+            String clave = MARCA_PRESUPUESTO_RP + rp + "-" + sha;
+            String titulo = WebKeysCompras.getPrefijoDocumentoRequerimientoCompra(id) + clave;
+            PresupuestoValidado validado = new PresupuestoValidado(archivo, nombre, RequerimientoCompraPresupuesto.TIPO_DOCUMENTO_PRESUPUESTO,
+                    candidato, null, construirNombrePersistido(id, candidato.getIdPrestador(), clave, ".pdf"),
+                    titulo, descripcion);
+            DLFolder carpeta = DocumentoLibraryComprasHelper.obtenerOCrearFolderCompras(servicio);
+            if (existeCopiaRecuperada(carpeta.getFolderId(), titulo)) {
+                throw new IllegalArgumentException("Ese PDF ya figura en Compras. Concilie su asociacion antes de reintentar.");
+            }
+            altaDlIniciada = true;
+            creado = crearArchivoPresupuesto(tema.getUserId(), carpeta.getFolderId(), validado, servicio);
+            RequerimientoCompraPresupuesto asociacion = prepararAsociacionPresupuesto(id, validado, creado);
+            DLFileEntry copia = DLFileEntryLocalServiceUtil.getDLFileEntry(creado.getFileEntryId());
+            validarDocumentoAsociado(asociacion, copia);
+            comprobarVistaRecuperacion(tema, copia);
+            if (!descripcion.equals(copia.getDescription()) || !java.security.MessageDigest.isEqual(contenido,
+                    DocumentoLibraryComprasHelper.leerContenidoDocumentLibrary(copia))) {
+                throw new IllegalArgumentException("La copia de Compras no coincide con el original.");
+            }
+            int nuevo = tx.insertarDocumento(asociacion, normalizarUsuario(tema.getUser().getScreenName()));
+            if (nuevo <= 0) throw new IllegalStateException("No se obtuvo ID para la asociacion documental.");
+            commitIniciado = true;
+            tx.commit();
+            _log.info("Presupuesto recuperado. compra=" + id + ", RP=" + rp + ", presupuesto=" + nuevo
+                    + ", proveedor=" + candidato.getIdPrestador() + ", DL=" + creado.getFileEntryId() + ", SHA256=" + sha);
+        } catch (Exception error) {
+            try {
+                tx.rollback();
+            } catch (Exception rollbackError) {
+                _log.error("No se pudo confirmar el rollback del presupuesto recuperado. compra=" + id, rollbackError);
+                throw new IllegalArgumentException("Resultado incierto. Revise el expediente antes de reintentar.", error);
+            }
+            if (commitIniciado || (altaDlIniciada && creado == null)) {
+                throw new IllegalArgumentException("Resultado incierto. Concilie el presupuesto y la entrada de Compras antes de reintentar.", error);
+            }
+            if (creado != null) {
+                DocumentoComprasCreado documento = new DocumentoComprasCreado(creado.getGroupId(), creado.getFolderId(),
+                        creado.getFileEntryId(), creado.getUuid(), creado.getNombre(), creado.getTitulo(), creado.version);
+                try {
+                    DocumentoLibraryComprasHelper.compensarComparativaRecuperada(documento, descripcion, contenido);
+                } catch (Exception fallo) {
+                    _log.error("No se pudo conciliar el archivo recuperado. compra=" + id + ", DL=" + creado.getFileEntryId(), fallo);
+                    throw new IllegalArgumentException("Concilie con Sistemas el documento de Compras antes de reintentar.", error);
+                }
+            }
+            throw error;
+        } finally {
+            tx.cerrar();
+        }
     }
 
     public int guardarPresupuestos(int idRequerimientoCompra,
@@ -160,6 +473,11 @@ public final class PresupuestoCompraHelper {
 
     public static RequerimientoCompraPresupuesto obtenerPresupuestoVisible(int idCompra, int idPresupuesto)
             throws Exception {
+        return obtenerPresupuestoVisible(idCompra, idPresupuesto, 0L);
+    }
+
+    public static RequerimientoCompraPresupuesto obtenerPresupuestoVisible(
+            int idCompra, int idPresupuesto, long sitioHistorial) throws Exception {
         if (idCompra <= 0 || idPresupuesto <= 0) {
             throw new IllegalArgumentException("El presupuesto no esta disponible en este requerimiento.");
         }
@@ -168,12 +486,19 @@ public final class PresupuestoCompraHelper {
             throw new IllegalArgumentException("El presupuesto no esta disponible en este requerimiento.");
         }
         boolean empresa = compra.esSectorSinCotizacionPrestador();
-        RequerimientoCompraPresupuesto presupuesto = empresa
-                ? BusquedaRequerimientoCompraServiceUtil.getCotizacionEmpresa(idPresupuesto, idCompra)
-                : BusquedaRequerimientoCompraServiceUtil.getPresupuesto(idPresupuesto, idCompra);
+        RequerimientoCompraPresupuesto presupuesto;
+        if (sitioHistorial > 0L) {
+            List<RequerimientoCompraPresupuesto> retirados = BusquedaRequerimientoCompraServiceUtil
+                    .listarPresupuestosRetirados(idCompra, empresa, sitioHistorial, idPresupuesto);
+            presupuesto = retirados.size() == 1 ? retirados.get(0) : null;
+        } else {
+            presupuesto = empresa ? BusquedaRequerimientoCompraServiceUtil.getCotizacionEmpresa(idPresupuesto, idCompra)
+                    : BusquedaRequerimientoCompraServiceUtil.getPresupuesto(idPresupuesto, idCompra);
+        }
         int tipo = empresa ? RequerimientoCompraPresupuesto.TIPO_DOCUMENTO_COTIZACION_EMPRESA
                 : RequerimientoCompraPresupuesto.TIPO_DOCUMENTO_PRESUPUESTO;
-        if (presupuesto == null || !presupuesto.isActivo()
+        if (presupuesto == null || presupuesto.isActivo() != (sitioHistorial == 0L)
+                || (sitioHistorial > 0L && !Long.valueOf(sitioHistorial).equals(presupuesto.getDlGroupId()))
                 || !Integer.valueOf(tipo).equals(presupuesto.getTipoDocumento())
                 || !Integer.valueOf(idCompra).equals(presupuesto.getIdRequerimiento())
                 || !Integer.valueOf(idPresupuesto).equals(presupuesto.getIdRequerimientoPresupuesto())) {
@@ -211,7 +536,6 @@ public final class PresupuestoCompraHelper {
         DocumentoLibraryComprasHelper.validarContextoDocumentLibrary(serviceContext);
         EditarRequerimientoCompraServiceUtil.Transaccion tx = null;
         DocumentoPresupuestoCreado documento = null;
-        DLFileEntry archivoAnterior = null;
         boolean commitIniciado = false;
         try {
             tx = EditarRequerimientoCompraServiceUtil.abrirTransaccion();
@@ -235,7 +559,7 @@ public final class PresupuestoCompraHelper {
                 if (anterior.getDlGroupId().longValue() != serviceContext.getScopeGroupId()) {
                     throw new IllegalArgumentException("El presupuesto no pertenece al sitio actual.");
                 }
-                archivoAnterior = DLFileEntryLocalServiceUtil.getDLFileEntry(anterior.getDlFileEntryId().longValue());
+                DLFileEntry archivoAnterior = DLFileEntryLocalServiceUtil.getDLFileEntry(anterior.getDlFileEntryId().longValue());
                 validarDocumentoAsociado(anterior, archivoAnterior);
             }
             boolean archivoNuevo = !WebKeysCompras.isEmpty(entrada.getNombreOriginal())
@@ -285,13 +609,6 @@ public final class PresupuestoCompraHelper {
                 tx.cerrar();
             }
         }
-        if (documento != null && archivoAnterior != null) {
-            try {
-                eliminarArchivoPresupuesto(archivoAnterior.getFolderId(), archivoAnterior.getName());
-            } catch (Exception cleanupError) {
-                throw new Exception("El presupuesto y sus datos se guardaron, pero no se pudo quitar el archivo anterior. El nuevo es el unico vigente.", cleanupError);
-            }
-        }
     }
 
     public void borrarPresupuesto(int idRequerimientoCompra, int idRequerimientoPresupuesto,
@@ -300,13 +617,11 @@ public final class PresupuestoCompraHelper {
             throw new IllegalArgumentException("Debe informar el requerimiento, presupuesto y sitio actual.");
         }
         EditarRequerimientoCompraServiceUtil.Transaccion tx = null;
-        RequerimientoCompraPresupuesto presupuesto = null;
-        DLFileEntry fileEntry = null;
         boolean commitIniciado = false;
         try {
             tx = EditarRequerimientoCompraServiceUtil.abrirTransaccion();
             RequerimientoCompra actual = tx.bloquearYObtenerRequerimiento(idRequerimientoCompra);
-            presupuesto = tx.bloquearDocumento(idRequerimientoCompra, idRequerimientoPresupuesto);
+            RequerimientoCompraPresupuesto presupuesto = tx.bloquearDocumento(idRequerimientoCompra, idRequerimientoPresupuesto);
             if (actual == null || !actual.isActivo() || presupuesto == null || !presupuesto.isActivo()) {
                 throw new IllegalArgumentException("No se encontro el presupuesto activo del requerimiento.");
             }
@@ -314,7 +629,7 @@ public final class PresupuestoCompraHelper {
             if (presupuesto.getDlGroupId().longValue() != scopeGroupId) {
                 throw new IllegalArgumentException("El presupuesto no pertenece al sitio actual.");
             }
-            fileEntry = DLFileEntryLocalServiceUtil.getDLFileEntry(presupuesto.getDlFileEntryId().longValue());
+            DLFileEntry fileEntry = DLFileEntryLocalServiceUtil.getDLFileEntry(presupuesto.getDlFileEntryId().longValue());
             validarDocumentoAsociado(presupuesto, fileEntry);
             if (!cambiarAsociacionEnTransaccion(tx, idRequerimientoCompra,
                     idRequerimientoPresupuesto, false, usuario)) {
@@ -339,18 +654,6 @@ public final class PresupuestoCompraHelper {
             if (tx != null) {
                 tx.cerrar();
             }
-        }
-        try {
-            eliminarArchivoPresupuesto(fileEntry.getFolderId(), fileEntry.getName());
-        } catch (Exception deleteError) {
-            try {
-                if (!reactivarAsociacion(presupuesto, idRequerimientoPresupuesto, idRequerimientoCompra)) {
-                    _log.error("Fallo la eliminacion DL y la asociacion no pudo reactivarse. Documento=" + idRequerimientoPresupuesto);
-                }
-            } catch (Exception reactivarError) {
-                _log.error("Fallo la eliminacion DL y tambien la reactivacion de su asociacion.", reactivarError);
-            }
-            throw deleteError;
         }
     }
 
@@ -389,10 +692,7 @@ public final class PresupuestoCompraHelper {
 
             if (prestador != null
                     && prestador.getIdPrestador() > 0
-                    && (enviado.equals(
-                            prestador.getEstadoEnvio())
-                        || cotizado.equals(
-                            prestador.getEstadoEnvio()))) {
+                    && prestador.admitePresupuesto(enviado, cotizado)) {
 
                 prestadoresPorId.put(
                         Integer.valueOf(
@@ -816,7 +1116,7 @@ public final class PresupuestoCompraHelper {
                     entry.getFileEntryId(),
                     entry.getUuid(),
                     entry.getName(),
-                    entry.getTitle()
+                    entry.getTitle(), entry.getVersion()
             );
         } catch (Exception errorCreacion) {
             try {
@@ -856,6 +1156,29 @@ public final class PresupuestoCompraHelper {
             String usuario)
             throws Exception {
 
+        RequerimientoCompraPresupuesto asociacion = prepararAsociacionPresupuesto(idRequerimientoCompra, presupuesto, documento);
+        int id = transaccion != null
+                ? registrarAsociacionEnTransaccion(transaccion, asociacion, usuario)
+                : registrarAsociacionConTransaccionPropia(asociacion, usuario);
+
+        if (id <= 0) {
+            throw new Exception(
+                    "No se pudo obtener el identificador "
+                            + "de la asociación del presupuesto."
+            );
+        }
+
+        asociacion.setIdRequerimientoPresupuesto(
+                Integer.valueOf(
+                        id
+                )
+        );
+
+        return asociacion;
+    }
+
+    private RequerimientoCompraPresupuesto prepararAsociacionPresupuesto(int idRequerimientoCompra,
+            PresupuestoValidado presupuesto, DocumentoPresupuestoCreado documento) {
         RequerimientoCompraPresupuesto asociacion =
                 new RequerimientoCompraPresupuesto();
 
@@ -936,23 +1259,6 @@ public final class PresupuestoCompraHelper {
                     presupuesto.getDescripcionPrestador()
             );
         }
-
-        int id = transaccion != null
-                ? registrarAsociacionEnTransaccion(transaccion, asociacion, usuario)
-                : registrarAsociacionConTransaccionPropia(asociacion, usuario);
-
-        if (id <= 0) {
-            throw new Exception(
-                    "No se pudo obtener el identificador "
-                            + "de la asociación del presupuesto."
-            );
-        }
-
-        asociacion.setIdRequerimientoPresupuesto(
-                Integer.valueOf(
-                        id
-                )
-        );
 
         return asociacion;
     }
@@ -1770,6 +2076,7 @@ public final class PresupuestoCompraHelper {
         private final long groupId;
         private final long folderId;
         private final long fileEntryId;
+        private final double version;
         private final String uuid;
         private final String nombre;
         private final String titulo;
@@ -1780,7 +2087,8 @@ public final class PresupuestoCompraHelper {
                 long fileEntryId,
                 String uuid,
                 String nombre,
-                String titulo) {
+                String titulo, double version) {
+            this.version = version;
 
             this.groupId =
                     groupId;
@@ -1890,13 +2198,14 @@ public final class PresupuestoCompraHelper {
             String cotizado = ConfiguracionComprasHelper.resolverEstadoEnvio("COTIZADO", envios);
             int idPrestador = presupuesto.getIdPrestador().intValue();
             String estado = tx.bloquearEstadoPrestadorCotizacion(idRequerimiento, idPrestador);
-            if (!enviado.equals(estado)) {
-                throw new IllegalArgumentException("El prestador ya no esta ENVIADO y disponible para cotizar.");
+            if (!enviado.equals(estado) && !cotizado.equals(estado)
+                    && !PrestadorCotizacion.INCORPORADO.equals(estado)) {
+                throw new IllegalArgumentException("El prestador ya no esta disponible para cotizar.");
             }
             validarOtroPresupuestoActivo(activos, idPrestador, 0);
             int id = tx.insertarDocumento(presupuesto, normalizarUsuario(usuario));
             if (id <= 0 || !tx.actualizarEstadoPrestadorCotizacion(idRequerimiento,
-                    idPrestador, enviado, cotizado, normalizarUsuario(usuario))) {
+                    idPrestador, estado, cotizado, normalizarUsuario(usuario))) {
                 throw new IllegalStateException("No se pudo registrar el presupuesto y su estado COTIZADO.");
             }
             return id;
@@ -1955,7 +2264,7 @@ public final class PresupuestoCompraHelper {
                 usuario = usuario.substring(0, usuario.offsetByCodePoints(0, 100));
             }
             validarOtroPresupuestoActivo(activos, prestador, idPresupuesto);
-            if (!enviado.equals(estado) && !cotizado.equals(estado)) {
+            if (!enviado.equals(estado) && !cotizado.equals(estado) && !PrestadorCotizacion.INCORPORADO.equals(estado)) {
                 throw new IllegalArgumentException("No se puede restaurar el estado COTIZADO del prestador.");
             }
         } else if (!otroActivo && !cotizado.equals(estado)) {

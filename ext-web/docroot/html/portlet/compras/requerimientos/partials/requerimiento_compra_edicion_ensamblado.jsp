@@ -36,6 +36,7 @@ Efectos secundarios:
 
     <%@ include file="/html/portlet/compras/requerimientos/partials/requerimiento_compra_detalle_componente.jsp" %>
     <%@ include file="/html/portlet/compras/requerimientos/partials/requerimiento_compra_documentos_componente.jsp" %>
+    <%@ include file="/html/portlet/compras/requerimientos/partials/requerimiento_compra_incorporar_prestador.jspf" %>
     <jsp:include page="/html/portlet/compras/requerimientos/partials/runtime/requerimiento_compra_adjudicacion_runtime_componente.jsp" />
 
     <jsp:include page="/html/portlet/compras/requerimientos/partials/runtime/requerimiento_compra_orden_medica_carga_runtime_componente.jsp" />

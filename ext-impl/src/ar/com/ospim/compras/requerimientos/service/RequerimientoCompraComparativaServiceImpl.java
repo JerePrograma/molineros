@@ -36,8 +36,17 @@ public class RequerimientoCompraComparativaServiceImpl {
 
     public List<RequerimientoCompraDetalle> listarOmitidosOfertados(int idRequerimiento, int ganador)
             throws Exception {
-        List<RequerimientoCompraDetalle> detalles = new ArrayList<RequerimientoCompraDetalle>();
         Connection con = ConnectionHelper.getConnection();
+        try {
+            return listarOmitidosOfertados(con, idRequerimiento, ganador);
+        } finally {
+            ConnectionHelper.cerrar(con);
+        }
+    }
+
+    public List<RequerimientoCompraDetalle> listarOmitidosOfertados(Connection con, int idRequerimiento, int ganador)
+            throws Exception {
+        List<RequerimientoCompraDetalle> detalles = new ArrayList<RequerimientoCompraDetalle>();
         PreparedStatement stmt = null;
         try {
             stmt = con.prepareStatement("SELECT * FROM compras.listar_omitidos_ofertados_comparativa(?, ?)");
@@ -50,6 +59,7 @@ public class RequerimientoCompraComparativaServiceImpl {
                     d.setIdRequerimientoCompra(idRequerimiento);
                     d.setIdPrestacion(Integer.valueOf(rs.getInt("id_prestacion")));
                     d.setIdPrestador(Integer.valueOf(ganador));
+                    d.setCodigoNomenclador(rs.getString("codigo"));
                     d.setCodigoItem(rs.getString("codigo"));
                     d.setDescripcionItem(rs.getString("descripcion"));
                     d.setCantidad(Integer.valueOf(0));
@@ -61,7 +71,7 @@ public class RequerimientoCompraComparativaServiceImpl {
             }
             return detalles;
         } finally {
-            ConnectionHelper.cerrar(stmt, con);
+            ConnectionHelper.cerrar(stmt);
         }
     }
 
@@ -100,7 +110,8 @@ public class RequerimientoCompraComparativaServiceImpl {
                     c.setPrestador(rs.getString("descripcion"));
                     if (c.getIdComparativa() > 0) {
                         c.setFechaPresupuesto(rs.getDate("fecha_presupuesto"));
-                        c.setFormaPago(Integer.valueOf(rs.getInt("forma_pago")));
+                        int pago = rs.getInt("forma_pago");
+                        c.setFormaPago(rs.wasNull() ? null : Integer.valueOf(pago));
                         c.setPlazoEntrega(rs.getString("plazo_entrega"));
                         int validez = rs.getInt("validez_presupuesto");
                         c.setValidezPresupuesto(rs.wasNull() ? null : Integer.valueOf(validez));
@@ -116,7 +127,8 @@ public class RequerimientoCompraComparativaServiceImpl {
             stmt.close();
             stmt = con.prepareStatement(recuperacion
                     ? "SELECT * FROM compras.listar_detalles_comparativa_reparables(?, ?)"
-                    : "SELECT * FROM compras.listar_detalles_comparativa(?, ?)");
+                    : "SELECT d.*, compras.es_precio_anterior_renglon(d.id_detalle) AS precio_anterior"
+                            + " FROM compras.listar_detalles_comparativa(?, ?) d");
             for (RequerimientoCompraComparativa c : resultado) {
                 if (c.getIdComparativa() == 0) {
                     continue;
@@ -134,9 +146,12 @@ public class RequerimientoCompraComparativaServiceImpl {
                                 new RequerimientoCompraComparativaDetalle();
                         d.setIdDetalle(rs.getInt("id_detalle"));
                         d.setIdPrestacion(rs.getInt("id_prestacion"));
-                        int cantidad = rs.getInt("cantidad");
-                        d.setCantidad(rs.wasNull() ? null : Integer.valueOf(cantidad));
-                        d.setImporteUnitario(rs.getBigDecimal("importe_unitario"));
+                        d.setPrecioAnterior(!recuperacion && rs.getBoolean("precio_anterior"));
+                        if (!d.isPrecioAnterior()) {
+                            int cantidad = rs.getInt("cantidad");
+                            d.setCantidad(rs.wasNull() ? null : Integer.valueOf(cantidad));
+                            d.setImporteUnitario(rs.getBigDecimal("importe_unitario"));
+                        }
                         d.setBajaReal(rs.getBoolean("baja_real"));
                         if (recuperacion) {
                             d.setCodigo(rs.getString("codigo"));
@@ -191,7 +206,7 @@ public class RequerimientoCompraComparativaServiceImpl {
         try {
             stmt.setDate(1, c.getFechaPresupuesto() == null ? null
                     : new java.sql.Date(c.getFechaPresupuesto().getTime()));
-            stmt.setInt(2, c.getFormaPago().intValue());
+            stmt.setObject(2, c.getFormaPago(), Types.INTEGER);
             stmt.setString(3, c.getPlazoEntrega());
             stmt.setObject(4, c.getValidezPresupuesto(), Types.INTEGER);
             stmt.setString(5, c.getEnvio());

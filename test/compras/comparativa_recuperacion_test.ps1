@@ -24,6 +24,8 @@ $sources = @(
     'ext-impl\src\ar\com\ospim\compras\requerimientos\service\RequerimientoCompraComparativaServiceImpl.java',
     'ext-impl\src\ar\com\ospim\compras\requerimientos\service\EditarRequerimientoCompraServiceImpl.java',
     'ext-impl\src\ar\com\ospim\compras\requerimientos\service\FuncionesComprasJdbc.java',
+    'ext-impl\src\ar\com\ospim\compras\requerimientos\helper\RecuperacionDocumentoComparativaHelper.java',
+    'test\compras\ComprasOfertaHistoricaRpTest.java',
     'test\compras\ComprasComparativaRecuperacionTest.java'
 ) | ForEach-Object { Join-Path $repoPath $_ }
 [IO.File]::WriteAllLines((Join-Path $artifactPath 'context.txt'), @(
@@ -45,6 +47,10 @@ if ($Baseline) { $testArgs += 'baseline' }
 $ErrorActionPreference = 'Continue'
 $result = @(& 'C:\Program Files\Java\jdk1.8.0_251\bin\java.exe' @testArgs 2>&1 | ForEach-Object { $_.ToString() })
 $runExit = $LASTEXITCODE
+if ($runExit -eq 0 -and !$Baseline) {
+    $result += @(& 'C:\Program Files\Java\jdk1.8.0_251\bin\java.exe' '-Djava.awt.headless=true' '-cp' $classpath 'ar.com.ospim.compras.requerimientos.helper.ComprasOfertaHistoricaRpTest' 2>&1 | ForEach-Object { $_.ToString() })
+    $runExit = $LASTEXITCODE
+}
 $ErrorActionPreference = 'Stop'
 [IO.File]::WriteAllLines((Join-Path $artifactPath 'report.txt'), ($result + ('java_exit=' + $runExit)), $latinEncoding)
 $result | Write-Output

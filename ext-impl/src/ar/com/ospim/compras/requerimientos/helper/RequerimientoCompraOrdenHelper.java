@@ -81,7 +81,12 @@ public class RequerimientoCompraOrdenHelper {
             }
             int resultado = tx.darDeBaja(idRequerimiento, idOrden, version, auditoria);
             if (resultado == -1) {
-                throw new IllegalArgumentException("La Orden de Compra tiene movimientos contables asociados.");
+                RequerimientoCompraOrden orden = tx.obtenerOrden(idRequerimiento);
+                String referenciaRp = orden != null && orden.getIdOrdenCompra() == idOrden
+                        && orden.getIdReclamoPrestacional() > 0 ? ", RP " + orden.getIdReclamoPrestacional() : "";
+                throw new IllegalArgumentException("La OC " + idOrden + " (requerimiento " + idRequerimiento
+                        + referenciaRp + ") tiene movimientos contables asociados. Consulte el control de "
+                        + "facturación y liquidación de la OC y solicite la revisión a Liquidaciones o Reintegros.");
             }
             if (resultado == -2) {
                 throw new IllegalArgumentException("El RP tiene un comprobante fiscal asociado. No se puede dar de baja la Orden de Compra.");
@@ -335,6 +340,11 @@ public class RequerimientoCompraOrdenHelper {
 
     private RequerimientoCompraOrden prepararParaGuardar(Transaccion tx,int id,String nombreUsuario)
             throws Exception {
+        return prepararParaGuardar(tx, id, nombreUsuario, false);
+    }
+
+    private RequerimientoCompraOrden prepararParaGuardar(Transaccion tx, int id, String nombreUsuario,
+            boolean conciliacion) throws Exception {
         RequerimientoCompra r = cargarRequerimiento(id,tx);
         RequerimientoCompraOrden existente = tx == null ? obtenerOrden(id) : tx.obtenerOrden(id);
         if (existente != null) {
@@ -345,13 +355,20 @@ public class RequerimientoCompraOrdenHelper {
             existente.setRequerimiento(r);
             return existente;
         }
-        if (tx == null ? !WebKeysCompras.esAutorizado(r.getEstado()) : r.getEstado() != estado(tx,"AUTORIZADO")) {
+        boolean previa = conciliacion && tx != null && (r.getEstado() == estado(tx, "RECLAMO_RP")
+                || r.getEstado() == estado(tx, "PARA_AUTORIZAR"));
+        if (!previa && (tx == null ? !WebKeysCompras.esAutorizado(r.getEstado()) : r.getEstado() != estado(tx,"AUTORIZADO"))) {
             if (tx == null ? r.isOrdenCompra() : r.getEstado() == estado(tx, "ORDEN_COMPRA")) {
                 throw new IllegalArgumentException("La Orden de Compra emitida ya no esta disponible.");
             }
             throw new IllegalArgumentException(
                     "El requerimiento debe estar AUTORIZADO para Crear Orden de Compra.");
         }
+        return prepararNueva(tx, id, r, nombreUsuario);
+    }
+
+    private RequerimientoCompraOrden prepararNueva(Transaccion tx, int id, RequerimientoCompra r, String nombreUsuario)
+            throws Exception {
         validarDetalles(r, esEmpresa(r,tx), tx);
         RequerimientoCompraOrden orden = new RequerimientoCompraOrden();
         orden.setIdRequerimientoCompra(id);
@@ -380,8 +397,336 @@ public class RequerimientoCompraOrdenHelper {
         return orden;
     }
 
+    public void prepararSustitucion(Transaccion tx, int id, int anterior, String usuario) throws Exception {
+        RequerimientoCompraOrden orden = prepararParaGuardar(tx, id, usuario);
+        if (orden.getIdOrdenCompra() != anterior || anterior <= 0
+                || orden.getRequerimiento().getEstado() != estado(tx, "ORDEN_COMPRA")) {
+            throw new IllegalArgumentException("La OC anterior ya no es la vigente del expediente.");
+        }
+        completarDatosConsulta(orden, orden.getRequerimiento());
+        byte[] pdf = new RequerimientoCompraOrdenPdfHelper().generar(orden);
+        tx.archivarParaSustitucion(id, anterior, orden.getVersionEdicion(), usuario, orden.getProveedor(), pdf);
+    }
+
+    public int sustituirPorReadjudicacion(Transaccion tx, int id, int anterior, int presupuesto, String usuario)
+            throws Exception {
+        RequerimientoCompra requerimiento = cargarRequerimiento(id, tx);
+        if (anterior <= 0 || presupuesto <= 0 || requerimiento.getEstado() != estado(tx, "ORDEN_COMPRA")
+                || tx.obtenerOrden(id) != null) {
+            throw new IllegalArgumentException("El expediente no se encuentra en sustitución de su OC anterior.");
+        }
+        RequerimientoCompraOrden nueva = prepararNueva(tx, id, requerimiento, usuario);
+        return emitir(tx, nueva, usuario, java.util.Collections.<Integer, String>emptyMap(), anterior, presupuesto).getIdOrdenCompra();
+    }
+
     protected Map<Integer, String> obtenerDescripcionesOrden(int idRequerimiento) throws Exception {
         return RequerimientoCompraOrdenServiceUtil.obtenerDescripcionesOrden(idRequerimiento);
+    }
+
+    public List<Map<String, String>> historialPreparacionesOrdenExterna(int numero) throws Exception {
+        if (numero <= 0) {
+            throw new IllegalArgumentException("Indique el numero original de la OC externa.");
+        }
+        Transaccion tx = abrirTransaccion();
+        try {
+            List<Map<String, String>> historial = tx.historialPreparacionesOrdenExterna(numero);
+            tx.rollback();
+            return historial;
+        } finally {
+            tx.cerrar();
+        }
+    }
+
+    public Map<String,String> referenciaOrdenExterna(int numero) throws Exception {
+        if (numero <= 0) {
+            throw new IllegalArgumentException("Indique el numero original de la OC externa.");
+        }
+        Transaccion tx = abrirTransaccion();
+        try {
+            Map<String,String> referencia = tx.referenciaOrdenExterna(numero);
+            tx.rollback();
+            return referencia;
+        } finally {
+            tx.cerrar();
+        }
+    }
+
+    public Map<String,String> preparacionOrdenExterna(int req) throws Exception {
+        return buscarPreparacion(req, 0);
+    }
+
+    public Map<String,String> preparacionPorNumero(int numero) throws Exception {
+        return buscarPreparacion(0, numero);
+    }
+
+    private Map<String,String> buscarPreparacion(int req, int numero) throws Exception {
+        Transaccion tx = abrirTransaccion();
+        try {
+            Map<String,String> datos = tx.preparacionOrdenExterna(req, numero);
+            if (datos != null) {
+                datos.put("detalle_visible", filaPreparada(datos).detalleValorizado());
+            }
+            tx.rollback();
+            return datos;
+        } finally {
+            tx.cerrar();
+        }
+    }
+
+    private ConciliacionOrdenExterna filaPreparada(Map<String,String> datos) {
+        List<ConciliacionOrdenExterna> filas = ConciliacionOrdenExterna.leer(datos.get("seguimiento"), datos.get("renglones"));
+        if (filas.size() != 1 || filas.get(0).resultado != null) {
+            throw new IllegalArgumentException("La preparacion archivada no permite reconstruir el original. Retirela y vuelva a conciliar.");
+        }
+        return filas.get(0);
+    }
+
+    private Map<String,String> preparacionVigente(Transaccion tx, int req, long id) throws Exception {
+        Map<String,String> datos = tx.preparacionOrdenExterna(req, 0);
+        if (id <= 0 || datos == null || !String.valueOf(id).equals(datos.get("id_preparacion"))) {
+            throw new IllegalArgumentException("La preparacion fue retirada o reemplazada. Consulte el expediente.");
+        }
+        return datos;
+    }
+
+    public ConciliacionOrdenExterna retomarPreparacionOrdenExterna(int req, long id) throws Exception {
+        Transaccion tx = abrirTransaccion();
+        try {
+            Map<String,String> datos = preparacionVigente(tx, req, id);
+            if (!"CONFIRMADA".equals(datos.get("estado_preparacion"))) {
+                throw new IllegalArgumentException("La preparacion requiere la confirmacion del autorizador.");
+            }
+            ConciliacionOrdenExterna fila = filaPreparada(datos);
+            fila.preparacionPrevia = id;
+            tx.rollback();
+            return fila;
+        } finally {
+            tx.cerrar();
+        }
+    }
+
+    public void retirarPreparacionOrdenExterna(int req, long id, String usuario, String motivo) throws Exception {
+        if (motivo == null || motivo.trim().length() == 0 || motivo.trim().length() > 500) {
+            throw new IllegalArgumentException("Indique el motivo del retiro (hasta 500 caracteres).");
+        }
+        Transaccion tx = abrirTransaccion();
+        try {
+            Map<String,String> datos = preparacionVigente(tx, req, id);
+            tx.consultarOrdenExterna(Integer.parseInt(datos.get("numero_externo")), "");
+            if (tx.cambiarPreparacionOrdenExterna(id, req, "RETIRAR", datos.get("huella"), datos.get("condiciones"),
+                    usuario, motivo.trim()) != id) {
+                throw new IllegalArgumentException("La preparacion cambio. Vuelva a consultar antes de retirarla.");
+            }
+            tx.commit();
+        } catch (Exception e) {
+            revertir(tx, e);
+            throw e;
+        } finally {
+            tx.cerrar();
+        }
+    }
+
+    public void confirmarPreparacionOrdenExterna(int req, long id, String usuario,
+            com.liferay.portal.theme.ThemeDisplay tema) throws Exception {
+        Transaccion tx = abrirTransaccion();
+        try {
+            Map<String,String> datos = preparacionVigente(tx, req, id);
+            ConciliacionOrdenExterna fila = filaPreparada(datos);
+            if (fila.requerimiento != req || tx.consultarOrdenExterna(fila.numero, "") != 0) {
+                throw new IllegalArgumentException("La OC externa ya tiene otra referencia. Consulte el expediente.");
+            }
+            RequerimientoCompraOrden orden = prepararParaGuardar(tx, req, usuario, true);
+            datos = preparacionVigente(tx, req, id);
+            String condiciones = cotejarOriginal(tx, orden, fila, tema, false);
+            validarVersionPreparada(datos, fila.huella(), condiciones);
+            int actual = orden.getRequerimiento().getEstado();
+            int autorizado = estado(tx, "AUTORIZADO");
+            if (actual == estado(tx, "PARA_AUTORIZAR")) {
+                tx.autorizarPreparacion(req, autorizado, usuario);
+            } else if (actual != autorizado) {
+                throw new IllegalArgumentException("El requerimiento debe llegar a PARA AUTORIZAR por su circuito habitual.");
+            }
+            if (tx.cambiarPreparacionOrdenExterna(id, req, "CONFIRMAR", datos.get("huella"), condiciones, usuario, null) != id) {
+                throw new IllegalArgumentException("La preparacion fue modificada. Vuelva a revisar la version vigente.");
+            }
+            tx.commit();
+        } catch (Exception e) {
+            revertir(tx, e);
+            throw e;
+        } finally {
+            tx.cerrar();
+        }
+    }
+
+    private void validarVersionPreparada(Map<String,String> datos, String huella, String condiciones) {
+        if (!huella.equals(datos.get("huella")) || !condiciones.equals(datos.get("condiciones"))) {
+            throw new IllegalArgumentException("Cambio el original, la adjudicacion o sus condiciones. ABM debe retirar esta preparacion y volver a conciliar.");
+        }
+    }
+
+    /** Revalida la fila bajo los mismos locks usados para emitir una OC. Una transaccion por expediente. */
+    public String conciliarExterna(ConciliacionOrdenExterna fila, String usuario, boolean aplicar,
+            com.liferay.portal.theme.ThemeDisplay tema) throws Exception {
+        Transaccion tx = abrirTransaccion();
+        try {
+            // Este bloqueo serializa tambien dos expedientes que disputan el mismo numero externo.
+            if (tx.consultarOrdenExterna(fila.numero, "") != 0) {
+                Map<String,String> referencia = tx.referenciaOrdenExterna(fila.numero);
+                if (referencia == null || !String.valueOf(fila.requerimiento).equals(referencia.get("id_requerimiento"))
+                        || !String.valueOf(fila.rp).equals(referencia.get("rp"))) {
+                    throw new IllegalArgumentException("El numero externo esta asociado a otro expediente.");
+                }
+                if (!"Vigente".equals(referencia.get("situacion"))) {
+                    throw new IllegalArgumentException("La OC interna asociada fue dada de baja. Consulte su referencia.");
+                }
+                verificarDocumentoExterno(fila, tema, aplicar);
+                int registrada = tx.consultarOrdenExterna(fila.numero, fila.huella());
+                if (registrada <= 0) {
+                    throw new IllegalArgumentException("El numero externo ya fue registrado con otros datos.");
+                }
+                tx.rollback();
+                return "Ya registrada con OC interna " + registrada + ".";
+            }
+            RequerimientoCompraOrden orden = prepararParaGuardar(tx, fila.requerimiento, usuario, true);
+            String condiciones = cotejarOriginal(tx, orden, fila, tema, aplicar);
+            String huella = fila.huella();
+            Map<String,String> previa = tx.preparacionOrdenExterna(fila.requerimiento, fila.numero);
+            boolean retirada = previa != null && "RETIRADA".equals(previa.get("estado_preparacion"));
+            if (!aplicar && fila.preparacionPrevia > 0 && (previa == null || retirada
+                    || !String.valueOf(fila.preparacionPrevia).equals(previa.get("id_preparacion")))) {
+                throw new IllegalArgumentException("La preparacion que intento retomar fue retirada o reemplazada.");
+            }
+            if (previa != null && !retirada) {
+                if (!String.valueOf(fila.numero).equals(previa.get("numero_externo"))) {
+                    throw new IllegalArgumentException("El requerimiento ya tiene otra OC externa preparada. Consulte su numero antes de retirarla.");
+                }
+                validarVersionPreparada(previa, huella, condiciones);
+            }
+            Map<String,String> porNumero = tx.preparacionOrdenExterna(0, fila.numero);
+            if (porNumero != null && !String.valueOf(fila.requerimiento).equals(porNumero.get("id_requerimiento"))) {
+                throw new IllegalArgumentException("Otra preparacion ya usa el numero de OC externa.");
+            }
+            boolean pendiente = previa != null && "PENDIENTE".equals(previa.get("estado_preparacion"));
+            if (pendiente) {
+                String siguiente = pasoAutorizacion(orden, tx);
+                tx.rollback();
+                return "Ya preparada. " + siguiente;
+            }
+            boolean autorizado = orden.getRequerimiento().getEstado() == estado(tx, "AUTORIZADO");
+            if (!autorizado && previa != null && "CONFIRMADA".equals(previa.get("estado_preparacion"))) {
+                throw new IllegalArgumentException("La autorizacion cambio desde la confirmacion. Retire la preparacion y vuelva a conciliar.");
+            }
+            boolean confirmarPrimero = retirada || !autorizado;
+            String operacion = confirmarPrimero ? "PREPARAR" : "REGISTRAR";
+            long idPreparacion = previa == null ? 0 : Long.parseLong(previa.get("id_preparacion"));
+            if (aplicar && (!operacion.equals(fila.operacionPrevia) || idPreparacion != fila.preparacionPrevia)) {
+                throw new IllegalArgumentException("Cambio la autorizacion o la preparacion. Consulte el lote antes de continuar.");
+            }
+            if (aplicar && !condiciones.equals(fila.condicionesPrevias)) {
+                throw new IllegalArgumentException("Cambio el presupuesto o sus condiciones. Vuelva a consultar el lote.");
+            }
+            if (!aplicar) {
+                fila.condicionesPrevias = condiciones;
+                fila.operacionPrevia = operacion;
+                fila.preparacionPrevia = idPreparacion;
+                String mensaje = confirmarPrimero ? "Al aplicar quedara preparada. " + pasoAutorizacion(orden, tx)
+                        : "Al aplicar se registrara la OC con la autorizacion vigente.";
+                tx.rollback();
+                fila.aplicable = true;
+                return fila.requiereRevision() ? "Revision manual. " + fila.detalleRevision() + mensaje : mensaje;
+            }
+            if (fila.necesitaMotivo() && (fila.motivoRevision == null || fila.motivoRevision.trim().length() == 0
+                    || fila.motivoRevision.length() > 500)) {
+                throw new IllegalArgumentException("Indique el motivo por el cual el original permite conciliar esta diferencia.");
+            }
+            String documento = fila.original + " | DL " + fila.idOriginal + " | v" + fila.versionOriginal + " | SHA-256 " + fila.huellaOriginal;
+            String revision = fila.requiereRevision() ? fila.detalleRevision() + fila.motivoRevision : null;
+            if (!confirmarPrimero && previa != null) {
+                revision = previa.get("motivo_revision");
+            }
+            if (confirmarPrimero) {
+                long creada = tx.prepararOrdenExterna(fila.requerimiento, fila.numero, fila.rp, fila.fecha, documento, huella,
+                        condiciones, fila.seguimientoPersistido(), fila.renglonesPersistidos(), fila.total, fila.carpetaOriginal,
+                        fila.nombreInternoOriginal, fila.versionOriginal, usuario, revision);
+                if (creada <= 0) {
+                    throw new IllegalArgumentException("El expediente o la preparacion cambiaron. Vuelva a consultar.");
+                }
+                String siguiente = pasoAutorizacion(orden, tx);
+                tx.commit();
+                return "Conciliacion preparada. " + siguiente;
+            }
+            orden.setFechaEmision(fila.fecha);
+            RequerimientoCompraOrden guardada = emitir(tx, orden, usuario, new HashMap<Integer, String>());
+            int id = guardada.getIdOrdenCompra();
+            if (tx.registrarOrdenExterna(fila.numero, id, fila.rp, documento, huella, usuario, revision) != id) {
+                throw new IllegalStateException("No se pudo vincular la OC externa.");
+            }
+            if (previa != null && tx.cambiarPreparacionOrdenExterna(idPreparacion, fila.requerimiento, "REGISTRAR",
+                    huella, condiciones, usuario, null) != idPreparacion) {
+                throw new IllegalArgumentException("La confirmacion ya no corresponde a esta preparacion.");
+            }
+            tx.commit();
+            return "Registrada con OC interna " + id + ".";
+        } catch (Exception e) {
+            revertir(tx, e);
+            throw e;
+        } finally {
+            tx.cerrar();
+        }
+    }
+
+    private String pasoAutorizacion(RequerimientoCompraOrden orden, Transaccion tx) throws Exception {
+        if (orden.getRequerimiento().getEstado() == estado(tx, "RECLAMO_RP")) {
+            return "Abra el expediente y tramite el pase a PARA AUTORIZAR por el circuito vigente.";
+        }
+        return "El autorizador debe revisar y confirmar esta preparacion desde el expediente.";
+    }
+
+    protected void verificarDocumentoExterno(ConciliacionOrdenExterna fila,
+            com.liferay.portal.theme.ThemeDisplay tema, boolean aplicar) throws Exception {
+        DocumentoOrdenExterna.verificar(fila, tema, aplicar);
+    }
+
+    private String cotejarOriginal(Transaccion tx, RequerimientoCompraOrden orden, ConciliacionOrdenExterna fila,
+            com.liferay.portal.theme.ThemeDisplay tema, boolean aplicar) throws Exception {
+        if (orden.getIdOrdenCompra() > 0) {
+            throw new IllegalArgumentException("El requerimiento ya tiene la OC interna " + orden.getIdOrdenCompra() + ". Revise ambas ordenes.");
+        }
+        if (fila.fecha.after(tx.getFechaActual())) {
+            throw new IllegalArgumentException("La fecha de compra es futura.");
+        }
+        fila.validar(orden);
+        verificarDocumentoExterno(fila, tema, aplicar);
+        List<String> prestacionesRp = tx.renglonesRpExterna(fila.requerimiento, fila.rp,
+                orden.getRequerimiento().getIdPrestadorAdjudicadoInt());
+        for (RequerimientoCompraDetalle d : orden.getDetalles()) {
+            String prestacion = ConciliacionOrdenExterna.clavePrestacion(
+                    d.esNomenclador() ? d.getIdPrestacionInt() : 0,
+                    d.esMedicamento() ? d.getIdMedicamentoInt() : 0,
+                    BigDecimal.valueOf(d.getCantidadInt()), d.getPrecioUnitarioEstimado());
+            if (prestacion.length() == 0 || !prestacionesRp.remove(prestacion)) {
+                throw new IllegalArgumentException("Las prestaciones, importes o ficha del RP difieren del original.");
+            }
+        }
+        if (!prestacionesRp.isEmpty()) {
+            throw new IllegalArgumentException("El RP contiene prestaciones adicionales.");
+        }
+        return firmaCondicionesExterna(orden, tx);
+    }
+
+    private String firmaCondicionesExterna(RequerimientoCompraOrden orden, Transaccion tx) throws Exception {
+        java.io.ByteArrayOutputStream bytes = new java.io.ByteArrayOutputStream();
+        java.io.DataOutputStream firma = new java.io.DataOutputStream(bytes);
+        firma.writeInt(resolverPresupuestoOrigen(tx, orden.getRequerimiento(), false));
+        String[] campos = { orden.getFormaPago(), orden.getPlazoPago(), orden.getEntrega(), orden.getCondicion(),
+                orden.getIva().toPlainString(), orden.getIibb().toPlainString(), orden.getObservaciones() };
+        for (String campo : campos) {
+            firma.writeBoolean(campo != null);
+            if (campo != null) {
+                firma.writeUTF(campo);
+            }
+        }
+        return ConciliacionOrdenExterna.sha256(bytes.toByteArray());
     }
 
     public RequerimientoCompraOrden crear(int id, Map<String, String> entrada,
@@ -416,6 +761,9 @@ public class RequerimientoCompraOrdenHelper {
         }
         if (entrada == null) {
             throw new IllegalArgumentException("No se recibieron los datos de la Orden de Compra.");
+        }
+        if (orden.getIdReclamoPrestacional() > 0 && tx.preparacionOrdenExterna(id, 0) != null) {
+            throw new IllegalArgumentException("Hay una OC externa preparada. Complete su conciliacion o retirela antes de emitir otra orden.");
         }
         orden.setFechaEstimadaEntrega(fechaEstimadaEntrega(entrada.get("fecha_estimada_entrega"), null));
         if (esEmpresa(orden.getRequerimiento(),tx)) {
@@ -495,6 +843,11 @@ public class RequerimientoCompraOrdenHelper {
 
     private RequerimientoCompraOrden emitir(Transaccion tx,RequerimientoCompraOrden orden,
             String usuario, Map<Integer, String> descripciones) throws Exception {
+        return emitir(tx, orden, usuario, descripciones, 0, 0);
+    }
+
+    private RequerimientoCompraOrden emitir(Transaccion tx, RequerimientoCompraOrden orden, String usuario,
+            Map<Integer, String> descripciones, int anterior, int presupuestoRevisado) throws Exception {
         String auditoria = texto(usuario, 100, true, "Usuario de auditoria");
         if (orden.getIdOrdenCompra() > 0) {
             return orden;
@@ -508,6 +861,9 @@ public class RequerimientoCompraOrdenHelper {
         orden.setAltaUsr(auditoria);
         boolean empresa = esEmpresa(orden.getRequerimiento(),tx);
         int presupuesto = resolverPresupuestoOrigen(tx,orden.getRequerimiento(),empresa);
+        if (anterior > 0 && presupuesto != presupuestoRevisado) {
+            throw new IllegalArgumentException("El nuevo presupuesto ya no corresponde a la adjudicación revisada.");
+        }
         tx.insertar(orden,presupuesto,auditoria);
         for (Map.Entry<Integer, String> cambio : descripciones.entrySet()) {
             if (tx.actualizarDescripcionOrden(orden.getIdOrdenCompra(), cambio.getKey().intValue(),
@@ -517,8 +873,11 @@ public class RequerimientoCompraOrdenHelper {
         }
         RequerimientoCompraOrden guardada = tx.obtenerOrden(orden.getIdRequerimientoCompra());
         validarCobertura(orden, guardada, !empresa);
-        if (tx.confirmarEstado(orden.getIdRequerimientoCompra(),estado(tx,"AUTORIZADO"),estado(tx,"ORDEN_COMPRA"),auditoria) != 1)
+        if (anterior > 0) {
+            tx.completarSustitucion(orden.getIdRequerimientoCompra(), anterior, orden.getIdOrdenCompra(), presupuesto, auditoria);
+        } else if (tx.confirmarEstado(orden.getIdRequerimientoCompra(), estado(tx,"AUTORIZADO"), estado(tx,"ORDEN_COMPRA"), auditoria) != 1) {
             throw new IllegalStateException("El requerimiento fue modificado por otro proceso.");
+        }
         if (guardada == null || guardada.getIdOrdenCompra() <= 0
                 || guardada.getIdRequerimientoCompra() != orden.getIdRequerimientoCompra()) {
             throw new IllegalStateException("No se pudo confirmar la Orden de Compra.");
@@ -688,6 +1047,9 @@ public class RequerimientoCompraOrdenHelper {
         orden.setIdReclamoPrestacional(tx==null?relacion.getIdReclamoPrestacionalInt():((Integer)crudo.get("id")).intValue());
         if(tx!=null)validarCotizacionActual(tx,r);
         List<RequerimientoCompraComparativa> comparativas = tx==null?obtenerComparativas(r.getIdRequerimientoCompra(),r.getIdPrestadorAdjudicadoInt()):tx.listarComparativas(r.getIdRequerimientoCompra(),r.getIdPrestadorAdjudicadoInt());
+        RequerimientoCompraComparativaHelper versiones = new RequerimientoCompraComparativaHelper();
+        if (tx == null) versiones.usarOfertaAplicada(r,comparativas,obtenerOfertaAplicada(r.getIdRequerimientoCompra(),r.getIdPrestadorAdjudicadoInt()));
+        else versiones.usarOfertaAplicada(r,comparativas,tx.getOfertaAplicada(r.getIdRequerimientoCompra(),r.getIdPrestadorAdjudicadoInt()));
         if (comparativas == null || comparativas.size() != 1) {
             throw new IllegalArgumentException(
                     "Debe guardar la comparativa completa del prestador adjudicado.");
@@ -947,6 +1309,11 @@ public class RequerimientoCompraOrdenHelper {
         catch(Exception e){revertir(tx,e);throw e;}finally{tx.cerrar();}
     }
     private int resolverPresupuestoOrigen(Transaccion tx,RequerimientoCompra r,boolean empresa)throws Exception {
+        if (!empresa) {
+            int aplicada=RequerimientoCompraComparativaHelper.presupuestoAplicado(r,
+                    tx.getOfertaAplicada(r.getIdRequerimientoCompra(),r.getIdPrestadorAdjudicadoInt()));
+            if (aplicada>0) return aplicada;
+        }
         int tipo=empresa?RequerimientoCompraPresupuesto.TIPO_DOCUMENTO_COTIZACION_EMPRESA:RequerimientoCompraPresupuesto.TIPO_DOCUMENTO_PRESUPUESTO;
         RequerimientoCompraPresupuesto elegido=null;
         for(RequerimientoCompraPresupuesto p:tx.listarDocumentos(r.getIdRequerimientoCompra(),tipo)) {
@@ -1053,6 +1420,16 @@ public class RequerimientoCompraOrdenHelper {
     protected List<RequerimientoCompraPresupuesto> obtenerCotizacionesEmpresa(int id)
             throws Exception {
         return BusquedaRequerimientoCompraServiceUtil.listarCotizacionesEmpresa(id);
+    }
+
+    protected String obtenerOfertaAplicada(int id, int prestador) throws Exception {
+        ar.com.ospim.compras.requerimientos.service.EditarRequerimientoCompraServiceUtil.Transaccion tx =
+                ar.com.ospim.compras.requerimientos.service.EditarRequerimientoCompraServiceUtil.abrirTransaccion();
+        try {
+            return tx.getOfertaAplicada(id,prestador);
+        } finally {
+            tx.cerrar();
+        }
     }
 
     protected List<RequerimientoCompraComparativa> obtenerComparativas(int id,

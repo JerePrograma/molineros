@@ -15,7 +15,7 @@ $latin = [Text.Encoding]::GetEncoding(28591)
     'Estado inicial: reproduccion de huerfanos confirmada por el harness de recuperacion y bajas cotizadas.',
     'Log inicial: sin DB, red, Tomcat ni UI; proceso Java aislado.',
     'Referencia: ComprasOrdenSeguimientoActionTest y orden_seguimiento_test.ps1; permisos y token reales.',
-    'Alcance: reparar comparativa; contexto, actor, confirmacion, roles configurados, nonce y errores.'
+    'Alcance: POST de reparacion de comparativa, adjudicado y presupuesto de RP; permisos, nonce, persistencia simulada y lectores.'
 ), $latin)
 $classpathEntries = @($classOutput, (Join-Path $repoPath 'ext-impl\classes'), (Join-Path $repoPath 'ext-service\classes'), (Join-Path $repoPath 'ext-web\docroot\WEB-INF\classes'))
 foreach ($folder in @('lib\global','lib\portal','lib\development','ext-lib\global','modules','ext-web\docroot\WEB-INF\lib')) {
@@ -24,10 +24,17 @@ foreach ($folder in @('lib\global','lib\portal','lib\development','ext-lib\globa
 $classpath = $classpathEntries -join ';'
 $sources = @(
     'ext-impl\src\ar\com\ospim\compras\requerimientos\action\RequerimientoCompraComparativaAction.java',
+    'ext-impl\src\ar\com\ospim\compras\requerimientos\action\UploadPresupuestosComprasAction.java',
+    'ext-impl\src\ar\com\ospim\compras\requerimientos\helper\PresupuestoCompraHelper.java',
+    'ext-impl\src\ar\com\ospim\compras\requerimientos\helper\RecuperacionDocumentoComparativaHelper.java',
+    'ext-impl\src\ar\com\ospim\compras\requerimientos\helper\NotificarAutorizacionCompraHelper.java',
+    'ext-impl\src\ar\com\ospim\compras\requerimientos\helper\RequerimientoCompraReclamoPrestacionalHelper.java',
+    'ext-impl\src\ar\com\ospim\compras\requerimientos\documentos\DocumentoLibraryComprasHelper.java',
     'ext-impl\src\ar\com\ospim\compras\requerimientos\action\RequerimientoCompraGuardadoToken.java',
     'ext-impl\src\ar\com\ospim\compras\requerimientos\helper\RequerimientoCompraComparativaHelper.java',
     'test\compras\fixtures\datos\ComprasFuenteDatosFixture.java',
-    'test\compras\ComprasComparativaRecuperacionActionTest.java'
+    'test\compras\ComprasComparativaRecuperacionActionTest.java',
+    'test\compras\ComprasDocumentoRecuperadoCircuitoTest.java'
 ) | ForEach-Object { Join-Path $repoPath $_ }
 $sourcepath = @('ext-impl\src','ext-service\src','ext-web\docroot\WEB-INF\src') | ForEach-Object { Join-Path $repoPath $_ }
 $ErrorActionPreference = 'Continue'

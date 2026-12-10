@@ -313,8 +313,11 @@ public class ComprasOrdenSeguimientoActionTest {
                 igual("abre edicion de la OC indicada", Boolean.TRUE, p.atributos.get("ordenEnfocarEdicion"));
             } else {
                 igual("abre la confirmacion", Boolean.TRUE, p.atributos.get("ordenConfirmarBaja"));
-                comprobar("confirmacion sin baja ni consultas de seguimiento ni correo",
-                        vista.bajas == 0 && vista.lecturasBase == 0 && vista.lecturasCorreo == 0);
+                comprobar("la vista previa consulta el envio anterior sin ejecutar la baja ni enviar correo",
+                        vista.bajas == 0 && vista.lecturasBase == 0 && vista.lecturasCorreo == 1 && vista.correos == 0);
+                igual("muestra el envio anterior al proveedor", "ENVIADO", p.atributos.get("ordenEstadoCorreo"));
+                igual("fecha del envio anterior", java.sql.Date.valueOf("2026-11-20"),
+                        p.atributos.get("ordenFechaEmailProveedor"));
             }
             p = peticion();
             p.parametros.put("accion_orden", operacion);

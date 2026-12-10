@@ -361,7 +361,10 @@ public class ComprasDocumentosPermisoAltaTest {
                     73, 95, pdf, f.context);
         }
         Class validated = Class.forName(PresupuestoCompraHelper.class.getName() + "$PresupuestoValidado");
-        Constructor constructor = validated.getDeclaredConstructors()[0];
+        Constructor constructor = validated.getDeclaredConstructor(new Class[] {
+                java.io.File.class, String.class, Integer.TYPE,
+                ar.com.ospim.compras.requerimientos.beans.PrestadorCotizacion.class,
+                ar.com.ospim.global.beans.Empresa.class, String.class, String.class, String.class});
         constructor.setAccessible(true);
         Object input = constructor.newInstance(new Object[] {fixturePdf, "fixture.pdf",
                 Integer.valueOf(type == 1 ? 1 : 3), null, null,
@@ -552,6 +555,7 @@ public class ComprasDocumentosPermisoAltaTest {
                 if ("getName".equals(method)) return name;
                 if ("getTitle".equals(method)) return title;
                 if ("getUuid".equals(method)) return "uuid-permiso-fixture";
+                if ("getVersion".equals(method)) return Double.valueOf(1.0);
                 return fallback(p, m, a);
             }
             if ("addFileEntry".equals(method)) {

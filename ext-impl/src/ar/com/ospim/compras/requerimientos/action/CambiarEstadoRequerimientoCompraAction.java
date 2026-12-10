@@ -1,7 +1,10 @@
 package ar.com.ospim.compras.requerimientos.action;
 
 import ar.com.ospim.compras.requerimientos.helper.ConfiguracionComprasHelper;
+import ar.com.ospim.compras.requerimientos.helper.NotificarCotizacionPrestadorHelper;
 import ar.com.ospim.compras.requerimientos.helper.NotificarAutorizacionCompraHelper;
+import ar.com.ospim.compras.requerimientos.helper.RequerimientoCompraReclamoPrestacionalHelper;
+import ar.com.ospim.compras.requerimientos.helper.RequerimientoCompraOrdenHelper;
 import com.liferay.portal.theme.ThemeDisplay;
 import com.liferay.portal.kernel.portlet.LiferayWindowState;
 import com.liferay.portal.kernel.util.HtmlUtil;
@@ -110,12 +113,27 @@ public class CambiarEstadoRequerimientoCompraAction
 
         boolean reciboAutorizacion = ParamUtil.getBoolean(actionRequest, "compras_respuesta_autorizacion", false);
         String operacionAviso = actionRequest.getParameter("compras_operacion_aviso");
-        if (operacionAviso != null) {
+        String comando = ParamUtil.getString(actionRequest, "cmd", "");
+        String operacionPrestador = ParamUtil.getString(actionRequest, "operacion_prestador", "");
+        boolean gestionarPrestador = operacionPrestador.length() > 0;
+        boolean reabrirCotizacion = "reabrirCotizacion".equals(comando);
+        boolean recuperarRp = "recuperar_baja_rp".equals(comando);
+        boolean confirmarPreparacion = "confirmarPreparacionOC".equals(comando);
+        boolean rectificar = gestionarPrestador || reabrirCotizacion || recuperarRp || confirmarPreparacion;
+        boolean comandosMezclados = rectificar && (estadoNuevo != 0 || reintentarAutorizacion
+                || reintentarNotificaciones || reciboAutorizacion || operacionAviso != null
+                || gestionarPrestador && comando.length() > 0);
+        if (actionRequest.getParameter("id_preparacion_oc") != null && !confirmarPreparacion) comandosMezclados = true;
+        if (recuperarRp && !comandosMezclados) {
+            recuperarBajaRp(actionRequest, actionResponse, idRequerimientoCompra);
+            return;
+        }
+        if (operacionAviso != null && !comandosMezclados) {
             confirmarAviso(actionRequest, actionResponse, idRequerimientoCompra, estadoNuevo, operacionAviso,
                     reintentarAutorizacion, reintentarNotificaciones || reciboAutorizacion);
             return;
         }
-        if (reciboAutorizacion) {
+        if (reciboAutorizacion && !comandosMezclados) {
             confirmarAutorizacion(actionRequest, actionResponse, idRequerimientoCompra, estadoNuevo,
                     reintentarNotificaciones || reintentarAutorizacion);
             return;
@@ -149,11 +167,44 @@ public class CambiarEstadoRequerimientoCompraAction
                             actionRequest
                     );
 
+            if (comandosMezclados) throw new IllegalArgumentException("Seleccione una sola operacion.");
             if (reintentarAutorizacion
                     && (reintentarNotificaciones || estadoNuevo != 0)) {
                 throw new Exception("La solicitud contiene operaciones incompatibles.");
             }
-            if (reintentarAutorizacion) {
+            if (confirmarPreparacion) {
+                validarRolAutorizar(user);
+                long revision = ParamUtil.getLong(actionRequest, "id_preparacion_oc");
+                if (!"POST".equals(actionRequest.getMethod()) || idRequerimientoCompra <= 0 || revision <= 0) {
+                    throw new IllegalArgumentException("La confirmación requiere revisar una preparación vigente.");
+                }
+                RequerimientoCompraGuardadoToken.consumirRevisionOC(actionRequest, idRequerimientoCompra, revision);
+                ThemeDisplay tema = (ThemeDisplay) actionRequest.getAttribute(WebKeys.THEME_DISPLAY);
+                try {
+                    obtenerOrdenHelper().confirmarPreparacionOrdenExterna(idRequerimientoCompra, revision, usuario, tema);
+                } catch (IllegalArgumentException e) {
+                    throw e;
+                } catch (Exception e) {
+                    throw new Exception("No se pudo confirmar la conciliación. Vuelva a consultar el expediente.", e);
+                }
+            } else if (gestionarPrestador) {
+                gestionarPrestador(actionRequest, actionResponse, idRequerimientoCompra, user, operacionPrestador);
+                strutsActionDestino = STRUTS_ACTION_EDITAR_REQUERIMIENTO;
+                forwardDestino = WebKeysCompras.FORWARD_COMPRAS_EDITAR_REQUERIMIENTO;
+            } else if (reabrirCotizacion) {
+                if (user == null || !PermissionUtil.userContainsRole(user, ConfiguracionComprasHelper.getRolAbmCompras())) {
+                    throw new IllegalArgumentException("No tiene permiso para reabrir la cotización.");
+                }
+                if (!"POST".equals(actionRequest.getMethod())) {
+                    throw new IllegalArgumentException("La reapertura requiere confirmar el formulario.");
+                }
+                RequerimientoCompraGuardadoToken.consumir(actionRequest,
+                        ParamUtil.getString(actionRequest, RequerimientoCompraGuardadoToken.PARAMETRO));
+                requerimientoHelper.reabrirCotizacionSinRp(idRequerimientoCompra,
+                        ParamUtil.getString(actionRequest, "revision_cotizacion"),
+                        ParamUtil.getString(actionRequest, "motivo_reapertura"), user.getScreenName());
+                SessionMessages.add(actionRequest, "estado-requerimiento-compra-actualizado");
+            } else if (reintentarAutorizacion) {
                 NotificarAutorizacionCompraHelper notificacion =
                         procesarAviso(actionRequest, user, idRequerimientoCompra, true, true);
                 operacionConfirmada = registrarResultadoAutorizacion(actionRequest, notificacion);
@@ -269,7 +320,8 @@ public class CambiarEstadoRequerimientoCompraAction
             } else if (estadoNuevo
                     == ConfiguracionComprasHelper.getEstadoAutorizado()) {
 
-                autorizarRequerimiento(user, idRequerimientoCompra);
+                autorizarRequerimiento(user, idRequerimientoCompra,
+                        Long.valueOf(ParamUtil.getLong(actionRequest, "revision_autorizacion")));
 
                 SessionMessages.add(
                         actionRequest,
@@ -385,8 +437,45 @@ public class CambiarEstadoRequerimientoCompraAction
         return mapping.findForward(WebKeysCompras.FORWARD_COMPRAS_VER_REQUERIMIENTO);
     }
 
+    protected RequerimientoCompraOrdenHelper obtenerOrdenHelper() {
+        return new RequerimientoCompraOrdenHelper();
+    }
+
     protected NotificarAutorizacionCompraHelper obtenerNotificacionHelper() {
         return new NotificarAutorizacionCompraHelper();
+    }
+
+    private void recuperarBajaRp(ActionRequest request, ActionResponse response, int id) throws Exception {
+        int rp = ParamUtil.getInteger(request, "id_reclamo_prestacional");
+        boolean confirmado = false;
+        try {
+            User usuario = PortalUtil.getUser(request);
+            if (usuario == null || !PermissionUtil.userContainsRole(usuario,
+                    ConfiguracionComprasHelper.getRolAbmCompras())) {
+                throw new IllegalArgumentException("No posee permisos para reabrir la compra.");
+            }
+            RequerimientoCompraGuardadoToken.consumir(request,
+                    ParamUtil.getString(request, RequerimientoCompraGuardadoToken.PARAMETRO));
+            new RequerimientoCompraReclamoPrestacionalHelper().recuperarBajaAnterior(
+                    id, rp, ParamUtil.getInteger(request, "estado_revisado"), usuario.getScreenName());
+            confirmado = true;
+            SessionMessages.add(request, "estado-requerimiento-compra-actualizado");
+        } catch (Exception e) {
+            _log.error("No se pudo confirmar la reapertura de la compra " + id + " por el RP " + rp, e);
+            SessionErrors.add(request, "estado-requerimiento-compra-error");
+            String mensaje = "No se pudo confirmar la reapertura. Vuelva a consultar el requerimiento.";
+            if (e instanceof IllegalArgumentException || e instanceof IllegalStateException
+                    || e instanceof ValidacionCompraException) {
+                mensaje = e.getMessage();
+            }
+            request.setAttribute(WebKeysCompras.ERROR_PARA_ALERT, mensaje);
+        }
+        response.setRenderParameter("compras_guardado", String.valueOf(confirmado));
+        response.setRenderParameter("compras_error", String.valueOf(!confirmado));
+        response.setRenderParameter("compras_reintento_seguro", "false");
+        response.setRenderParameter("struts_action", STRUTS_ACTION_VER_REQUERIMIENTO);
+        response.setRenderParameter("id_requerimiento_compra", String.valueOf(id));
+        setForward(request, WebKeysCompras.FORWARD_COMPRAS_VER_REQUERIMIENTO);
     }
 
     private NotificarAutorizacionCompraHelper procesarAviso(ActionRequest request, User user, int id,
@@ -455,9 +544,9 @@ public class CambiarEstadoRequerimientoCompraAction
         escribirRecibo(request, response, id, operacion, confirmado, mensaje, tokenNuevo);
     }
 
-    private void autorizarRequerimiento(User user, int id) throws Exception {
+    private void autorizarRequerimiento(User user, int id, Long revision) throws Exception {
         validarRolAutorizar(user);
-        requerimientoHelper.cambiarEstado(id, ConfiguracionComprasHelper.getEstadoAutorizado(), user.getScreenName());
+        requerimientoHelper.cambiarEstado(id, ConfiguracionComprasHelper.getEstadoAutorizado(), user.getScreenName(), revision);
     }
 
     /** La respuesta del POST exclusivo pertenece a esta solicitud, aun con vistas auxiliares abiertas. */
@@ -470,7 +559,8 @@ public class CambiarEstadoRequerimientoCompraAction
                     || id <= 0 || estadoNuevo != ConfiguracionComprasHelper.getEstadoAutorizado()) {
                 throw new IllegalArgumentException("La solicitud de autorizacion no es valida.");
             }
-            autorizarRequerimiento(PortalUtil.getUser(request), id);
+            autorizarRequerimiento(PortalUtil.getUser(request), id,
+                    Long.valueOf(ParamUtil.getLong(request, "revision_autorizacion")));
             confirmado = true;
         } catch (Exception e) {
             _log.error("Error al autorizar el requerimiento de compra. id=" + id, e);
@@ -720,6 +810,47 @@ public class CambiarEstadoRequerimientoCompraAction
         }
 
         return requerimiento.getEstado();
+    }
+
+    private void gestionarPrestador(ActionRequest request, ActionResponse response, int id,
+            User user, String operacion) throws Exception {
+        if (user == null || !PermissionUtil.userContainsRole(user, ConfiguracionComprasHelper.getRolAbmCompras())) {
+            throw new IllegalArgumentException("No posee permiso para incorporar prestadores.");
+        }
+        if ("buscar".equals(operacion)) {
+            response.setRenderParameter("buscar_prestador_tardio", ParamUtil.getString(request, "buscar_prestador_tardio"));
+            return;
+        }
+        if (!"POST".equalsIgnoreCase(PortalUtil.getHttpServletRequest(request).getMethod())) {
+            throw new IllegalArgumentException("Confirme la operacion desde el formulario de Compras.");
+        }
+        String revision = ParamUtil.getString(request, "revision_prestador", "");
+        int prestador = ParamUtil.getInteger(request, "ficha_prestador");
+        boolean exceptuarRubro = "true".equals(ParamUtil.getString(request, "exceptuar_rubro", ""));
+        String motivoExcepcion = exceptuarRubro ? ParamUtil.getString(request, "motivo_excepcion_rubro", "") : null;
+        RequerimientoCompraGuardadoToken.consumir(request,
+                ParamUtil.getString(request, RequerimientoCompraGuardadoToken.PARAMETRO, ""));
+        NotificarCotizacionPrestadorHelper helper = new NotificarCotizacionPrestadorHelper();
+        try {
+            if ("incorporar".equals(operacion)) {
+                boolean nuevo = helper.incorporarPrestador(id, prestador, ParamUtil.getString(request, "motivo_incorporacion"),
+                        user.getScreenName(), revision, motivoExcepcion);
+                response.setRenderParameter("resultado_prestador", nuevo ? "incorporado" : "existente");
+            } else if ("invitar".equals(operacion)) {
+                ServiceContext contexto = ServiceContextFactory.getInstance(DLFileEntry.class.getName(), request);
+                NotificacionCotizacionResultado resultado = helper.invitarPrestador(id, prestador, user.getScreenName(),
+                        PortalUtil.getCompanyId(request), contexto, revision, motivoExcepcion);
+                registrarResultado(request, resultado, false, ConfiguracionComprasHelper.getEstadoACotizar());
+                if (resultado.getEnviados() != 1) throw new IllegalArgumentException(
+                        "El envio no quedo confirmado. Consulte el resultado antes de reintentar.");
+            } else {
+                throw new IllegalArgumentException("Operacion de prestador desconocida.");
+            }
+        } catch (IllegalArgumentException e) {
+            throw e;
+        } catch (Exception e) {
+            throw new Exception("No se pudo confirmar la operacion del prestador. Consulte la ficha antes de reintentar.", e);
+        }
     }
 
     private void validarRolCotizar(

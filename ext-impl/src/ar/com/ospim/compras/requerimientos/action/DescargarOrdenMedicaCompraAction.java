@@ -130,8 +130,8 @@ public class DescargarOrdenMedicaCompraAction
             DocumentoLibraryComprasHelper.OrdenMedicaContenido documento =
                     DocumentoLibraryComprasHelper
                             .leerOrdenMedicaValidada(
-                                    entry,
-                                    ordenMedica.getNombreOriginal()
+                                    entry, ordenMedica.getNombreOriginal(),
+                                    themeDisplay.getPermissionChecker()
                             );
 
             byte[] contenido =

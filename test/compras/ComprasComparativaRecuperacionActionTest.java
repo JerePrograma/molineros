@@ -26,9 +26,11 @@ public class ComprasComparativaRecuperacionActionTest {
         ComprasFuenteDatosFixture datos = new ComprasFuenteDatosFixture();
         datos.cargarConfiguracionPrueba();
         datos.instalar();
-        autorizacionYActor(); permisos(); tokens(); parametros(); errores(); soloLectura();
+        autorizacionYActor(); permisos(); tokens(); parametros(); errores(); soloLectura(); permisoDocumentoRecuperado();
+        validarEntradaCambioAdjudicado();
         System.out.println("COMPRAS_COMPARATIVA_RECUPERACION_ACTION_OK checks=" + checks);
         System.out.println("Action y token reales; permisos, confirmacion, contexto, actor y errores; sin DB ni UI.");
+        ComprasDocumentoRecuperadoCircuitoTest.main(args);
     }
 
     private static void autorizacionYActor() throws Exception {
@@ -126,6 +128,48 @@ public class ComprasComparativaRecuperacionActionTest {
         }
     }
 
+    private static void validarEntradaCambioAdjudicado() throws Exception {
+        String[] roles = {"rol_view_prueba", "rol_cotizar_prueba", "rol_autorizar_prueba",
+                "rol_abm_prueba", "rol_abm_prueba", "rol_abm_prueba", "rol_abm_prueba"};
+        String[] rechazos = {"ABM", "ABM", "ABM", "confirme", "confirme", "motivo", "formulario"};
+        for (int i = 0; i < roles.length; i++) {
+            final Accion accion = new Accion(new String[] {roles[i]});
+            Peticion p = peticion();
+            p.metodoHttp = i == 3 ? "GET" : "POST";
+            p.parametros.put("cmd", "CONFIRMAR_CAMBIO_ADJUDICADO");
+            p.parametros.put("prestador_propuesto", "8338");
+            p.parametros.put("motivo_adjudicado", i == 5 ? "  " : "cambio comercial");
+            p.parametros.put("confirmar_adjudicado", i == 4 ? "NO" : "SI");
+            p.parametros.put("revision_adjudicado", "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef");
+            token(p);
+            p.atributos.put(com.liferay.portal.util.WebKeys.THEME_DISPLAY, new com.liferay.portal.theme.ThemeDisplay() {
+                public boolean isSignedIn() { return true; }
+                public long getUserId() { return accion.usuario.getUserId(); }
+                public long getCompanyId() { return accion.usuario.getCompanyId(); }
+                public long getScopeGroupId() { return 12L; }
+            });
+            accion.ejecutar(p);
+            String error = (String)p.atributos.get("comparativaError");
+            comprobar("Cambio de adjudicatario rechaza " + roles[i] + "/" + i + ": " + error,
+                    error != null && error.indexOf(rechazos[i]) >= 0 && !p.render.containsKey("recibo_cambio_adjudicado"));
+            comprobar("Vuelve al tramite y conserva candidato tras rechazo " + i,
+                    "1".equals(p.render.get("cambio_adjudicado")) && "8338".equals(p.render.get("prestador_propuesto")));
+        }
+    }
+
+    private static void permisoDocumentoRecuperado() throws Exception {
+        String[][] roles = {{"rol_view_prueba"}, {"rol_cotizar_prueba"}, {"rol_autorizar_prueba"}};
+        for (int i = 0; i < roles.length; i++) {
+            Accion accion = new Accion(roles[i]);
+            Peticion p = peticion();
+            p.parametros.put("cmd", "RECUPERAR_DOCUMENTO_COMPARATIVA");
+            token(p); accion.ejecutar(p);
+            comprobar("recuperacion documental requiere ABM " + i,
+                    ((String)p.atributos.get("comparativaError")).indexOf("ABM") >= 0);
+            comprobar("rechazo conserva el expediente " + i, p.atributos.get("comparativaDocumentoRecuperado") == null);
+            navegacion(p, "1405", "documental sin ABM");
+        }
+    }
     private static void soloLectura() throws Exception {
         String[] comandos = {null, "guardar", "otro"};
         for (int i = 0; i < comandos.length; i++) {
@@ -164,7 +208,7 @@ public class ComprasComparativaRecuperacionActionTest {
     private static Peticion copiarEnvio(Peticion anterior) {
         Peticion p = new Peticion(); p.parametros.putAll(anterior.parametros); p.sesion.putAll(anterior.sesion); return p;
     }
-    private static void token(Peticion p) {
+    static void token(Peticion p) {
         RequerimientoCompraGuardadoToken.publicar((RenderRequest) p.proxy());
         p.parametros.put(RequerimientoCompraGuardadoToken.PARAMETRO, (String) p.atributos.get("COMPRAS_SAVE_TOKEN"));
     }
@@ -198,8 +242,9 @@ public class ComprasComparativaRecuperacionActionTest {
                     (ActionResponse) Proxy.newProxyInstance(getClass().getClassLoader(), new Class[] {ActionResponse.class}, p));
         }
     }
-    private static class Peticion implements InvocationHandler {
+    static class Peticion implements InvocationHandler {
         boolean sesionDisponible = true;
+        String metodoHttp;
         final Map<String, String> parametros = new HashMap<String, String>();
         final Map<String, String> render = new HashMap<String, String>();
         final Map<String, Object> atributos = new HashMap<String, Object>();
@@ -208,6 +253,7 @@ public class ComprasComparativaRecuperacionActionTest {
         Object proxy() { return Proxy.newProxyInstance(getClass().getClassLoader(), new Class[] {ActionRequest.class, RenderRequest.class}, this); }
         public Object invoke(Object proxy, Method metodo, Object[] args) {
             String nombre = metodo.getName(); Map<String, Object> store = proxy instanceof PortletSession ? sesion : atributos;
+            if ("getMethod".equals(nombre)) return metodoHttp;
             if ("getPortletSession".equals(nombre)) return sesionDisponible ? session : null;
             if ("getAttribute".equals(nombre)) return store.get(args[0]);
             if ("setAttribute".equals(nombre)) { store.put((String) args[0], args[1]); return null; }

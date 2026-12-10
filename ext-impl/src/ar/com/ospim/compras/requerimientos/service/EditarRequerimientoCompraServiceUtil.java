@@ -1,5 +1,6 @@
 package ar.com.ospim.compras.requerimientos.service;
 
+import ar.com.ospim.compras.requerimientos.beans.CambioAdjudicadoCompra;
 import ar.com.ospim.compras.requerimientos.beans.RequerimientoCompra;
 import ar.com.ospim.autorizaciones.beans.Nomenclador;
 import ar.com.ospim.compras.requerimientos.beans.RequerimientoCompraSector;
@@ -42,6 +43,14 @@ public class EditarRequerimientoCompraServiceUtil {
                 requerimiento,
                 usuario
         );
+    }
+
+    public static boolean habilitarReintentoAvisoRechazado(int id, String version, String motivo, String usuario) throws Exception {
+        return getInstance().habilitarReintentoAvisoRechazado(id, version, motivo, usuario);
+    }
+
+    public static int presupuestoReparableAdjudicadoRp(int id, int rp) throws Exception {
+        return getInstance().presupuestoReparableAdjudicadoRp(id, rp);
     }
 
     public static int guardarObservacionInterna(
@@ -244,6 +253,102 @@ public class EditarRequerimientoCompraServiceUtil {
      * adicionales ni alterar commit, rollback o cierre.
      */
     public static final class Transaccion {
+        public Map<String,String> revisarRectificacionRenglon(int id,String operacion,int anterior,int prestacion,int tipo,int cantidad,java.math.BigDecimal unitario,int presupuesto,String preciosEmpresa, String descripcion) throws Exception {
+            return delegate.revisarRectificacionRenglon(id,operacion,anterior,prestacion,tipo,cantidad,unitario,presupuesto,preciosEmpresa,descripcion);
+        }
+        public Map<String,String> revisarSolicitudRenglon(int id,long solicitud) throws Exception { return delegate.revisarSolicitudRenglon(id,solicitud); }
+        public long registrarRectificacionRenglon(int id,String operacion,int anterior,int prestacion,int tipo,int cantidad,java.math.BigDecimal unitario,int presupuesto,String revision,String respaldo,String motivo,String usuario,String preciosEmpresa, String descripcion) throws Exception {
+            return delegate.registrarRectificacionRenglon(id,operacion,anterior,prestacion,tipo,cantidad,unitario,presupuesto,revision,respaldo,motivo,usuario,preciosEmpresa,descripcion);
+        }
+        public void actualizarPendienteRectificacionRenglon(int id,long solicitud,String revision,String motivo,String usuario) throws Exception {
+            delegate.actualizarPendienteRectificacionRenglon(id,solicitud,revision,motivo,usuario);
+        }
+        public void prepararOrdenRectificacionRenglon(int id,long solicitud,int orden) throws Exception { delegate.prepararOrdenRectificacionRenglon(id,solicitud,orden); }
+        public void aplicarRectificacionRenglon(int id,long solicitud,String revision,String usuario) throws Exception { delegate.aplicarRectificacionRenglon(id,solicitud,revision,usuario); }
+        public void finalizarRectificacionRenglon(int id,long solicitud,String revision,int orden,String motivo,String usuario) throws Exception { delegate.finalizarRectificacionRenglon(id,solicitud,revision,orden,motivo,usuario); }
+        public List<Map<String,String>> historialRectificacionRenglon(int id) throws Exception { return delegate.historialRectificacionRenglon(id); }
+
+        public List<Map<String,String>> historialCorreccionVinculoRp(int id) throws Exception {
+            return delegate.historialCorreccionVinculoRp(id);
+        }
+
+        public Map<String,String> revisarCorreccionVinculoRp(int id, int nuevo) throws Exception {
+            return delegate.revisarCorreccionVinculoRp(id, nuevo);
+        }
+
+        public long corregirVinculoRp(int id, int nuevo, String revision, String motivo, String usuario) throws Exception {
+            return delegate.corregirVinculoRp(id, nuevo, revision, motivo, usuario);
+        }
+
+        public long revisionSolicitudAutorizacion(int id) throws Exception {
+            return delegate.revisionSolicitudAutorizacion(id);
+        }
+
+        public void actualizarSolicitudAutorizacion(int id, String origen, long operacion, String usuario) throws Exception {
+            delegate.actualizarSolicitudAutorizacion(id, origen, operacion, usuario);
+        }
+
+        public String getHuellaCotizacionesEmpresa(int id) throws Exception {
+            return delegate.getHuellaCotizacionesEmpresa(id);
+        }
+
+        public String getOfertaAplicada(int id, int prestador) throws Exception {
+            return delegate.getOfertaAplicada(id, prestador);
+        }
+
+        public String getHuellaOferta(int id, int prestador) throws Exception {
+            return delegate.getHuellaOferta(id, prestador);
+        }
+
+        public boolean tieneOfertaPendienteAdjudicacion(int id) throws Exception {
+            return delegate.tieneOfertaPendienteAdjudicacion(id);
+        }
+
+        public long marcarOfertaAdjudicada(int id, int prestador, String usuario) throws Exception {
+            return delegate.marcarOfertaAdjudicada(id, prestador, usuario);
+        }
+
+        public long registrarVersionOferta(int id, int prestador, String usuario) throws Exception {
+            return delegate.registrarVersionOferta(id, prestador, usuario);
+        }
+
+        public List<Map<String, String>> historialCambioEmpresa(int req) throws Exception {
+            return delegate.historialCambioEmpresa(req);
+        }
+
+        public List<Map<String, String>> renglonesPrecioCambioEmpresa(int req) throws Exception {
+            return delegate.renglonesPrecioCambioEmpresa(req);
+        }
+
+        public Map<String, String> previsualizarCambioEmpresa(int req, int documento) throws Exception {
+            return delegate.previsualizarCambioEmpresa(req, documento);
+        }
+
+        public Map<String, String> iniciarCambioEmpresa(int req, int documento, String revision, String version,
+                String sha, String usuario, String motivo, Integer[] ids, java.math.BigDecimal[] unitarios) throws Exception {
+            return delegate.iniciarCambioEmpresa(req, documento, revision, version, sha, usuario, motivo, ids, unitarios);
+        }
+
+        public void aplicarCambioEmpresa(int req, int solicitud, String usuario) throws Exception {
+            delegate.aplicarCambioEmpresa(req, solicitud, usuario);
+        }
+
+        public void finalizarCambioEmpresa(int req, int solicitud, int ordenNueva, String usuario) throws Exception {
+            delegate.finalizarCambioEmpresa(req, solicitud, ordenNueva, usuario);
+        }
+
+        public Map<String, String> leerPendienteCambioEmpresa(int req, int solicitud) throws Exception {
+            return delegate.leerPendienteCambioEmpresa(req, solicitud);
+        }
+
+        public void prepararSustitucionOrdenCambioAdjudicado(int req, int orden, String usuario) throws Exception {
+            delegate.prepararSustitucionOrdenCambioAdjudicado(req, orden, usuario);
+        }
+
+        public int sustituirOrdenCambioAdjudicado(int req, int anterior, int presupuesto, String usuario) throws Exception {
+            return delegate.sustituirOrdenCambioAdjudicado(req, anterior, presupuesto, usuario);
+        }
+
 
         private final EditarRequerimientoCompraServiceImpl.Transaccion delegate;
 
@@ -343,12 +448,77 @@ public class EditarRequerimientoCompraServiceUtil {
         public int persistirObservacionInterna(int id,int estado,String observacion,String usuario)throws Exception {
             return delegate.persistirObservacionInterna(id,estado,observacion,usuario);
         }
+        public int reabrirCotizacionSinRp(int id, java.sql.Timestamp revision, String usuario, String motivo)
+                throws Exception {
+            return delegate.reabrirCotizacionSinRp(id, revision, usuario, motivo);
+        }
+
         public int persistirEstado(int id,int anterior,int nuevo,String usuario,String motivo,boolean baja)throws Exception {
             return delegate.persistirEstado(id,anterior,nuevo,usuario,motivo,baja);
         }
         public int persistirSurge(int id,int estado,boolean surge,String usuario)throws Exception {
             return delegate.persistirSurge(id,estado,surge,usuario);
         }
+        public void bloquearImpactoCambioAdjudicado(int id) throws Exception {
+            delegate.bloquearImpactoCambioAdjudicado(id);
+        }
+
+        public CambioAdjudicadoCompra obtenerImpactoCambioAdjudicado(int id, int anterior) throws Exception {
+            return delegate.obtenerImpactoCambioAdjudicado(id, anterior);
+        }
+
+        public void cargarCondicionesCambioAdjudicado(CambioAdjudicadoCompra cambio) throws Exception {
+            delegate.cargarCondicionesCambioAdjudicado(cambio);
+        }
+
+        public List<Map<String,String>> historialOfertas(int id, long grupo) throws Exception {
+            return delegate.historialOfertas(id, grupo);
+        }
+
+        public List<CambioAdjudicadoCompra> listarCambiosAdjudicado(int id) throws Exception {
+            return delegate.listarCambiosAdjudicado(id);
+        }
+
+        public int registrarSolicitudCambioAdjudicado(CambioAdjudicadoCompra c, int pendiente) throws Exception {
+            return delegate.registrarSolicitudCambioAdjudicado(c, pendiente);
+        }
+
+        public void registrarDetalleCambioAdjudicado(int solicitud, RequerimientoCompraDetalle anterior, RequerimientoCompraDetalle nuevo) throws Exception {
+            delegate.registrarDetalleCambioAdjudicado(solicitud, anterior, nuevo);
+        }
+
+        public void finalizarCambioAdjudicado(CambioAdjudicadoCompra c) throws Exception {
+            delegate.finalizarCambioAdjudicado(c);
+        }
+
+        public String impedimentoPrestacionesCambio(int id, int rp, List<RequerimientoCompraDetalle> renglones) throws Exception {
+            return delegate.impedimentoPrestacionesCambio(id, rp, renglones);
+        }
+
+        public void aplicarCambioAdjudicadoRp(int id, int rp, int anterior, int nuevo, int presupuesto, List<RequerimientoCompraDetalle> renglones, String usuario) throws Exception {
+            delegate.aplicarCambioAdjudicadoRp(id, rp, anterior, nuevo, presupuesto, renglones, usuario);
+        }
+
+        public boolean tieneExcepcionRubro(int id, int prestador) throws Exception {
+            return delegate.tieneExcepcionRubro(id, prestador);
+        }
+
+        public List<RequerimientoCompraDetalle> listarBajasManuales(int id, int idDetalle) throws Exception {
+            return delegate.listarBajasManuales(id, idDetalle);
+        }
+
+        public List<RequerimientoCompraDetalle> listarOmitidosOfertados(int id, int ganador) throws Exception {
+            return delegate.listarOmitidosOfertados(id, ganador);
+        }
+
+        public void registrarSustitucionDetalle(int id, int anterior, int nuevo, String motivo, String usuario, String operacion) throws Exception {
+            delegate.registrarSustitucionDetalle(id, anterior, nuevo, motivo, usuario, operacion);
+        }
+
+        public Map<Integer, Boolean> listarRespaldoSustituciones(int id, int prestador) throws Exception {
+            return delegate.listarRespaldoSustituciones(id, prestador);
+        }
+
         public int persistirBajaDetalle(int id,int detalle,String usuario)throws Exception {
             return delegate.persistirBajaDetalle(id,detalle,usuario);
         }
@@ -448,6 +618,23 @@ public class EditarRequerimientoCompraServiceUtil {
             return delegate.listarDetallesOmitidosPorAdjudicacion(idRequerimiento, idPrestador);
         }
 
+        public java.util.List<ar.com.ospim.compras.requerimientos.beans.PrestadorCotizacion>
+                prestadoresRecuperacionPresupuestoRp(int id, int rp) throws Exception {
+            return delegate.prestadoresRecuperacionPresupuestoRp(id, rp);
+        }
+
+        public int presupuestoCoincidenteRp(int id, int rp) throws Exception {
+            return delegate.presupuestoCoincidenteRp(id, rp);
+        }
+
+        public RequerimientoCompra bloquearReparacionAdjudicadoRp(int id) throws Exception {
+            return delegate.bloquearReparacionAdjudicadoRp(id);
+        }
+
+        public int repararAdjudicadoRp(int id, int rp, int presupuesto, String usuario) throws Exception {
+            return delegate.repararAdjudicadoRp(id, rp, presupuesto, usuario);
+        }
+
         public boolean tieneCantidadesAdjudicadas(int idRequerimiento) throws Exception {
             return delegate.tieneCantidadesAdjudicadas(idRequerimiento);
         }
@@ -484,6 +671,15 @@ public class EditarRequerimientoCompraServiceUtil {
         }
         public void marcarEmpresaAdjudicada(int idRequerimiento, int idPresupuesto, String usuario) throws Exception {
             delegate.marcarEmpresaAdjudicada(idRequerimiento, idPresupuesto, usuario);
+        }
+
+        public boolean expedienteEdicionPresupuestoRp(int id, int rp) throws Exception {
+            return delegate.expedienteEdicionPresupuestoRp(id, rp);
+        }
+
+        public int reemplazarPdfPresupuestoRp(int rp, RequerimientoCompraPresupuesto anterior,
+                RequerimientoCompraPresupuesto nuevo, String usuario) throws Exception {
+            return delegate.reemplazarPdfPresupuestoRp(rp, anterior, nuevo, usuario);
         }
 
         public int insertarDocumento(RequerimientoCompraPresupuesto documento, String usuario) throws Exception {
@@ -523,6 +719,11 @@ public class EditarRequerimientoCompraServiceUtil {
         public int insertarReservaCorreoAutorizacion(int id, String token,
                 String usuario) throws Exception {
             return delegate.insertarReservaCorreoAutorizacion(id, token, usuario);
+        }
+
+        public int insertarReservaCorreoAutorizacion(int id, String token,
+                String usuario, String destinatarios) throws Exception {
+            return delegate.insertarReservaCorreoAutorizacion(id, token, usuario, destinatarios);
         }
 
         public java.util.Map<String,Object> obtenerReservaCorreoAutorizacion(int id)

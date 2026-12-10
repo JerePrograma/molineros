@@ -1,6 +1,11 @@
 package ar.com.ospim.compras.requerimientos.documentos;
 
 import ar.com.ospim.compras.requerimientos.helper.ConfiguracionComprasHelper;
+import ar.com.ospim.compras.requerimientos.helper.EditarRequerimientoCompraHelper;
+import ar.com.ospim.compras.requerimientos.beans.RequerimientoCompra;
+import ar.com.ospim.compras.requerimientos.service.EditarRequerimientoCompraServiceUtil;
+import ar.com.ospim.compras.requerimientos.service.EditarRequerimientoCompraServiceUtil.Transaccion;
+import com.liferay.portal.theme.ThemeDisplay;
 
 import ar.com.ospim.compras.WebKeysCompras;
 import ar.com.ospim.util.PermissionUtil;
@@ -471,22 +476,30 @@ public class DocumentoLibraryComprasHelper
             DLFileEntry entry,
             String nombreOriginal) throws Exception {
 
-        byte[] contenido =
-                leerContenidoDocumentLibrary(
-                        entry
-                );
+        return leerOrdenMedicaValidada(entry, nombreOriginal,
+                com.liferay.portal.security.permission.PermissionThreadLocal.getPermissionChecker());
+    }
 
-        String contentType =
-                validarContenidoOrdenMedica(
-                        contenido,
-                        nombreOriginal
-                );
-
-        return new OrdenMedicaContenido(
-                contenido,
-                nombreOriginal,
-                contentType
-        );
+    public static OrdenMedicaContenido leerOrdenMedicaValidada(DLFileEntry entry, String nombreOriginal,
+            PermissionChecker checker) throws Exception {
+        byte[] contenido = leerContenidoDocumentLibrary(entry);
+        String contentType;
+        try {
+            contentType = validarContenidoOrdenMedica(contenido, nombreOriginal);
+        } catch (Exception formato) {
+            throw new OrdenMedicaIlegibleException("El formato del archivo de la orden médica no es válido.", formato);
+        }
+        RecuperacionJpegOrdenMedica.Copia copia = null;
+        if (CONTENT_TYPE_JPEG.equals(contentType)) {
+            try {
+                validarImagenParaCorreoAutorizacion(contenido, nombreOriginal, contentType);
+            } catch (OrdenMedicaIlegibleException invalida) {
+                if (checker != null) copia = RecuperacionJpegOrdenMedica.buscar(entry, nombreOriginal, contenido, checker);
+                if (copia == null) throw invalida;
+                contenido = copia.contenido;
+            }
+        }
+        return new OrdenMedicaContenido(contenido, nombreOriginal, contentType, copia);
     }
 
     /**
@@ -594,6 +607,14 @@ public class DocumentoLibraryComprasHelper
             if (lector != null) lector.close();
         }
     }
+    public static final class OrdenMedicaIlegibleException extends Exception {
+        private static final long serialVersionUID = 1L;
+
+        private OrdenMedicaIlegibleException(String mensaje, Throwable causa) {
+            super(mensaje, causa);
+        }
+    }
+
     /** Valida la imagen de la orden tanto al cargarla como al adjuntarla al aviso. */
     public static void validarImagenParaCorreoAutorizacion(
             byte[] contenido, String nombre, String tipo) throws Exception {
@@ -617,7 +638,7 @@ public class DocumentoLibraryComprasHelper
         BufferedImage imagen = null;
         try {
             Iterator<ImageReader> lectores = ImageIO.getImageReaders(entrada);
-            if (!lectores.hasNext()) throw new Exception("La imagen " + nombre + " no tiene un formato decodificable.");
+            if (!lectores.hasNext()) throw new OrdenMedicaIlegibleException("La imagen " + nombre + " no tiene un formato decodificable.", null);
             lector = lectores.next();
             final boolean[] advertencia = new boolean[] {false};
             lector.addIIOReadWarningListener(new IIOReadWarningListener() {
@@ -626,7 +647,7 @@ public class DocumentoLibraryComprasHelper
             lector.setInput(entrada, false, false);
             int ancho = lector.getWidth(0);
             int alto = lector.getHeight(0);
-            if (ancho <= 0 || alto <= 0) throw new Exception("La imagen " + nombre + " no tiene dimensiones validas.");
+            if (ancho <= 0 || alto <= 0) throw new OrdenMedicaIlegibleException("La imagen " + nombre + " no tiene dimensiones validas.", null);
             long pixeles = (long) ancho * (long) alto;
             // Hasta ocho bytes por pixel PNG de 16 bits, con reserva equivalente para el decoder.
             if (pixeles > memoriaDisponibleParaImagen() / 16L) {
@@ -634,7 +655,7 @@ public class DocumentoLibraryComprasHelper
             }
             imagen = lector.read(0);
             if (imagen == null || imagen.getWidth() != ancho || imagen.getHeight() != alto || advertencia[0]) {
-                throw new Exception("La imagen " + nombre + " contiene datos incompletos o inconsistentes.");
+                throw new OrdenMedicaIlegibleException("La imagen " + nombre + " contiene datos incompletos o inconsistentes.", null);
             }
             if (CONTENT_TYPE_JPEG.equals(tipo)) {
                 // El lector JPEG del JDK queda tras el EOI de la imagen principal, incluso con miniaturas.
@@ -642,7 +663,7 @@ public class DocumentoLibraryComprasHelper
                 if (finImagen < 2 || finImagen > contenido.length
                         || contenido[(int) finImagen - 2] != (byte) 0xFF
                         || contenido[(int) finImagen - 1] != (byte) 0xD9) {
-                    throw new Exception("La imagen " + nombre + " esta incompleta: falta su cierre.");
+                    throw new OrdenMedicaIlegibleException("La imagen " + nombre + " esta incompleta: falta su cierre.", null);
                 }
                 if (finImagen < contenido.length && !tieneMetadatosSefCompletos(contenido, (int) finImagen)) {
                     throw new Exception("La imagen " + nombre + " contiene datos adicionales no reconocidos. "
@@ -650,7 +671,7 @@ public class DocumentoLibraryComprasHelper
                 }
             }
         } catch (java.io.IOException e) {
-            throw new Exception("La imagen " + nombre + " no puede decodificarse completamente.", e);
+            throw new OrdenMedicaIlegibleException("La imagen " + nombre + " no puede decodificarse completamente.", e);
         } finally {
             if (imagen != null) imagen.flush();
             if (lector != null) lector.dispose();
@@ -1762,10 +1783,13 @@ public class DocumentoLibraryComprasHelper
         private final String nombreOriginal;
         private final String contentType;
 
+        private final RecuperacionJpegOrdenMedica.Copia copia;
+
         private OrdenMedicaContenido(
                 byte[] contenido,
                 String nombreOriginal,
-                String contentType) {
+                String contentType, RecuperacionJpegOrdenMedica.Copia copia) {
+            this.copia = copia;
 
             this.contenido =
                     contenido;
@@ -1775,6 +1799,10 @@ public class DocumentoLibraryComprasHelper
 
             this.contentType =
                     contentType;
+        }
+
+        public DLFileEntry getFuenteRecuperada() {
+            return copia == null ? null : copia.fuente;
         }
 
         public byte[] getContenido() {
@@ -1802,11 +1830,13 @@ public class DocumentoLibraryComprasHelper
             );
         }
 
-        long maximoTamano =
-                obtenerMaximoTamanoDocumento();
+        return leerContenidoDocumentLibrary(entry, entry.getVersion(), entry.getSize());
+    }
 
-        if (entry.getSize() <= 0
-                || entry.getSize() > maximoTamano) {
+    static byte[] leerContenidoDocumentLibrary(DLFileEntry entry, double version, int tamano) throws Exception {
+        long maximoTamano = obtenerMaximoTamanoDocumento();
+
+        if (tamano <= 0 || tamano > maximoTamano) {
 
             throw new Exception(
                     "El documento persistido tiene un tamaño inválido."
@@ -1822,7 +1852,7 @@ public class DocumentoLibraryComprasHelper
                             entry.getCompanyId(),
                             entry.getFolderId(),
                             entry.getName(),
-                            entry.getVersion()
+                            version
                     );
 
             if (input == null) {
@@ -1832,9 +1862,7 @@ public class DocumentoLibraryComprasHelper
             }
 
             ByteArrayOutputStream output =
-                    new ByteArrayOutputStream(
-                            entry.getSize()
-                    );
+                    new ByteArrayOutputStream(tamano);
 
             byte[] buffer =
                     new byte[8192];
@@ -1867,8 +1895,7 @@ public class DocumentoLibraryComprasHelper
             byte[] contenido =
                     output.toByteArray();
 
-            if (contenido.length
-                    != entry.getSize()) {
+            if (contenido.length != tamano) {
 
                 throw new Exception(
                         "El tamaño leído del documento "
@@ -2153,7 +2180,13 @@ public class DocumentoLibraryComprasHelper
             byte[] contenido,
             ServiceContext serviceContext,
             PermissionChecker permissionChecker) throws Exception {
+        return actualizarComparativaReclamoPrestacional(idRequerimientoCompra, idReclamoPrestacional, contenido,
+                serviceContext, permissionChecker, null, null);
+    }
 
+    public static boolean actualizarComparativaReclamoPrestacional(
+            int idRequerimientoCompra, int idReclamoPrestacional, byte[] contenido, ServiceContext serviceContext,
+            PermissionChecker permissionChecker, DLFileEntry versionAnterior, String descripcion) throws Exception {
         validarContextoDocumentLibrary(serviceContext);
         if (permissionChecker == null
                 || permissionChecker.getUserId() != serviceContext.getUserId()) {
@@ -2177,7 +2210,12 @@ public class DocumentoLibraryComprasHelper
         DLFileEntryPermission.check(permissionChecker, anterior.getFolderId(),
                 anterior.getName(), ActionKeys.VIEW);
         byte[] guardado = leerContenidoDocumentLibrary(anterior);
-        if (mismoContenidoComparativa(guardado, contenido)) {
+        if (versionAnterior != null && (versionAnterior.getFileEntryId() != anterior.getFileEntryId()
+                || !versionAnterior.getUuid().equals(anterior.getUuid()) || versionAnterior.getVersion() != anterior.getVersion()
+                || !versionAnterior.getDescription().equals(anterior.getDescription()) || descripcion == null)) {
+            throw new Exception("La comparativa cambió durante la actualización. Vuelva a abrirla.");
+        }
+        if (versionAnterior == null && mismoContenidoComparativa(guardado, contenido)) {
             return false;
         }
 
@@ -2191,7 +2229,7 @@ public class DocumentoLibraryComprasHelper
                 serviceContext.getUserId(),
                 identidad.getFolderId(), identidad.getFolderId(),
                 identidad.getNombrePersistido(), identidad.getNombrePersistido(),
-                identidad.getTitulo(), anterior.getDescription(), anterior.getExtraSettings(),
+                identidad.getTitulo(), descripcion == null ? anterior.getDescription() : descripcion, anterior.getExtraSettings(),
                 contenido, serviceContext);
 
         if (actualizado == null
@@ -2266,12 +2304,21 @@ public class DocumentoLibraryComprasHelper
         }
     }
 
+    public static boolean esComparativaRecuperada(DLFileEntry entrada) {
+        return entrada != null && entrada.getDescription() != null
+                && entrada.getDescription().startsWith("Recuperacion de comparativa | ");
+    }
+
     public static DocumentoComprasCreado crearComparativaReclamoPrestacional(
-            int idRequerimientoCompra,
-            int idReclamoPrestacional,
-            byte[] contenido,
-            ServiceContext serviceContext)
-            throws Exception {
+            int idRequerimientoCompra, int idReclamoPrestacional, byte[] contenido,
+            ServiceContext serviceContext) throws Exception {
+        return crearComparativaReclamoPrestacional(idRequerimientoCompra, idReclamoPrestacional,
+                contenido, serviceContext, "Comparativa del requerimiento #" + idRequerimientoCompra);
+    }
+
+    public static DocumentoComprasCreado crearComparativaReclamoPrestacional(
+            int idRequerimientoCompra, int idReclamoPrestacional, byte[] contenido,
+            ServiceContext serviceContext, String descripcion) throws Exception {
 
         if (idRequerimientoCompra <= 0 || idReclamoPrestacional <= 0) {
             throw new Exception(
@@ -2317,8 +2364,7 @@ public class DocumentoLibraryComprasHelper
         String titulo = idReclamoPrestacional
                 + "-ComparativaCompra_" + idRequerimientoCompra;
         String nombrePersistido = titulo + ".pdf";
-        String descripcion =
-                "Comparativa del requerimiento #" + idRequerimientoCompra;
+
 
         File archivoTemporal = null;
         FileOutputStream output = null;
@@ -2357,7 +2403,7 @@ public class DocumentoLibraryComprasHelper
                     entry.getFileEntryId(),
                     entry.getUuid(),
                     entry.getName(),
-                    entry.getTitle()
+                    entry.getTitle(), entry.getVersion()
             );
 
             if (documento.getGroupId() != folder.getGroupId()
@@ -2380,7 +2426,9 @@ public class DocumentoLibraryComprasHelper
 
             if (entry != null && entry.getFileEntryId() > 0L) {
                 try {
-                    if (documento != null) {
+                    if (descripcion.startsWith("Recuperacion de comparativa | ")) {
+                        compensarComparativaRecuperada(documento, descripcion, contenido);
+                    } else if (documento != null) {
                         eliminarDocumentoCreado(documento);
                     } else {
                         DLFileEntryLocalServiceUtil.deleteFileEntry(entry);
@@ -2528,6 +2576,32 @@ public class DocumentoLibraryComprasHelper
         return coincide;
     }
 
+    public static void compensarComparativaRecuperada(DocumentoComprasCreado creado,
+            String descripcion, byte[] contenido) throws Exception {
+        if (creado == null || creado.getVersion() <= 0) {
+            throw new IllegalStateException("No se obtuvo la version del documento que debe conciliarse.");
+        }
+        long carpeta = creado.getFolderId();
+        String nombre = creado.getNombrePersistido();
+        String propietario = java.util.UUID.randomUUID().toString();
+        com.liferay.lock.model.Lock bloqueo = com.liferay.portlet.documentlibrary.service.DLFileEntryServiceUtil
+                .lockFileEntry(carpeta, nombre, propietario, 0L);
+        if (bloqueo == null || !propietario.equals(bloqueo.getOwner()) || WebKeysCompras.isEmpty(bloqueo.getUuid())) {
+            throw new IllegalStateException("El archivo esta en uso. Concilie la recuperacion antes de reintentar.");
+        }
+        try {
+            DLFileEntry vigente = DLFileEntryLocalServiceUtil.getDLFileEntry(creado.getFileEntryId());
+            if (vigente == null || creado.getVersion() != vigente.getVersion() || !creado.getTitulo().equals(vigente.getTitle())
+                    || !descripcion.equals(vigente.getDescription())
+                    || !java.security.MessageDigest.isEqual(contenido, leerContenidoDocumentLibrary(vigente))) {
+                throw new IllegalStateException("El documento cambio y requiere conciliacion antes de reintentar.");
+            }
+            eliminarDocumentoCreado(creado);
+        } finally {
+            com.liferay.portlet.documentlibrary.service.DLFileEntryServiceUtil.unlockFileEntry(carpeta, nombre, bloqueo.getUuid());
+        }
+    }
+
     public static void eliminarDocumentoCreado(
             DocumentoComprasCreado documento)
             throws Exception {
@@ -2624,6 +2698,11 @@ public class DocumentoLibraryComprasHelper
                 throw new IllegalArgumentException("La orden medica ya fue cargada con esa fecha y receta en el requerimiento " + duplicado + ".");
             }
         }
+        return insertarAsociacionOrdenMedica(tx, idRequerimiento, orden, documento, receta, usuario);
+    }
+
+    private static int insertarAsociacionOrdenMedica(Transaccion tx, int idRequerimiento,
+            OrdenMedicaValidada orden, DocumentoComprasCreado documento, String receta, String usuario) throws Exception {
         RequerimientoCompraPresupuesto asociacion = new RequerimientoCompraPresupuesto();
         asociacion.setIdRequerimiento(Integer.valueOf(idRequerimiento));
         asociacion.setTipoDocumento(Integer.valueOf(RequerimientoCompraPresupuesto.TIPO_DOCUMENTO_ORDEN_MEDICA));
@@ -2646,6 +2725,92 @@ public class DocumentoLibraryComprasHelper
             throw new IllegalStateException("La orden medica no devolvio una asociacion valida.");
         }
         return id;
+    }
+
+    /** Reemplaza una sola orden activa y conserva su asociación anterior para auditoría. */
+    public boolean reemplazarOrdenMedica(int id, int rp, int idOrden, long dlEsperado,
+            UploadPortletRequest upload, ThemeDisplay tema) throws Exception {
+        if (id <= 0 || rp <= 0 || idOrden <= 0 || dlEsperado <= 0 || tema == null || !tema.isSignedIn()
+                || tema.getUser() == null || tema.getPermissionChecker() == null
+                || tema.getPermissionChecker().getUserId() != userId || tema.getUserId() != userId
+                || tema.getScopeGroupId() != groupId || tema.getUser().getCompanyId() != tema.getCompanyId()
+                || !EditarRequerimientoCompraHelper.puedeRepararExpediente(tema.getUser())) {
+            throw new IllegalArgumentException("Se requiere el permiso ABM de Compras para reemplazar una orden médica.");
+        }
+        Transaccion tx = EditarRequerimientoCompraServiceUtil.abrirTransaccion();
+        DocumentoComprasCreado creado = null;
+        boolean commitIniciado = false;
+        try {
+            RequerimientoCompra actual = tx.bloquearReparacionAdjudicadoRp(id);
+            if (actual == null || !actual.isActivo() || !actual.isReclamoRP()
+                    || actual.esSectorSinCotizacionPrestador()) {
+                throw new IllegalArgumentException("El requerimiento ya no admite reemplazar la orden médica.");
+            }
+            List<java.util.Map<String,Object>> relaciones = tx.obtenerRelacionesRp(id);
+            java.util.Map<String,Object> vinculo = relaciones != null && relaciones.size() == 1 ? relaciones.get(0) : null;
+            if (vinculo == null || !Integer.valueOf(rp).equals(vinculo.get("id"))
+                    || !Integer.valueOf(rp).equals(vinculo.get("rp_id")) || vinculo.get("baja") != null
+                    || vinculo.get("vinculo_baja") != null || !WebKeysCompras.VINCULO_RECLAMO_VINCULADO.equals(vinculo.get("estado"))) {
+                throw new IllegalArgumentException("El RP cambió. Vuelva a abrir el requerimiento.");
+            }
+            if (!tx.expedienteEdicionPresupuestoRp(id, rp)) {
+                throw new IllegalArgumentException("El requerimiento tiene un aviso de autorización o una orden de compra. Revise su historial.");
+            }
+            RequerimientoCompraPresupuesto anterior = tx.bloquearDocumento(id, idOrden);
+            if (anterior == null || !anterior.isActivo() || !Long.valueOf(dlEsperado).equals(anterior.getDlFileEntryId())) {
+                throw new IllegalArgumentException("El adjunto cambió. Vuelva a abrir el requerimiento para ver el archivo vigente.");
+            }
+            DLFileEntry original = obtenerEntradaOrdenMedicaValidada(anterior, id, tema.getCompanyId());
+            if (original.getGroupId() != groupId || original.getTitle() == null
+                    || !original.getTitle().startsWith(TITULO_ORDEN_MEDICA + " " + id + " ")) {
+                throw new IllegalArgumentException("No se pudo identificar esta orden en el requerimiento.");
+            }
+            DLFileEntryPermission.check(tema.getPermissionChecker(), original.getFolderId(), original.getName(), ActionKeys.VIEW);
+            OrdenMedicaValidada copia;
+            byte[] bytes;
+            try {
+                copia = validarOrdenMedica(upload, PARAM_ARCHIVO_ORDEN_MEDICA,
+                        new SimpleDateFormat("yyyy-MM-dd").format(anterior.getFechaDocumento()), anterior.getNumeroReceta());
+                bytes = validarOrdenMedicaPreparada(copia);
+            } catch (Exception invalida) {
+                throw new IllegalArgumentException("Seleccione una copia completa y legible de la misma orden en PDF, JPG o PNG.", invalida);
+            }
+            try {
+                if (java.util.Arrays.equals(bytes, leerContenidoDocumentLibrary(original))) return false;
+            } catch (com.liferay.documentlibrary.NoSuchFileException faltaBinario) {
+                _log.info("Se reemplaza el contenido faltante de la orden. compra=" + id + ", orden=" + idOrden);
+            }
+            creado = crearOrdenMedica(id, copia);
+            String usuario = tema.getUser().getScreenName();
+            if (!tx.cambiarBajaDocumento(id, idOrden, false, false, usuario)) {
+                throw new IllegalArgumentException("La orden ya fue reemplazada. Vuelva a consultar el requerimiento.");
+            }
+            int nueva = insertarAsociacionOrdenMedica(tx, id, copia, creado, anterior.getNumeroReceta(), usuario);
+            RequerimientoCompraPresupuesto vigente = tx.bloquearDocumento(id, nueva);
+            DLFileEntry guardado = obtenerEntradaOrdenMedicaValidada(vigente, id, tema.getCompanyId());
+            if (guardado.getGroupId() != groupId || !java.util.Arrays.equals(bytes, leerContenidoDocumentLibrary(guardado))) {
+                throw new IllegalStateException("La copia almacenada no coincide con el archivo seleccionado.");
+            }
+            DLFileEntryPermission.check(tema.getPermissionChecker(), guardado.getFolderId(), guardado.getName(), ActionKeys.VIEW);
+            commitIniciado = true;
+            tx.commit();
+            _log.info("Orden médica reemplazada. compra=" + id + ", RP=" + rp + ", anterior=" + idOrden + ", nueva=" + nueva);
+            return true;
+        } catch (Exception fallo) {
+            try {
+                tx.rollback();
+            } catch (Exception rollback) {
+                _log.error("No se pudo confirmar rollback de la orden médica. compra=" + id, rollback);
+                throw new IllegalStateException("El resultado quedó sin confirmar. Consulte los adjuntos antes de repetir.", fallo);
+            }
+            if (commitIniciado) {
+                throw new IllegalStateException("El resultado quedó sin confirmar. Consulte los adjuntos antes de repetir.", fallo);
+            }
+            if (creado != null) eliminarDocumento(creado);
+            throw fallo;
+        } finally {
+            tx.cerrar();
+        }
     }
 
     public static String normalizarNumeroReceta(String numero, int maximo) {

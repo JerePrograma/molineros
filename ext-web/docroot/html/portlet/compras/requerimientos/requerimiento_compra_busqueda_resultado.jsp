@@ -61,6 +61,12 @@ String[] titulos = ExportarRequerimientosCompraHelper.titulosListado(mostrarIdRp
 for (int h = 0; h < titulos.length; h++) {
     headerNames.add(titulos[h]);
 }
+List<Integer> pendientesRevisionOC = (List<Integer>) renderRequest.getAttribute("compras.pendientesRevisionOC");
+boolean mostrarRevisionOC = pendientesRevisionOC != null && !pendientesRevisionOC.isEmpty();
+if (mostrarRevisionOC) headerNames.add("OC externa");
+Map<Integer, String> cambiosPendientes = (Map<Integer, String>) renderRequest.getAttribute("compras.cambiosAdjudicadoPendientes");
+boolean mostrarCambiosPendientes = cambiosPendientes != null && !cambiosPendientes.isEmpty();
+if (mostrarCambiosPendientes) headerNames.add("Cambio de adjudicado pendiente");
 headerNames.add("acciones");
 
 SearchContainer searchContainer = new SearchContainer(
@@ -94,11 +100,36 @@ for (int i = 0; i < requerimientos.size(); i++) {
         row.addText(HtmlUtil.escape(valores[c]), verURL);
     }
 
+    if (mostrarRevisionOC) {
+        if (pendientesRevisionOC.contains(Integer.valueOf(req.getIdRequerimientoCompra()))) {
+            row.addText("Revisar conciliación", verURL);
+        } else {
+            row.addText("");
+        }
+    }
+
+    if (mostrarCambiosPendientes) {
+        Integer idPendiente = Integer.valueOf(req.getIdRequerimientoCompra());
+        if (cambiosPendientes.containsKey(idPendiente)) {
+            String area = cambiosPendientes.get(idPendiente);
+            row.addText(area == null || area.length() == 0 ? "Ver pendiente" : HtmlUtil.escape(area), verURL);
+        } else {
+            row.addText("");
+        }
+    }
+
     row.addJSP("right", SearchEntry.DEFAULT_VALIGN, "/html/portlet/compras/requerimientos/requerimiento_compra_acciones.jsp");
 
     resultRows.add(row);
 }
 %>
+
+<% if (Boolean.TRUE.equals(renderRequest.getAttribute("compras.errorCambiosAdjudicadoPendientes"))) { %>
+    <div class="portlet-msg-alert">No se pudieron consultar los cambios de adjudicado pendientes.</div>
+<% } %>
+<% if (Boolean.TRUE.equals(renderRequest.getAttribute("compras.errorPendientesRevisionOC"))) { %>
+    <div class="portlet-msg-alert">No se pudo consultar qu&eacute; expedientes tienen una OC externa pendiente de revisi&oacute;n.</div>
+<% } %>
 
 <liferay-ui:search-iterator paginate="false" searchContainer="<%= searchContainer %>" />
 

@@ -31,8 +31,36 @@ public final class RequerimientoCompraGuardadoToken {
         request.setAttribute(ATRIBUTO, emitir(request));
     }
 
+    public static void publicarRevisionOC(RenderRequest request, int idRequerimiento, long idPreparacion) {
+        request.setAttribute("compras.tokenRevisionOC", emitir(request, ".oc." + idRequerimiento + "." + idPreparacion));
+    }
+
+    static String emitirCambioAdjudicado(PortletRequest request, int id, int nuevo, String revision) {
+        return emitir(request, contextoCambioAdjudicado(id, nuevo, revision));
+    }
+
+    private static String contextoCambioAdjudicado(int id, int nuevo, String revision) {
+        if (id <= 0 || nuevo <= 0 || revision == null || !revision.matches("[a-zA-Z0-9_-]{1,128}")) {
+            throw new IllegalArgumentException("Vuelva a revisar la oferta y sus efectos.");
+        }
+        return ".adjudicado." + id + "." + nuevo + "." + revision;
+    }
+
+    static void consumirCambioAdjudicado(ActionRequest request, int id, int nuevo, String revision)
+            throws ValidacionCompraException {
+        String valor = request.getParameter(PARAMETRO);
+        if (valor == null || !valor.endsWith(contextoCambioAdjudicado(id, nuevo, revision))) {
+            throw rechazoEnvio("El formulario no corresponde a esta propuesta de cambio.");
+        }
+        consumirToken(request, valor);
+    }
+
     static String emitir(PortletRequest request) {
-        String token = UUID.randomUUID().toString();
+        return emitir(request, "");
+    }
+
+    private static String emitir(PortletRequest request, String contexto) {
+        String token = UUID.randomUUID().toString() + contexto;
 
         PortletSession session =
                 request.getPortletSession();
@@ -68,11 +96,26 @@ public final class RequerimientoCompraGuardadoToken {
         return token;
     }
 
-    public static void consumir(
-            ActionRequest request,
-            String valor)
+    public static void consumirRevisionOC(ActionRequest request, int idRequerimiento, long idPreparacion)
             throws ValidacionCompraException {
+        String valor = request.getParameter(PARAMETRO);
+        if (valor == null || !valor.endsWith(".oc." + idRequerimiento + "." + idPreparacion)) {
+            throw rechazoEnvio("Vuelva a abrir la versión de la OC externa que desea confirmar.");
+        }
+        consumirToken(request, valor);
+    }
 
+    public static void consumir(ActionRequest request, String valor) throws ValidacionCompraException {
+        if (valor != null && valor.indexOf(".adjudicado.") >= 0) {
+            throw rechazoEnvio("El formulario corresponde a un cambio de adjudicatario.");
+        }
+        if (valor != null && valor.indexOf(".oc.") >= 0) {
+            throw rechazoEnvio("El formulario corresponde a la revisión de una OC externa.");
+        }
+        consumirToken(request, valor);
+    }
+
+    private static void consumirToken(ActionRequest request, String valor) throws ValidacionCompraException {
         if (request == null) {
             throw new IllegalArgumentException(
                     "No se recibio la solicitud de guardado."

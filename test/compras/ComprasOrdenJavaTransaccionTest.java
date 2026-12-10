@@ -16,6 +16,8 @@ public class ComprasOrdenJavaTransaccionTest {
     static final class BD {
         final ReentrantLock lock=new ReentrantLock();final List<String> sql=Collections.synchronizedList(new ArrayList<String>());
         RequerimientoCompra r; String estadoRp="VINCULADO";Timestamp bajaRp;boolean sinRp; boolean sectorActivo=true; boolean fallarDetalle; boolean casPerdido; int orden; int origen=101;int version;int inserts;int commits;int rollbacks;BigDecimal precio;java.sql.Date fechaEstimada;String condicion;String usuarioModi;int detalle=10;
+        byte[] pdfAnterior;
+        int rpEmpresa;
         BD() {
             configuracion();BusquedaRequerimientoCompraServiceUtil.permitirLecturaGlobalPreparacion=true;
             r=new RequerimientoCompra();BusquedaRequerimientoCompraServiceUtil.permitirLecturaGlobalPreparacion=false;
@@ -43,7 +45,15 @@ public class ComprasOrdenJavaTransaccionTest {
         Sentencia(Conexion c,String sql){this.c=c;this.sql=sql;}
         public Object invoke(Object proxy,Method m,Object[] a)throws Throwable {
             String n=m.getName();if(n.startsWith("set")&&a!=null&&a.length>=2)p.put((Integer)a[0],a[1]);
-            if(n.equals("execute")){c.bloquear();return Boolean.TRUE;}
+            if(n.equals("execute")){
+                c.bloquear();
+                if (sql.indexOf("compras.preparar_sustitucion_orden(") >= 0) {
+                    if (c.b.orden != 811 || !"Empresa original".equals(p.get(5))) throw new SQLException("OC de origen inesperada.");
+                    c.b.pdfAnterior = (byte[])p.get(6);
+                    c.b.orden = 0;
+                }
+                return Boolean.TRUE;
+            }
             if(n.equals("executeQuery"))return resultado();if(n.equals("executeUpdate"))return Integer.valueOf(escribir());return defecto(m.getReturnType());
         }
         int escribir()throws SQLException {
@@ -59,12 +69,19 @@ public class ComprasOrdenJavaTransaccionTest {
             if(sql.indexOf("compras.bloquear_filas_orden(")>=0||sql.indexOf("compras.orden_bloquear_sector(")>=0)c.bloquear();
             if (sql.indexOf("compras.insertar_orden_detalle(")>=0 || sql.indexOf("compras.confirmar_estado_desde_orden(")>=0
                     || sql.indexOf("compras.actualizar_orden_comercial(")>=0 || sql.indexOf("compras.completar_orden_precio(")>=0) f.add(fila("1", Integer.valueOf(escribir())));
+            else if (sql.indexOf("compras.consultar_preparacion_orden_externa(") >= 0) { return rs(f); }
+            else if (sql.indexOf("compras.completar_sustitucion_orden(") >= 0) {
+                if (!Integer.valueOf(42).equals(p.get(1)) || !Integer.valueOf(811).equals(p.get(2))
+                        || !Integer.valueOf(b.orden).equals(p.get(3)) || !Integer.valueOf(b.origen).equals(p.get(4))
+                        || !"rectificador".equals(p.get(5))) throw new SQLException("Vinculo inesperado.");
+                f.add(fila("1", Integer.valueOf(b.orden)));
+            }
             else if(sql.indexOf("compras.orden_bloquear_sector(") >= 0)f.add(fila("activo",Boolean.valueOf(b.sectorActivo)));
             else if(sql.indexOf("compras.orden_fecha_actual(") >= 0)f.add(fila("1",java.sql.Date.valueOf("2026-10-30")));
             else if(sql.indexOf("compras.orden_requerimiento_origen(") >= 0){if(b.orden>0)f.add(fila("1",Integer.valueOf(42)));}
             else if(sql.indexOf("compras.orden_presupuesto_origen(") >= 0){if(b.orden>0)f.add(fila("1",Integer.valueOf(b.origen)));}
             else if(sql.indexOf("compras.insertar_orden_cabecera(") >= 0){b.orden=900;b.inserts++;b.origen=((Integer)p.get(2)).intValue();b.condicion=(String)p.get(5);b.fechaEstimada=(java.sql.Date)p.get(12);f.add(fila("1",Integer.valueOf(900)));}
-            else if(sql.indexOf("compras.orden_por_requerimiento(") >= 0){if(b.orden>0)f.add(fila("id_orden_compra",Integer.valueOf(b.orden),"id_requerimiento",Integer.valueOf(42),"alta_usr","auditoria","version_edicion",Integer.valueOf(b.version),"fecha_emision",java.sql.Date.valueOf("2026-10-30"),"fecha_estimada_entrega",b.fechaEstimada,"iva",BigDecimal.ZERO,"iibb",BigDecimal.ZERO,"condicion",b.condicion));}
+            else if(sql.indexOf("compras.orden_por_requerimiento(") >= 0){if(b.orden>0)f.add(fila("id_orden_compra",Integer.valueOf(b.orden),"id_requerimiento",Integer.valueOf(42),"id_reclamo_prestacional",Integer.valueOf(b.rpEmpresa),"alta_usr","auditoria","version_edicion",Integer.valueOf(b.version),"fecha_emision",java.sql.Date.valueOf("2026-10-30"),"fecha_estimada_entrega",b.fechaEstimada,"iva",BigDecimal.ZERO,"iibb",BigDecimal.ZERO,"condicion",b.condicion));}
             else if(sql.indexOf("compras.orden_descripciones_prestaciones(") >= 0) {
                 for (RequerimientoCompraDetalle d : b.r.getDetalles()) {
                     if (d.esNomenclador() && d.getIdPrestacionInt() > 0
@@ -82,7 +99,7 @@ public class ComprasOrdenJavaTransaccionTest {
         }
     }
     static ResultSet rs(final List<Map<String,Object>> f){return(ResultSet)Proxy.newProxyInstance(ComprasOrdenJavaTransaccionTest.class.getClassLoader(),new Class[]{ResultSet.class},new InvocationHandler(){int i=-1;boolean nulo;public Object invoke(Object p,Method m,Object[] a){String n=m.getName();if(n.equals("next"))return Boolean.valueOf(++i<f.size());if(n.equals("wasNull"))return Boolean.valueOf(nulo);if(n.startsWith("get")){Object v=f.get(i).get(String.valueOf(a[0]));nulo=v==null;if(n.equals("getInt"))return Integer.valueOf(v==null?0:((Number)v).intValue());if(n.equals("getBoolean"))return Boolean.valueOf(Boolean.TRUE.equals(v));return v;}return defecto(m.getReturnType());}});}
-    static final class Helper extends RequerimientoCompraOrdenHelper {
+    static class Helper extends RequerimientoCompraOrdenHelper {
         final BD b;Helper(BD b){this.b=b;}
         protected RequerimientoCompraOrdenServiceUtil.Transaccion abrirTransaccion()throws Exception {
             Constructor c=RequerimientoCompraOrdenServiceImpl.Transaccion.class.getDeclaredConstructor(new Class[]{RequerimientoCompraOrdenServiceImpl.class,Connection.class});c.setAccessible(true);
@@ -163,6 +180,86 @@ public class ComprasOrdenJavaTransaccionTest {
     }
 
     static Map<String,String> entrada(){Map<String,String> f=new HashMap<String,String>();f.put("precio_10","12.30");f.put("fecha_estimada_entrega",ENTREGA.format(java.time.format.DateTimeFormatter.ofPattern("dd/MM/yyyy")));return f;}
+    static void sustituirEmpresa(int rpAnterior) throws Exception {
+        BD b = new BD();
+        b.r.setEstado(5);
+        b.rpEmpresa = rpAnterior;
+        b.sinRp = rpAnterior == 0;
+        b.orden = 811;
+        b.precio = new BigDecimal("12.30");
+        Helper helper = new Helper(b) {
+            protected void completarDatosConsulta(RequerimientoCompraOrden orden, RequerimientoCompra r) throws Exception {
+                orden.setProveedor("Empresa original");
+                orden.setMoneda(RequerimientoCompraOrden.MONEDA_PESOS);
+            }
+        };
+        RequerimientoCompraOrdenServiceUtil.Transaccion tx = helper.abrirTransaccion();
+        try {
+            ok(tx.obtenerOrden(42).getIdReclamoPrestacional() == rpAnterior, "La OC inicial refleja el vinculo del expediente.");
+            BusquedaRequerimientoCompraServiceUtil.configuraciones.put("COMPRAS_SECTORES_DESCRIPCION_VISIBLE","SISTEMAS=Sistemas");
+            BusquedaRequerimientoCompraServiceUtil.permitirLecturaGlobalPreparacion = true;
+            try {
+                helper.prepararSustitucion(tx,42,811,"rectificador");
+            } finally {
+                BusquedaRequerimientoCompraServiceUtil.permitirLecturaGlobalPreparacion = false;
+            }
+            ok(b.orden == 0 && b.pdfAnterior != null && b.pdfAnterior.length > 1000,
+                    "Congela el PDF de la OC empresarial anterior antes de aplicar la nueva transcripcion.");
+            RequerimientoCompraPresupuesto oferta = BusquedaRequerimientoCompraServiceUtil.documentos.get(0);
+            oferta.setIdRequerimientoPresupuesto(Integer.valueOf(102));
+            oferta.setDescripcionEmpresa("Empresa nueva");
+            RequerimientoCompraDetalle d = b.r.getDetalles().get(0);
+            d.setPrecioUnitarioEstimado(new BigDecimal("29.75"));
+            d.setPrecioTotalEstimado(new BigDecimal("59.50"));
+            int nueva = helper.sustituirPorReadjudicacion(tx,42,811,102,"rectificador");
+            ok(nueva == 900 && b.origen == 102 && b.precio.compareTo(new BigDecimal("29.75")) == 0
+                    && b.r.getEstado() == 5, "La OC usa el presupuesto y el precio cotizados de la empresa nueva.");
+            ok(tx.obtenerOrden(42).getIdReclamoPrestacional() == rpAnterior, "Al releer la nueva orden se conserva el RP anterior.");
+            org.pdfbox.pdmodel.PDDocument doc = org.pdfbox.pdmodel.PDDocument.load(new java.io.ByteArrayInputStream(b.pdfAnterior));
+            try {
+                String texto = new org.pdfbox.util.PDFTextStripper().getText(doc);
+                ok(texto.indexOf("Empresa original") >= 0 && texto.indexOf("12,30") >= 0
+                        && texto.indexOf("Empresa nueva") < 0 && texto.indexOf("29,75") < 0,
+                        "La reimpresion archivada conserva razon social y precio anteriores.");
+            } finally {
+                doc.close();
+            }
+        } finally {
+            tx.rollback();
+            tx.cerrar();
+        }
+    }
+
+    static void sustituirOrdenAdjudicada() throws Exception {
+        BD b = prestador();
+        b.r.setEstado(5);
+        RequerimientoCompraDetalle linea = b.r.getDetalles().get(0);
+        linea.setPrecioUnitarioEstimado(new BigDecimal("7.50"));
+        linea.setPrecioTotalEstimado(new BigDecimal("15.00"));
+        RequerimientoCompraComparativaServiceUtil.comparativas.get(0).getDetalles().get(0).setImporteUnitario(new BigDecimal("7.50"));
+        Helper helper = new Helper(b);
+        RequerimientoCompraOrdenServiceUtil.Transaccion tx = helper.abrirTransaccion();
+        try {
+            boolean rechazado = false;
+            try {
+                helper.sustituirPorReadjudicacion(tx,42,811,102,"rectificador");
+            } catch (IllegalArgumentException esperado) {
+                rechazado = true;
+            }
+            ok(rechazado && b.inserts == 0, "Rechaza presupuesto distinto del cotejado antes de emitir.");
+            int nueva = helper.sustituirPorReadjudicacion(tx,42,811,101,"rectificador");
+            ok(nueva == 900 && b.inserts == 1 && b.precio.compareTo(new BigDecimal("7.50")) == 0,
+                    "Emite la nueva OC con el importe de la oferta vigente.");
+            ok(b.r.getEstado() == 5 && b.commits == 0, "Sustitucion dentro de la transaccion externa de Compras.");
+            for (String q : b.sql) {
+                if (q.indexOf("confirmar_estado_desde_orden") >= 0) throw new IllegalStateException("Cambio de estado ajeno a la sustitucion.");
+            }
+        } finally {
+            tx.rollback();
+            tx.cerrar();
+        }
+    }
+
     public static void main(String[] args)throws Exception {
         BD b=new BD();Helper h=new Helper(b);RequerimientoCompraOrden o=h.crear(42,entrada(),"auditoria");ok(o.getIdOrdenCompra()==900&&b.r.getEstado()==5&&b.inserts==1,"Crea y confirma bajo una TX.");
         ok(java.sql.Date.valueOf(ENTREGA).equals(o.getFechaEstimadaEntrega()),"Fecha confirmada roundtrip tipada SQL DATE.");
@@ -186,6 +283,9 @@ public class ComprasOrdenJavaTransaccionTest {
         final BD concurrente=new BD();final List<Throwable> fallos=Collections.synchronizedList(new ArrayList<Throwable>());Runnable tarea=new Runnable(){public void run(){try{new Helper(concurrente).crear(42,entrada(),"auditoria");}catch(Throwable e){fallos.add(e);}}};Thread a=new Thread(tarea),c=new Thread(tarea);a.start();c.start();a.join();c.join();ok(fallos.isEmpty()&&concurrente.inserts==1&&concurrente.r.getEstado()==5,"Dos emisiones concurrentes conservan una sola OC.");
         b=new BD();ar.com.ospim.util.ConnectionHelper.transaccionPreparada=b.conexion();RequerimientoCompraOrden dto=new RequerimientoCompraOrden();dto.setIdRequerimientoCompra(42);dto.setFechaEstimadaEntrega(java.sql.Date.valueOf(ENTREGA));dto.setDetalles(new ArrayList<RequerimientoCompraDetalle>());RequerimientoCompraDetalle d=new RequerimientoCompraDetalle();d.setId(Integer.valueOf(10));d.setPrecioUnitarioEstimado(new BigDecimal("12.30"));d.setDescripcionItem("Descripcion manipulada");dto.getDetalles().add(d);o=RequerimientoCompraOrdenServiceUtil.crear(dto,"auditoria");ok(o.getDetalles().get(0).getDescripcionItemVisible().equals("Equipo de prueba")&&b.inserts==1,"Facade reconstruye DB e ignora descripcion DTO.");
         adjudicacionParcial();
+        sustituirOrdenAdjudicada();
+        sustituirEmpresa(0);
+        sustituirEmpresa(800);
         b=prestador();o=new Helper(b).crear(42,entrada(),"auditoria");ok(o.getIdOrdenCompra()==900&&b.r.getEstado()==5&&b.precio.compareTo(new BigDecimal("5.00"))==0,"OC prestador reconstruye comparativa y RP vigentes.");
         b=prestador();b.bajaRp=Timestamp.valueOf("2026-10-30 12:00:00.123456");rechazo=false;try{new Helper(b).crear(42,entrada(),"auditoria");}catch(IllegalArgumentException e){rechazo=true;}ok(rechazo&&b.inserts==0,"RP de baja no permite OC prestador.");
         b=prestador();b.sinRp=true;rechazo=false;try{new Helper(b).crear(42,entrada(),"auditoria");}catch(IllegalArgumentException e){rechazo=true;}ok(rechazo&&b.inserts==0,"Vinculo RP inexistente rechaza.");

@@ -89,6 +89,7 @@ public class ComprasAutorizacionReservaJdbcTest {
                         reserva.put("token", parametros.get(Integer.valueOf(2)));
                         reserva.put("estado_envio", "ENVIANDO");
                         reserva.put("alta_usr", parametros.get(Integer.valueOf(3)));
+                        reserva.put("destinatarios", parametros.get(Integer.valueOf(4)));
                         jdbc.filas.put(id, reserva);
                         afectadas = 1;
                     }
@@ -155,10 +156,13 @@ public class ComprasAutorizacionReservaJdbcTest {
         String token = "00000000-0000-0000-0000-000000000001";
         String otro = "00000000-0000-0000-0000-000000000002";
         verificar(tx.obtenerReservaCorreoAutorizacion(1458) == null, "Sin fila no se inventa un envio.");
-        verificar(tx.insertarReservaCorreoAutorizacion(1458, token, "usuario-prueba") == 1,
+        String destinos = "compras@example.invalid, auditoria@example.invalid";
+        verificar(tx.insertarReservaCorreoAutorizacion(1458, token, "usuario-prueba", destinos) == 1,
                 "Primera reserva obtiene una fila.");
-        verificar(tx.insertarReservaCorreoAutorizacion(1458, otro, "otro-usuario") == 0,
+        verificar(tx.insertarReservaCorreoAutorizacion(1458, otro, "otro-usuario", "otro@example.invalid") == 0,
                 "Segunda reserva no reemplaza token ni auditor.");
+        verificar(destinos.equals(jdbc.filas.get(Integer.valueOf(1458)).get("destinatarios")),
+                "La reserva conserva los destinos del primer intento, incluyendo envios en curso.");
         Map<String,Object> fila = tx.obtenerReservaCorreoAutorizacion(1458);
         verificar(token.equals(fila.get("token")) && "ENVIANDO".equals(fila.get("estado_envio")),
                 "La consulta devuelve el propietario original de la reserva.");
@@ -174,6 +178,8 @@ public class ComprasAutorizacionReservaJdbcTest {
                 "Un correo confirmado no se reserva de nuevo.");
         verificar(tx.insertarReservaCorreoAutorizacion(1459, otro, "usuario-prueba") == 1,
                 "Otro requerimiento posee su reserva independiente.");
+        verificar(jdbc.filas.get(Integer.valueOf(1459)).get("destinatarios") == null,
+                "En un registro legacy no se inventan destinatarios.");
         verificar(tx.finalizarCorreoAutorizacion(1459, otro, "INCIERTO") == 1,
                 "La incertidumbre se conserva como resultado final.");
         verificar("INCIERTO".equals(jdbc.filas.get(Integer.valueOf(1459)).get("resultado_smtp")),

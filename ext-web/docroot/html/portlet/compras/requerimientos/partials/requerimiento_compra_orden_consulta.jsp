@@ -11,6 +11,11 @@ boolean puedeEnviarCorreo = ordenPuedeActualizar && "PENDIENTE".equals(estadoCor
 String efectoBaja = "El requerimiento volver&aacute; a ENVIADO A COTIZAR y se liberar&aacute; la adjudicaci&oacute;n."
         + (ordenCompra.getIdReclamoPrestacional() > 0 ? " Tambi&eacute;n se dar&aacute; de baja el RP N&deg; "
                 + ordenCompra.getIdReclamoPrestacional() + "." : "");
+if (fechaCorreo != null || "ENVIADO".equals(estadoCorreo)) {
+    efectoBaja += " Ya figura un env&iacute;o de esta OC al proveedor. Coordine la baja o el reemplazo con el proveedor.";
+} else if (!"PENDIENTE".equals(estadoCorreo)) {
+    efectoBaja += " Verifique si el proveedor recibi&oacute; la OC antes de comunicar la baja.";
+}
 boolean suministroPermitido = Boolean.TRUE.equals(renderRequest.getAttribute("ordenSuministroPermitido"));
 boolean suministroAbierto = Boolean.TRUE.equals(renderRequest.getAttribute("ordenSuministroAbierto"));
 RequerimientoCompraOrdenSuministro ordenGestion =

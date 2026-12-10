@@ -67,6 +67,10 @@ public class RequerimientoCompraReclamoPrestacionalServiceUtil {
         );
     }
 
+    public static boolean tieneRectificacionAdjudicado(int id) throws Exception {
+        return getInstance().tieneRectificacionAdjudicado(id);
+    }
+
     public static long cicloRecreacion(int idRequerimientoCompra) throws Exception {
         return getInstance().cicloRecreacion(idRequerimientoCompra);
     }

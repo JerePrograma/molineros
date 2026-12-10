@@ -1,0 +1,41 @@
+<%
+java.util.List<java.util.Map<String,String>> versionesOfertas =
+    (java.util.List<java.util.Map<String,String>>)renderRequest.getAttribute("compras.historialOfertas");
+if (versionesOfertas != null && !versionesOfertas.isEmpty()) {
+%>
+<p><a href="#<portlet:namespace />historialOfertas" onclick="jQuery('#<portlet:namespace />historialOfertas').toggle(); return false;">Consultar versiones de las ofertas</a></p>
+<div id="<portlet:namespace />historialOfertas" style="display:none">
+<fieldset class="block-labels"><legend>Versiones de las ofertas</legend>
+<table class="lfr-table taglib-search-iterator">
+    <thead><tr><th>Fecha y usuario</th><th>Prestador</th><th>Situaci&oacute;n</th><th>Importes</th><th>Presupuesto</th></tr></thead>
+    <tbody>
+    <% for (java.util.Map<String,String> versionOferta : versionesOfertas) { %>
+    <tr>
+        <td><%= HtmlUtil.escape(versionOferta.get("fecha")) %><br /><%= HtmlUtil.escape(versionOferta.get("usuario")) %></td>
+        <td><%= HtmlUtil.escape(versionOferta.get("prestador")) %></td>
+        <td><%= HtmlUtil.escape(versionOferta.get("vigencia")) %></td>
+        <td>Neto: <%= HtmlUtil.escape(versionOferta.get("subtotal")) %><br />IVA: <%= HtmlUtil.escape(versionOferta.get("iva")) %><br />IIBB: <%= HtmlUtil.escape(versionOferta.get("iibb")) %></td>
+        <td><% if (versionOferta.get("id_presupuesto") != null) {
+            javax.portlet.PortletURL originalOfertaURL=renderResponse.createActionURL();
+            originalOfertaURL.setParameter("struts_action","/compras/descargar_presupuesto");
+            originalOfertaURL.setParameter("id_requerimiento_compra",String.valueOf(req.getIdRequerimientoCompra()));
+            originalOfertaURL.setParameter("id_requerimiento_presupuesto",versionOferta.get("id_presupuesto"));
+            originalOfertaURL.setParameter("presupuesto_retirado",String.valueOf("t".equals(versionOferta.get("retirado")) || "true".equals(versionOferta.get("retirado"))));
+        %><a href="<%= HtmlUtil.escape(originalOfertaURL.toString()) %>"><%= HtmlUtil.escape(versionOferta.get("archivo")) %></a><% } %>
+        <br /><a href="#" onclick="jQuery('#<portlet:namespace />detalleOferta<%= versionOferta.get("id_version") %>').toggle(); return false;">Ver importes por producto</a>
+        </td>
+    </tr>
+    <tr id="<portlet:namespace />detalleOferta<%= versionOferta.get("id_version") %>" style="display:none"><td colspan="5">
+        <table class="lfr-table"><thead><tr><th>Prestaci&oacute;n</th><th>Cantidad</th><th>Unitario</th></tr></thead><tbody>
+        <% org.json.JSONArray renglonesVersion=new org.json.JSONArray(versionOferta.get("detalles"));
+           for (int filaVersion=0; filaVersion<renglonesVersion.length(); filaVersion++) {
+               org.json.JSONObject datoVersion=renglonesVersion.getJSONObject(filaVersion); %>
+            <tr><td><%= HtmlUtil.escape(datoVersion.optString("codigo","")+" - "+datoVersion.optString("descripcion","")) %></td><td><%= HtmlUtil.escape(datoVersion.optString("cantidad")) %></td><td><%= HtmlUtil.escape(datoVersion.optString("importe_unitario")) %></td></tr>
+        <% } %></tbody></table>
+    </td></tr>
+    <% } %>
+    </tbody>
+</table>
+</fieldset>
+</div>
+<% } %>

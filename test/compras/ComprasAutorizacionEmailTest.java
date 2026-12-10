@@ -54,7 +54,7 @@ public class ComprasAutorizacionEmailTest {
     private static final String DESTINO = "COMPRAS_EMAIL_AUTORIZACION";
     private static final String QA = "REQUERIMIENTO_EMAIL_QA";
     private static final String REDIRECCION = "REQUERIMIENTO_REDIRECCION_QA_HABILITADA";
-    private static final String MENSAJE_LOG = "No se pudo confirmar el correo de autorizacion. Consulte el estado vigente. id=" + ID;
+    private static final String LOG_SMTP_INCIERTO = "Correo de autorizacion. id=" + ID + ". No se pudo confirmar el resultado SMTP del aviso.";
     private static final CapturaLog LOGS = new CapturaLog();
     private static Fixture activo;
 
@@ -83,6 +83,7 @@ public class ComprasAutorizacionEmailTest {
             probarEstadoCopiaActual();
             probarRecuperacion();
             probarOriginalesRecuperacion();
+            probarRevisionOriginales();
             probarDatosVigentes();
             probarPrestacionNoCotizadaEnCero();
             probarAdjuntosReconstruibles();
@@ -545,8 +546,14 @@ public class ComprasAutorizacionEmailTest {
         byte[] original = orden.contenido;
         orden.contenido = Arrays.copyOf(original, original.length / 2);
         rechazoPreparacion(f, contexto(), null);
-        verificar(!f.isCorreoConfirmado() && f.getAdvertenciaNotificacion().indexOf("802") >= 0,
-                "La orden truncada se identifica y queda disponible para corregir en origen.");
+        String advertencia = f.getAdvertenciaNotificacion();
+        verificar(!f.isCorreoConfirmado() && advertencia.indexOf(orden.nombreOriginal) >= 0
+                && advertencia.indexOf("Reemplazar archivo") >= 0 && advertencia.indexOf("802") < 0,
+                "El aviso identifica la orden truncada por nombre e indica como reemplazarla.");
+        verificar(LOGS.registros.size() == 1 && LOGS.registros.get(0).getMessage().equals(
+                "No se inicio el envio del correo de autorizacion. etapa=PREPARACION, id=" + ID)
+                && LOGS.registros.get(0).getThrown() != null,
+                "La incidencia de preparacion se registra con su causa antes de iniciar SMTP.");
         orden.contenido = original;
         f.enviarAAutorizar(ID, "usuario-prueba", contexto());
         verificar(f.cambios == 1 && f.estadoPersistido == 6 && f.envios == 1 && f.isCorreoConfirmado(),
@@ -578,6 +585,36 @@ public class ComprasAutorizacionEmailTest {
             verificar(rechazo && f.cambios == 0 && f.envios == 0, "Recuperacion rechaza estado ajeno: " + estado);
         }
         aprobado("RECUPERACION_SIN_TRANSICION_RESERVA_UNICA_Y_SMTP_INCIERTO_BLOQUEADO");
+    }
+
+    private static void probarRevisionOriginales() throws Exception {
+        Fixture f = new Fixture();
+        f.estadoLectura = f.estadoPersistido;
+        f.prepararAdjuntosProductivos();
+        Map<String, String> resultado = f.revisarOriginales(f.requerimiento, contexto());
+        String ordenes = "Órdenes médicas";
+        verificar(resultado.get("Presupuestos").endsWith("2.") && resultado.get(ordenes).endsWith("1."),
+                "La consulta valida los dos presupuestos y la orden con los validadores de envio.");
+        f.presupuestos.clear();
+        resultado = f.revisarOriginales(f.requerimiento, contexto());
+        verificar(resultado.get("Presupuestos").indexOf("Falta el presupuesto") >= 0 && resultado.get(ordenes).endsWith("1."),
+                "Un presupuesto faltante permite conocer el resultado independiente de la orden.");
+        f.ordenesDocumentos.get(0).setNombreOriginal("dato-reservado.pdf");
+        f.documentos.get(Long.valueOf(802)).contenido = new byte[] {1, 2, 3};
+        resultado = f.revisarOriginales(f.requerimiento, contexto());
+        String revision = resultado.get(ordenes);
+        verificar(revision.indexOf("No se puede abrir la orden") >= 0 && revision.indexOf("802") < 0
+                && revision.indexOf("dato-reservado") < 0,
+                "La consulta describe la orden ilegible sin exponer su nombre ni su ID documental: " + revision);
+        verificar(f.envios == 0 && f.reservas == 0 && f.cambios == 0 && f.estadoPersistido == 4,
+                "Revisar originales conserva estado, reserva y correo.");
+        f = new Fixture();
+        resultado = f.revisarOriginales(f.requerimiento, null);
+        verificar(resultado.containsKey("Expediente") && f.listados == 0, "Sin contexto vigente no se leen originales.");
+        f.requerimiento.setEstado(1);
+        resultado = f.revisarOriginales(f.requerimiento, contexto());
+        verificar(resultado.containsKey("Expediente") && f.listados == 0, "Fuera del circuito de autorizacion no se leen originales.");
+        aprobado("REVISION_ORIGINALES_INDEPENDIENTE_SIN_ESTADO_RESERVA_SMTP_NI_NOMBRES");
     }
 
     private static void probarOriginalesRecuperacion() throws Exception {
@@ -845,7 +882,7 @@ public class ComprasAutorizacionEmailTest {
         verificar(LOGS.registros.size() == 1, "La incidencia del correo se registra una vez y el metodo retorna normalmente.");
         LogRecord registro = LOGS.registros.get(0);
         verificar(registro.getLevel().intValue() >= Level.SEVERE.intValue(), "La incidencia se registra como error.");
-        verificar(MENSAJE_LOG.equals(registro.getMessage()), "El log informa id y estado confirmado con el texto esperado.");
+        verificar(registro.getMessage().startsWith(LOG_SMTP_INCIERTO), "El log identifica el intento de envio y su resultado SMTP incierto.");
         verificar(registro.getThrown() instanceof Exception, "El log conserva la excepcion original para el diagnostico.");
         if (causa != null) {
             boolean encontrada = false;
@@ -1045,6 +1082,7 @@ public class ComprasAutorizacionEmailTest {
             if ("getName".equals(n)) return nombre;
             if ("getUuid".equals(n)) return uuid;
             if ("getTitle".equals(n)) return titulo != null ? titulo : WebKeysCompras.getPrefijoDocumentoRequerimientoCompra(ID) + nombreOriginal;
+            if ("getDescription".equals(n)) return "";
             if ("getSize".equals(n)) return Integer.valueOf(contenido.length);
             if ("getVersion".equals(n)) return Double.valueOf(2.5D);
             if ("getUserId".equals(n)) return Long.valueOf(501L);

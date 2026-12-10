@@ -24,6 +24,8 @@ Efectos secundarios:
 
     <jsp:include page="/html/portlet/compras/requerimientos/partials/runtime/requerimiento_compra_datos_basicos_runtime_componente.jsp" />
 
+    <%@ include file="/html/portlet/compras/requerimientos/partials/requerimiento_compra_revision_oc_externa.jspf" %>
+
     <%@ include file="/html/portlet/compras/requerimientos/partials/requerimiento_compra_afiliado_editable_componente.jsp" %>
 
     <%@ include file="/html/portlet/compras/requerimientos/partials/requerimiento_compra_detalle_componente.jsp" %>

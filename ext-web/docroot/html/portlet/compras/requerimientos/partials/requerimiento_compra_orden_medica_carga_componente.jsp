@@ -325,7 +325,6 @@ if (cantidadOrdenesMedicasInicial > maxOrdenesMedicasPorCarga) {
                                     class="orden-medica-archivo"
                                     id="<portlet:namespace /><%= idCampoArchivo %>"
                                     name="<%= nombreCampoArchivo %>"
-                                    accept=".jpg,.jpeg,.png,.pdf,image/jpeg,image/png,application/pdf"
                                     onchange="<portlet:namespace />validarTamanoOrdenMedica(this);" />
 
                             <div class="compras-ayuda-campo">

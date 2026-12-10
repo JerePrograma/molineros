@@ -1,0 +1,22 @@
+function <portlet:namespace />calcularTotalPresupuesto(contenido) {
+    contenido.find('.comparativa-total-presupuesto').each(function() {
+        var sufijo = jQuery(this).attr('data-sufijo');
+        var total = 0;
+        contenido.find('input[name^="<portlet:namespace />cantidad' + sufijo + '_"]').each(function() {
+            if (this.disabled) { return; }
+            var clave = this.name.substring('<portlet:namespace />cantidad'.length);
+            var cantidad = Number(jQuery.trim(jQuery(this).val()));
+            var importe = Number(jQuery.trim(contenido.find(
+                    'input[name="<portlet:namespace />importe' + clave + '"]').val()).replace(',', '.'));
+            total += cantidad * Math.round(importe * 100);
+        });
+        var iva = Number(jQuery.trim(contenido.find(
+                '#<portlet:namespace />iva' + sufijo).val()).replace(',', '.'));
+        var iibb = Number(jQuery.trim(contenido.find(
+                '#<portlet:namespace />iibb' + sufijo).val()).replace(',', '.'));
+        total += Math.round(iva * 100) + Math.round(iibb * 100);
+        jQuery(this).text(isFinite(total)
+                ? (total / 100).toFixed(2).replace('.', ',').replace(/\B(?=(\d{3})+(?!\d))/g, '.')
+                : '--');
+    });
+}

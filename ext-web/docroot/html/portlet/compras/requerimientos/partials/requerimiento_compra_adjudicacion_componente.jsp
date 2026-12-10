@@ -94,11 +94,7 @@ boolean puedeCotizarAdjudicacion =
                 ? Boolean.TRUE.equals(
                         puedeEditarCotizacionAttrAdjudicacion
                 )
-                : user != null
-                        && PermissionUtil.userContainsRole(
-                                user,
-                                ar.com.ospim.compras.requerimientos.helper.ConfiguracionComprasHelper.getRolCotizarCompras()
-                        )
+                : ar.com.ospim.compras.requerimientos.helper.ConfiguracionComprasHelper.puedeGestionarCotizaciones(user)
                         && reqAdjudicacion.puedeEditarCotizacion()
                         && !soloLecturaAdjudicacion;
 
@@ -116,8 +112,7 @@ Object puedeCotizarEmpresasAttrAdjudicacion =
 boolean rolCotizarEmpresasAdjudicacion =
         puedeCotizarEmpresasAttrAdjudicacion instanceof Boolean
                 ? Boolean.TRUE.equals(puedeCotizarEmpresasAttrAdjudicacion)
-                : user != null && PermissionUtil.userContainsRole(
-                        user, ar.com.ospim.compras.requerimientos.helper.ConfiguracionComprasHelper.getRolCotizarCompras());
+                : ar.com.ospim.compras.requerimientos.helper.ConfiguracionComprasHelper.puedeGestionarCotizaciones(user);
 boolean altaEmpresaAdjudicacion =
         !requerimientoPersistidoAdjudicacion
         && Boolean.TRUE.equals(request.getAttribute("compras.requerimiento.esNuevo"))
@@ -449,10 +444,17 @@ boolean prestadoresAdjudicadosMixtosAdjudicacion =
                             <strong><%= WebKeysCompras.isEmpty(empresaAdjudicadaVisible)
                                     ? "Sin adjudicar" : HtmlUtil.escape(empresaAdjudicadaVisible) %></strong>
                         <% } %>
-                    <% } else if (puedeCotizarAdjudicacion) { %>
+                    <% } else if (puedeCotizarAdjudicacion) {
+                        java.util.Map<Integer,String> erroresOferta = (java.util.Map<Integer,String>)
+                                renderRequest.getAttribute("compras.requerimiento.erroresOfertasAdjudicacion");
+                    %>
+                        <span>Vigente: <strong><%= WebKeysCompras.isEmpty(prestadorAdjudicadoAdjudicacion)
+                                ? "Sin adjudicar" : HtmlUtil.escape(prestadorAdjudicadoAdjudicacion) %></strong></span><br />
                         <select
                                 id="<portlet:namespace />id_prestador_adjudicado"
                                 style="max-width: 520px; width: 100%;"
+                                data-vigente="<%= HtmlUtil.escape(reqAdjudicacion.getIdPrestadorAdjudicadoString()) %>"
+                                data-nombre-vigente="<%= HtmlUtil.escape(prestadorAdjudicadoAdjudicacion) %>"
                                 onchange="<portlet:namespace />capturarPrestadorAdjudicado();"
                                 <%= hayPrestadoresHabilitadosAdjudicacion
                                         ? ""
@@ -480,6 +482,8 @@ boolean prestadoresAdjudicadosMixtosAdjudicacion =
                                                         .getIdPrestador()
                                         );
 
+                                String errorOferta = erroresOferta == null ? null : erroresOferta.get(
+                                        Integer.valueOf(prestadorAdjudicacion.getIdPrestador()));
                                 boolean prestadorHabilitadoAdjudicacion =
                                         idsPrestadoresHabilitadosAdjudicacion
                                                 .contains(
@@ -491,6 +495,7 @@ boolean prestadoresAdjudicadosMixtosAdjudicacion =
                             %>
                                 <option
                                         value="<%= idPrestadorAdjudicacion %>"
+                                        data-error-oferta="<%= errorOferta == null ? "" : HtmlUtil.escape(errorOferta) %>"
                                         <%= prestadorHabilitadoAdjudicacion
                                                 && idPrestadorAdjudicacion.equals(
                                                         idPrestadorAdjudicadoAdjudicacion
@@ -512,6 +517,7 @@ boolean prestadoresAdjudicadosMixtosAdjudicacion =
                             }
                             %>
                         </select>
+                        <span id="<portlet:namespace />aviso_oferta_adjudicada" aria-live="polite"></span>
                     <% } else { %>
                         <strong>
                             <%= WebKeysCompras.isEmpty(
@@ -526,6 +532,23 @@ boolean prestadoresAdjudicadosMixtosAdjudicacion =
                 </td>
             </tr>
         </table>
+        <% if (puedeCotizarAdjudicacion && !reqAdjudicacion.esSectorSinCotizacionPrestador()) { %>
+            <% if (Boolean.TRUE.equals(request.getAttribute("compras.errorAdjudicacionAnterior"))) { %>
+                <div class="portlet-msg-error">No se pudo consultar la adjudicaci&#243;n anterior.</div>
+            <% } else { %>
+                <table id="<portlet:namespace />comparacion_adjudicacion" class="lfr-table" style="display: none;">
+                    <caption>Comparaci&#243;n por rengl&#243;n</caption>
+                    <thead>
+                        <tr><th rowspan="2" scope="col">Rengl&#243;n</th>
+                            <th colspan="3" id="<portlet:namespace />adjudicacion_anterior">Anterior</th>
+                            <th colspan="3" id="<portlet:namespace />adjudicacion_nueva">Nueva</th></tr>
+                        <tr><th>Cantidad</th><th>Unitario</th><th>Subtotal</th>
+                            <th>Cantidad</th><th>Unitario</th><th>Subtotal</th></tr>
+                    </thead>
+                    <tbody></tbody>
+                </table>
+            <% } %>
+        <% } %>
         <% if (puedeEditarEmpresaAdjudicacion && requerimientoPersistidoAdjudicacion) { %>
             <form action="<%= guardarEmpresaAdjudicadaURL.toString() %>" method="post"
                   id="<portlet:namespace />empresa_adjudicacion_fm">

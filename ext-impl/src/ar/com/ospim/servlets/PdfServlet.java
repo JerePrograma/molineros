@@ -1206,14 +1206,29 @@ public class PdfServlet extends HttpServlet {
         }
         boolean ordenSolicitada = req.getParameter("id_orden_compra") != null;
         int idOrden = ParamUtil.getInteger(req, "id_orden_compra", 0);
-        if (idRequerimiento <= 0 || (ordenSolicitada && idOrden <= 0)) {
+        boolean historica = ParamUtil.getBoolean(req, "sustituida", false);
+        if (idRequerimiento <= 0 || (historica && !ordenSolicitada) || (ordenSolicitada && idOrden <= 0)) {
             res.sendError(HttpServletResponse.SC_BAD_REQUEST,
                     "La referencia de la Orden de Compra es invalida.");
             return;
         }
         try {
-            RequerimientoCompraOrden orden = new RequerimientoCompraOrdenHelper()
+            if (historica && !reimpresion) {
+                res.sendError(HttpServletResponse.SC_FORBIDDEN);
+                return;
+            }
+            RequerimientoCompraOrden orden = historica ? null : new RequerimientoCompraOrdenHelper()
                     .preparar(idRequerimiento, user.getFullName());
+            if (reimpresion && ordenSolicitada && (historica || orden == null || orden.getIdOrdenCompra() != idOrden)) {
+                byte[] original = ar.com.ospim.compras.requerimientos.service.RequerimientoCompraOrdenServiceUtil
+                        .pdfOrdenSustituida(idRequerimiento, idOrden);
+                if (original == null || original.length == 0) {
+                    res.sendError(HttpServletResponse.SC_NOT_FOUND);
+                    return;
+                }
+                crearPdfFromByteArray(req, res, original, "OrdenCompra_" + idOrden + ".pdf");
+                return;
+            }
             if (orden == null || orden.getIdOrdenCompra() <= 0
                     || (ordenSolicitada && orden.getIdOrdenCompra() != idOrden)
                     || orden.getRequerimiento() == null
@@ -1556,12 +1571,13 @@ public class PdfServlet extends HttpServlet {
             contexto.setCompanyId(user.getCompanyId());
             contexto.setScopeGroupId(ConfiguracionComprasHelper.getGrupoDocumentLibraryLegacy());
             boolean visualizar = ParamUtil.getBoolean(req, "visualizar", false);
+            boolean archivada = ParamUtil.getBoolean(req, "archivada", false);
             byte[] contenido = new RequerimientoCompraReclamoPrestacionalHelper()
                     .obtenerPdfComparativa(id, user, contexto,
-                            PermissionCheckerFactoryUtil.create(user, true), !visualizar);
+                            PermissionCheckerFactoryUtil.create(user, true), !visualizar, archivada);
             if (visualizar) {
                 RespuestaDocumentoCompraUtil.enviar(res, contenido, "application/pdf",
-                        "ComparativaCompra_" + id + ".pdf", true);
+                        (archivada ? "ComparativaArchivadaRP_" : "ComparativaCompra_") + id + ".pdf", true);
                 return;
             }
             crearPdfFromByteArray(req, res, contenido,
@@ -1570,6 +1586,11 @@ public class PdfServlet extends HttpServlet {
         } catch (PrincipalException e) {
             res.sendError(HttpServletResponse.SC_FORBIDDEN,
                     "No tiene permiso para acceder a la comparativa.");
+        } catch (RequerimientoCompraComparativaHelper.SinComparativaGuardadaException e) {
+            res.setStatus(HttpServletResponse.SC_CONFLICT);
+            res.setContentType("text/plain; charset=UTF-8");
+            res.setHeader("Cache-Control", "no-store");
+            res.getWriter().write("El PDF no está disponible. Abra el requerimiento en Compras y seleccione Ver Comparativa.");
         } catch (IllegalArgumentException e) {
             res.sendError(HttpServletResponse.SC_BAD_REQUEST,
                     "No hay una comparativa disponible.");
@@ -1598,7 +1619,7 @@ public class PdfServlet extends HttpServlet {
         List<Map<String, ?>> filas =
                 helper.filasReportePdf(
                         r,
-                        helper.cargar(r),
+                        helper.cargarAdjudicacionVigente(r),
                         proveedores);
 
         HashMap<String, Object> parametros =

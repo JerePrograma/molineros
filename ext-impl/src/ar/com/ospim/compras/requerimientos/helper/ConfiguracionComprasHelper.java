@@ -8,6 +8,8 @@ import java.util.List;
 import java.util.Map;
 
 import ar.com.ospim.compras.WebKeysCompras;
+import ar.com.ospim.util.PermissionUtil;
+import com.liferay.portal.model.User;
 import ar.com.ospim.compras.requerimientos.beans.RequerimientoCompraEstado;
 import ar.com.ospim.compras.requerimientos.service.BusquedaRequerimientoCompraServiceUtil;
 
@@ -515,6 +517,17 @@ public final class ConfiguracionComprasHelper {
 
     public static String getRolAnularCompras() {
         return valorMapa("COMPRAS_ROLES", "ANULAR");
+    }
+
+    public static boolean puedeRegistrarOferta(User user, ar.com.ospim.compras.requerimientos.beans.RequerimientoCompra r) {
+        return user != null && r != null && r.getIdRequerimientoCompra() > 0 && r.isActivo()
+                && !r.isAnulado() && r.getEstado() >= 1 && r.getEstado() <= 7
+                && PermissionUtil.userContainsRole(user, getRolAbmCompras());
+    }
+
+    public static boolean puedeGestionarCotizaciones(User user) {
+        return user != null && (PermissionUtil.userContainsRole(user, getRolAbmCompras())
+                || PermissionUtil.userContainsRole(user, getRolCotizarCompras()));
     }
 
     public static String getRolCotizarCompras() {

@@ -222,6 +222,45 @@ public class BusquedaRequerimientoCompraServiceUtil {
         return prestadores;
     }
 
+    public static Map<String, String> consultarAvisoAutorizacion(int idRequerimientoCompra) throws Exception {
+        validarIdRequerimiento(idRequerimientoCompra);
+        return getInstance().consultarAvisoAutorizacion(idRequerimientoCompra);
+    }
+
+    public static Map<Integer, String> listarCambiosAdjudicadoPendientes(List<Integer> ids) throws Exception {
+        return getInstance().listarCambiosAdjudicadoPendientes(ids);
+    }
+
+    public static List<Integer> listarPendientesRevisionOC(List<Integer> ids) throws Exception {
+        return getInstance().listarPendientesRevisionOC(ids);
+    }
+
+    public static List<Map<String, String>> listarAdjudicacionAnterior(int idRequerimientoCompra) throws Exception {
+        validarIdRequerimiento(idRequerimientoCompra);
+        return getInstance().listarAdjudicacionAnterior(idRequerimientoCompra);
+    }
+
+    public static List<java.util.Map<String, String>> listarReaperturasCotizacion(int idRequerimientoCompra)
+            throws Exception {
+        validarIdRequerimiento(idRequerimientoCompra);
+        return getInstance().listarReaperturasCotizacion(idRequerimientoCompra);
+    }
+
+    public static List<Map<String, String>> listarCambiosRenglon(int idRequerimientoCompra) throws Exception {
+        validarIdRequerimiento(idRequerimientoCompra);
+        return getInstance().listarCambiosRenglon(idRequerimientoCompra);
+    }
+
+    public static boolean tieneHistorialCotizacion(int idRequerimientoCompra) throws Exception {
+        validarIdRequerimiento(idRequerimientoCompra);
+        return getInstance().tieneHistorialCotizacion(idRequerimientoCompra);
+    }
+
+    public static boolean avisoAutorizacionSinReserva(int idRequerimientoCompra) throws Exception {
+        validarIdRequerimiento(idRequerimientoCompra);
+        return getInstance().avisoAutorizacionSinReserva(idRequerimientoCompra);
+    }
+
     public static boolean hayPrestadoresPendientesNotificacion(
             int idRequerimientoCompra) throws Exception {
 
@@ -275,6 +314,15 @@ public class BusquedaRequerimientoCompraServiceUtil {
 
         validarIdRequerimiento(idRequerimientoCompra);
         return getInstance().listarPresupuestos(idRequerimientoCompra);
+    }
+
+    public static List<RequerimientoCompraPresupuesto> listarPresupuestosRetirados(
+            int idCompra, boolean empresa, long idSitio, int idDocumento) throws Exception {
+        validarIdRequerimiento(idCompra);
+        if (idSitio <= 0 || idDocumento < 0) {
+            throw new IllegalArgumentException("No se pudo identificar el sitio o el presupuesto retirado.");
+        }
+        return getInstance().listarPresupuestosRetirados(idCompra, empresa, idSitio, idDocumento);
     }
 
     public static List<RequerimientoCompraPresupuesto> listarCotizacionesEmpresa(

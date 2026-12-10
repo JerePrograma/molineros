@@ -1235,6 +1235,13 @@ String afiliadoAntecedentes = (String) request.getAttribute("compras.requerimien
             return false;
         }
 
+        var selector = jQuery('#<portlet:namespace />id_prestador_adjudicado');
+        var vigente = selector.attr('data-vigente');
+        if (vigente && vigente != '0' && selector.val() && selector.val() != vigente &&
+                !confirm('Cambiar el prestador adjudicado de ' + selector.attr('data-nombre-vigente') +
+                        ' a ' + jQuery.trim(selector.find('option:selected').text()) + '?')) {
+            return false;
+        }
         <portlet:namespace />setGuardandoCompraActivo(true);
 
         var form =

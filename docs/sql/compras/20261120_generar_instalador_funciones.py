@@ -24,7 +24,9 @@ def cuerpo_migracion(ruta):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("destino", type=Path, help="Ruta del archivo .sql o .zip de salida")
-    parser.add_argument("--incremental-ordenes", action="store_true", help="Aplicar solo 08 a 11 sobre la base con 01 a 07")
+    incremental = parser.add_mutually_exclusive_group()
+    incremental.add_argument("--incremental-abm", action="store_true", help="Actualizar Compras sobre la base del 30/11")
+    incremental.add_argument("--incremental-ordenes", action="store_true", help="Aplicar solo 08 a 11 sobre la base con 01 a 07")
     args = parser.parse_args()
     destino = args.destino
     if destino.suffix.lower() not in (".sql", ".zip"):
@@ -43,6 +45,14 @@ def main():
             "-- PostgreSQL 9.6.5. Actualizacion incremental de Ordenes de Compra: migraciones 08 a 11.",
             "-- Requiere la reapertura de RP del 19/11 y las migraciones 01 a 07 del 20/11 instaladas.",
             "-- La tabla compras.orden_compra ya debe estar renombrada y tener baja_fecha y baja_usr.",
+        ]
+    elif args.incremental_abm:
+        inicio = nombres.index("20261203_comparativa_condiciones_no_informadas.sql")
+        nombres = nombres[inicio:]
+        nombre_sql = "20261204_actualizar_abm_compras.sql"
+        secciones = [
+            "-- PostgreSQL 9.6.5. Rectificacion de expedientes de Compras.",
+            "-- Requiere el instalador de noviembre con reapertura de RP/OC y cantidades adjudicadas.",
         ]
     else:
         secciones = [

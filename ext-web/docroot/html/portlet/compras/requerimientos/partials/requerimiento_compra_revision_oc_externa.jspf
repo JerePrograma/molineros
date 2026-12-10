@@ -1,0 +1,56 @@
+<%
+java.util.Map<String, String> preparacionOcFicha =
+        (java.util.Map<String, String>) request.getAttribute("compras.preparacionOC");
+String tokenRevisionOcFicha = (String) request.getAttribute("compras.tokenRevisionOC");
+if (Boolean.TRUE.equals(request.getAttribute("compras.errorPreparacionOC"))) { %>
+    <div class="portlet-msg-alert">No se pudo consultar la conciliaci&#243;n de OC externa de este expediente.</div>
+<% } else if (preparacionOcFicha != null) { %>
+    <fieldset class="block-labels" id="<portlet:namespace />revision_oc_externa">
+        <legend>Conciliaci&#243;n de OC externa</legend>
+        <table class="lfr-table">
+            <tr><th scope="row">OC externa</th><td><%= HtmlUtil.escape(preparacionOcFicha.get("numero_externo")) %></td>
+                <th scope="row">Fecha original</th><td><%= HtmlUtil.escape(preparacionOcFicha.get("fecha_original")) %></td></tr>
+            <tr><th scope="row">RP</th><td><%= HtmlUtil.escape(preparacionOcFicha.get("id_rp")) %></td>
+                <th scope="row">Total original</th><td><%= HtmlUtil.escape(preparacionOcFicha.get("total")) %></td></tr>
+            <tr><th scope="row">Prepar&#243;</th><td><%= HtmlUtil.escape(preparacionOcFicha.get("usuario")) %></td>
+                <th scope="row">Fecha de registro</th><td><%= HtmlUtil.escape(preparacionOcFicha.get("fecha_preparacion")) %></td></tr>
+            <tr><th scope="row">Estado de la conciliaci&#243;n</th>
+                <td colspan="3"><%= HtmlUtil.escape(preparacionOcFicha.get("estado_preparacion")) %></td></tr>
+            <tr><th scope="row">Respaldo</th><td colspan="3">
+                <% if (preparacionOcFicha.get("carpeta_original") != null && preparacionOcFicha.get("nombre_interno") != null
+                        && preparacionOcFicha.get("version_original") != null) {
+                    String urlRevisionOcFicha = themeDisplay.getPathMain() + "/document_library/get_file?folderId="
+                            + java.net.URLEncoder.encode(preparacionOcFicha.get("carpeta_original"), "UTF-8")
+                            + "&name=" + java.net.URLEncoder.encode(preparacionOcFicha.get("nombre_interno"), "UTF-8")
+                            + "&version=" + java.net.URLEncoder.encode(preparacionOcFicha.get("version_original"), "UTF-8"); %>
+                    <a href="<%= HtmlUtil.escape(urlRevisionOcFicha) %>"><%= HtmlUtil.escape(preparacionOcFicha.get("documento_origen")) %></a>
+                <% } else { %>
+                    <%= HtmlUtil.escape(preparacionOcFicha.get("documento_origen")) %>
+                <% } %>
+            </td></tr>
+            <tr><th scope="row">Renglones del original</th>
+                <td colspan="3" style="white-space: pre-wrap;"><%= HtmlUtil.escape(preparacionOcFicha.get("detalle_visible")) %></td></tr>
+            <% if (preparacionOcFicha.get("motivo_revision") != null && preparacionOcFicha.get("motivo_revision").length() > 0) { %>
+                <tr><th scope="row">Diferencias registradas</th>
+                    <td colspan="3"><%= HtmlUtil.escape(preparacionOcFicha.get("motivo_revision")) %></td></tr>
+            <% } %>
+            <% if (preparacionOcFicha.get("confirmado_usr") != null) { %>
+                <tr><th scope="row">Confirm&#243;</th><td><%= HtmlUtil.escape(preparacionOcFicha.get("confirmado_usr")) %></td>
+                    <th scope="row">Fecha de confirmaci&#243;n</th><td><%= HtmlUtil.escape(preparacionOcFicha.get("confirmado_fecha")) %></td></tr>
+            <% } %>
+        </table>
+        <% if (tokenRevisionOcFicha != null) { %>
+            <portlet:actionURL var="confirmarOcExternaFichaURL">
+                <portlet:param name="struts_action" value="/compras/cambiar_estado_requerimiento" />
+            </portlet:actionURL>
+            <form action="<%= confirmarOcExternaFichaURL %>" method="post"
+                    onsubmit="if (!window.confirm('¿Confirma la conciliación de esta versión de la OC externa?')) return false; this.elements['confirmarOc'].disabled = true; return true;">
+                <input type="hidden" name="<portlet:namespace />cmd" value="confirmarPreparacionOC" />
+                <input type="hidden" name="<portlet:namespace />id_requerimiento_compra" value="<%= req.getIdRequerimientoCompra() %>" />
+                <input type="hidden" name="<portlet:namespace />id_preparacion_oc" value="<%= HtmlUtil.escape(preparacionOcFicha.get("id_preparacion")) %>" />
+                <input type="hidden" name="<portlet:namespace />compras_save_token" value="<%= HtmlUtil.escape(tokenRevisionOcFicha) %>" />
+                <input type="submit" name="confirmarOc" value="<%= WebKeysCompras.esParaAutorizar(req.getEstado()) ? "Autorizar y confirmar conciliación" : "Confirmar conciliación" %>" />
+            </form>
+        <% } %>
+    </fieldset>
+<% } %>

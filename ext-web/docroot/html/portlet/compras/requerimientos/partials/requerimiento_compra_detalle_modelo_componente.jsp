@@ -138,17 +138,16 @@ boolean puedeEliminarDetalle =
 boolean usuarioPuedeCotizarDetalle =
         puedeEditarCotizacionAttr instanceof Boolean
                 ? Boolean.TRUE.equals(puedeEditarCotizacionAttr)
-                : user != null
-                        && PermissionUtil.userContainsRole(
-                                user,
-                                ar.com.ospim.compras.requerimientos.helper.ConfiguracionComprasHelper.getRolCotizarCompras()
-                        )
+                : ar.com.ospim.compras.requerimientos.helper.ConfiguracionComprasHelper.puedeGestionarCotizaciones(user)
                         && reqDetalle.puedeEditarCotizacion();
 
 boolean puedeABMDetalle =
         usuarioPuedeABMDetalle
         && detalleSinRpNiOrden
         && !soloLecturaDetalle;
+
+boolean puedeAgregarRenglonCotizacion = !soloLecturaDetalle && detalleSinRpNiOrden
+        && Boolean.TRUE.equals(request.getAttribute("compras.puedeAgregarRenglonCotizacion"));
 
 boolean puedeCotizarDetalle =
         usuarioPuedeCotizarDetalle

@@ -34,6 +34,8 @@ public class ComprasCargaImagenOrdenMedicaTest {
         byte[] png = salida.toByteArray();
 
         probarCarga(helper, "orden.jpg", "image/jpeg", jpeg, true);
+        probarCarga(helper, "orden_sin_marco.jpg", "image/jpeg", jpegSinMarco(jpeg), false);
+        probarReemplazoSinSesion(helper);
         probarCarga(helper, "orden_sef.jpeg", "image/jpeg", sef, true);
         probarCarga(helper, "orden_truncada.jpg", "image/jpeg", Arrays.copyOf(jpeg, jpeg.length - 2), false);
         probarCarga(helper, "orden.png", "image/png", png, true);
@@ -48,7 +50,29 @@ public class ComprasCargaImagenOrdenMedicaTest {
         probarCarga(helper, "orden_sin_xref.pdf", "application/pdf",
                 "%PDF-1.4\ncontenido\n%%EOF".getBytes("ISO-8859-1"), false);
         probarTemporalAlterado(helper, "orden_alterada.pdf", pdf, pdfSinCierre);
-        System.out.println("COMPRAS_CARGA_IMAGEN_ORDEN_MEDICA_OK casos=11 JDBC=0 DL=0");
+        System.out.println("COMPRAS_CARGA_IMAGEN_ORDEN_MEDICA_OK casos=13 JDBC=0 DL=0");
+    }
+
+    private static byte[] jpegSinMarco(byte[] original) {
+        byte[] copia = (byte[])original.clone();
+        for (int i = 0; i + 1 < copia.length; i++) {
+            if ((copia[i] & 255) == 255 && (copia[i + 1] & 255) == 192) {
+                // JPEG que conserva su inicio, escaneo y cierre, pero carece del marco SOF0.
+                copia[i + 1] = (byte)225;
+                return copia;
+            }
+        }
+        throw new AssertionError("Falta el marco SOF0 del JPEG de prueba.");
+    }
+
+    private static void probarReemplazoSinSesion(DocumentoLibraryComprasHelper helper) throws Exception {
+        try {
+            helper.reemplazarOrdenMedica(10, 20, 14, 40L, null, null);
+        } catch (IllegalArgumentException e) {
+            if (e.getMessage().indexOf("ABM") < 0) throw e;
+            return;
+        }
+        throw new AssertionError("Se acepto un reemplazo de orden sin sesion autenticada.");
     }
 
     private static byte[] pdfOriginal(boolean protegido) throws Exception {

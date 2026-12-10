@@ -1,0 +1,38 @@
+<%
+java.util.Map<String,Object> reciboRectificacion = (java.util.Map<String,Object>)renderRequest.getAttribute("compras.rectificacion.recibo");
+String estadoRectificacion = reciboRectificacion == null ? "consulta" : (String)reciboRectificacion.get("estado");
+String peticionRectificacion = reciboRectificacion == null ? "" : (String)reciboRectificacion.get("peticion");
+String mensajeRectificacion = reciboRectificacion == null ? "" : (String)reciboRectificacion.get("mensaje");
+%>
+<div class="compras-rectificacion" data-requerimiento="<%= ParamUtil.getInteger(renderRequest, "id_requerimiento_compra") %>"
+     data-operacion="<%= HtmlUtil.escape((String)request.getAttribute("compras.rectificacion.operacion")) %>"
+     data-resultado="<%= HtmlUtil.escape(estadoRectificacion) %>" data-peticion="<%= HtmlUtil.escape(peticionRectificacion) %>">
+<style type="text/css">
+    .compras-rectificacion { overflow: auto; }
+    .compras-rectificacion fieldset { margin-bottom: 12px; }
+    .compras-rectificacion .lfr-table { width: 100%; }
+    .compras-rectificacion .lfr-table td { vertical-align: middle; }
+    .compras-rectificacion .compras-campos-rectificacion > tbody > tr > td:first-child { width: 145px; }
+    .compras-rectificacion .compras-campos-rectificacion select { max-width: 100%; }
+    .compras-rectificacion textarea { width: 95%; }
+    .compras-rectificacion .compras-confirmacion { margin: 10px 0; }
+    .compras-rectificacion .compras-confirmacion label { display: inline; }
+    .compras-rectificacion .compras-rectificacion-botones { margin: 10px 0; }
+    .compras-rectificacion .compras-importes { text-align: right; }
+</style>
+<% if ("confirmado".equals(estadoRectificacion) && request.getAttribute("renglonResultado") == null && request.getAttribute("resultadoEmpresa") == null) { %>
+    <div class="portlet-msg-success" role="status">Se registr&oacute; la rectificaci&oacute;n.</div>
+<% } else if (mensajeRectificacion != null && mensajeRectificacion.length() > 0 && !mensajeRectificacion.equals(request.getAttribute("comparativaError")) && !mensajeRectificacion.equals(request.getAttribute("errorEmpresa"))) { %>
+    <div class="portlet-msg-error" role="alert"><%= HtmlUtil.escape(mensajeRectificacion) %></div>
+<% } %>
+<% if (!rectificacionPopup) { %>
+<script type="text/javascript">
+jQuery(function() {
+    jQuery('.compras-rectificacion-historial').click(function() {
+        var abierto = jQuery(this).attr('aria-expanded') != 'true';
+        jQuery(this).attr('aria-expanded', String(abierto)).parent().next('.compras-historial-rectificacion').toggle(abierto);
+        return false;
+    });
+});
+</script>
+<% } %>

@@ -79,11 +79,7 @@ boolean puedeABM =
         );
 
 boolean puedeCotizar =
-        user != null
-        && PermissionUtil.userContainsRole(
-                user,
-                ar.com.ospim.compras.requerimientos.helper.ConfiguracionComprasHelper.getRolCotizarCompras()
-        );
+        ar.com.ospim.compras.requerimientos.helper.ConfiguracionComprasHelper.puedeGestionarCotizaciones(user);
 
 Object soloLecturaAttr =
         renderRequest.getAttribute(
@@ -116,8 +112,9 @@ boolean editablePorEstado =
 boolean surgeEditablePorEstado =
         esNuevo || req.puedeEditarSurge();
 
-boolean cotizacionEditablePorEstado =
-        req.puedeEditarCotizacion();
+boolean cotizacionEditablePorEstado = req.puedeEditarCotizacion()
+        && Boolean.TRUE.equals(renderRequest.getAttribute(
+                ar.com.ospim.compras.requerimientos.action.RequerimientoCompraRenderActionUtil.ATTR_DETALLE_SIN_RP_NI_ORDEN));
 
 boolean puedeEditarEstructuraPantalla =
         puedeABM

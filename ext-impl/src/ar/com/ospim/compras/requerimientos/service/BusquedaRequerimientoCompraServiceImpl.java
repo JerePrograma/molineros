@@ -464,6 +464,199 @@ public class BusquedaRequerimientoCompraServiceImpl {
         return new NotificarCotizacionPrestadorHelper().listarPrestadoresEnviados(con, idRequerimientoCompra, limite);
     }
 
+    public Map<String, String> consultarAvisoAutorizacion(int idRequerimientoCompra) throws Exception {
+        Connection con = null;
+        PreparedStatement stmt = null;
+        ResultSet rs = null;
+        try {
+            con = ConnectionHelper.getConnection();
+            stmt = con.prepareStatement("SELECT * FROM compras.consultar_aviso_autorizacion(?)");
+            stmt.setInt(1, idRequerimientoCompra);
+            rs = stmt.executeQuery();
+            if (!rs.next()) return null;
+
+            Map<String, String> aviso = new HashMap<String, String>();
+            aviso.put("estado", rs.getString("estado_envio"));
+            aviso.put("resultado", rs.getString("resultado_smtp"));
+            aviso.put("inicio", rs.getString("fecha_inicio"));
+            aviso.put("fin", rs.getString("fecha_resultado"));
+            aviso.put("destinos", rs.getString("destinatarios"));
+            aviso.put("versionRechazo", rs.getString("version_rechazo"));
+            aviso.put("revisionRp", rs.getString("revision_rp"));
+            aviso.put("revisionFecha", rs.getString("revision_fecha"));
+            aviso.put("revisionUsuario", rs.getString("revision_usr"));
+            aviso.put("revisionMotivo", rs.getString("motivo"));
+            return aviso;
+        } finally {
+            closeQuietly(rs);
+            ConnectionHelper.cerrar(stmt, con);
+        }
+    }
+
+    public Map<Integer, String> listarCambiosAdjudicadoPendientes(List<Integer> ids) throws Exception {
+        Map<Integer, String> pendientes = new HashMap<Integer, String>();
+        if (ids == null || ids.isEmpty()) return pendientes;
+        Connection con = null;
+        PreparedStatement stmt = null;
+        ResultSet rs = null;
+        try {
+            con = ConnectionHelper.getConnection();
+            stmt = con.prepareStatement("SELECT * FROM compras.pendientes_cambio_adjudicado(CAST(? AS integer[]))");
+            stmt.setString(1, arrayEnteros(ids));
+            rs = stmt.executeQuery();
+            while (rs.next()) {
+                pendientes.put(Integer.valueOf(rs.getInt("id_requerimiento")), rs.getString("area_pendiente"));
+            }
+            return pendientes;
+        } finally {
+            closeQuietly(rs);
+            ConnectionHelper.cerrar(stmt, con);
+        }
+    }
+
+    public List<Integer> listarPendientesRevisionOC(List<Integer> ids) throws Exception {
+        List<Integer> pendientes = new ArrayList<Integer>();
+        if (ids == null || ids.isEmpty()) return pendientes;
+        StringBuilder arreglo = new StringBuilder("{");
+        for (Integer id : ids) {
+            if (arreglo.length() > 1) arreglo.append(',');
+            arreglo.append(id.intValue());
+        }
+        arreglo.append('}');
+        Connection con = null;
+        PreparedStatement stmt = null;
+        ResultSet rs = null;
+        try {
+            con = ConnectionHelper.getConnection();
+            stmt = con.prepareStatement("SELECT r.id FROM unnest(CAST(? AS integer[])) r(id) "
+                    + "JOIN LATERAL compras.consultar_preparacion_orden_externa(r.id, 0) p ON p.estado_preparacion = 'PENDIENTE'");
+            stmt.setString(1, arreglo.toString());
+            rs = stmt.executeQuery();
+            while (rs.next()) pendientes.add(Integer.valueOf(rs.getInt(1)));
+            return pendientes;
+        } finally {
+            closeQuietly(rs);
+            ConnectionHelper.cerrar(stmt, con);
+        }
+    }
+
+    public List<Map<String, String>> listarAdjudicacionAnterior(int idRequerimientoCompra) throws Exception {
+        List<Map<String, String>> filas = new ArrayList<Map<String, String>>();
+        Connection con = null;
+        PreparedStatement stmt = null;
+        ResultSet rs = null;
+        try {
+            con = ConnectionHelper.getConnection();
+            stmt = con.prepareStatement("SELECT * FROM compras.listar_adjudicacion_anterior(?)");
+            stmt.setInt(1, idRequerimientoCompra);
+            rs = stmt.executeQuery();
+            while (rs.next()) {
+                Map<String, String> fila = new HashMap<String, String>();
+                fila.put("id", rs.getString("id_detalle"));
+                fila.put("prestador", rs.getString("id_prestador"));
+                fila.put("origen", rs.getString("origen"));
+                fila.put("cantidad", rs.getString("cantidad"));
+                fila.put("unitario", rs.getString("unitario"));
+                fila.put("subtotal", rs.getString("subtotal"));
+                fila.put("omitido", rs.getBoolean("omitido") ? "1" : "0");
+                filas.add(fila);
+            }
+            return filas;
+        } finally {
+            closeQuietly(rs);
+            ConnectionHelper.cerrar(stmt, con);
+        }
+    }
+
+    public List<Map<String, String>> listarReaperturasCotizacion(int idRequerimientoCompra) throws Exception {
+        Connection con = null;
+        PreparedStatement stmt = null;
+        ResultSet rs = null;
+        List<Map<String, String>> reaperturas = new ArrayList<Map<String, String>>();
+        try {
+            con = ConnectionHelper.getConnection();
+            stmt = con.prepareStatement("SELECT * FROM compras.listar_reaperturas_cotizacion(?)");
+            stmt.setInt(1, idRequerimientoCompra);
+            rs = stmt.executeQuery();
+            while (rs.next()) {
+                Map<String, String> reapertura = new HashMap<String, String>();
+                reapertura.put("fecha", rs.getString("fecha"));
+                reapertura.put("usuario", rs.getString("usuario"));
+                reapertura.put("motivo", rs.getString("motivo"));
+                reapertura.put("prestadores", rs.getString("prestadores"));
+                reaperturas.add(reapertura);
+            }
+            return reaperturas;
+        } finally {
+            closeQuietly(rs);
+            ConnectionHelper.cerrar(stmt, con);
+        }
+    }
+
+    public List<Map<String, String>> listarCambiosRenglon(int idRequerimientoCompra) throws Exception {
+        Connection con = null;
+        PreparedStatement stmt = null;
+        ResultSet rs = null;
+        List<Map<String, String>> cambios = new ArrayList<Map<String, String>>();
+        try {
+            con = ConnectionHelper.getConnection();
+            stmt = con.prepareStatement("SELECT * FROM compras.consultar_historial_renglones(?)");
+            stmt.setInt(1, idRequerimientoCompra);
+            rs = stmt.executeQuery();
+            while (rs.next()) {
+                Map<String, String> cambio = new HashMap<String, String>();
+                cambio.put("fecha", rs.getString("fecha"));
+                cambio.put("usuario", rs.getString("usuario"));
+                cambio.put("operacion", rs.getString("operacion"));
+                cambio.put("motivo", rs.getString("motivo"));
+                cambio.put("anterior", rs.getString("anterior"));
+                cambio.put("nuevo", rs.getString("nuevo"));
+                cambio.put("invitacionesPrevias", rs.getString("invitaciones_previas"));
+                cambios.add(cambio);
+            }
+            return cambios;
+        } finally {
+            closeQuietly(rs);
+            ConnectionHelper.cerrar(stmt, con);
+        }
+    }
+
+    public boolean tieneHistorialCotizacion(int idRequerimientoCompra) throws Exception {
+        Connection con = null;
+        PreparedStatement stmt = null;
+        ResultSet rs = null;
+        try {
+            con = ConnectionHelper.getConnection();
+            stmt = con.prepareStatement(
+                    "SELECT EXISTS (SELECT 1 FROM compras.listar_reaperturas_cotizacion(?)) "
+                    + "OR EXISTS (SELECT 1 FROM compras.consultar_historial_renglones(?))");
+            stmt.setInt(1, idRequerimientoCompra);
+            stmt.setInt(2, idRequerimientoCompra);
+            rs = stmt.executeQuery();
+            rs.next();
+            return rs.getBoolean(1);
+        } finally {
+            closeQuietly(rs);
+            ConnectionHelper.cerrar(stmt, con);
+        }
+    }
+
+    public boolean avisoAutorizacionSinReserva(int idRequerimientoCompra) throws Exception {
+        Connection con = null;
+        PreparedStatement stmt = null;
+        ResultSet rs = null;
+        try {
+            con = ConnectionHelper.getConnection();
+            stmt = con.prepareStatement("SELECT compras.aviso_autorizacion_sin_reserva(?)");
+            stmt.setInt(1, idRequerimientoCompra);
+            rs = stmt.executeQuery();
+            return rs.next() && rs.getBoolean(1);
+        } finally {
+            closeQuietly(rs);
+            ConnectionHelper.cerrar(stmt, con);
+        }
+    }
+
     public boolean hayPrestadoresPendientesNotificacion(
             int idRequerimientoCompra) throws Exception {
         return new NotificarCotizacionPrestadorHelper().hayPrestadoresPendientesNotificacionJava(idRequerimientoCompra);
@@ -571,6 +764,39 @@ public class BusquedaRequerimientoCompraServiceImpl {
             }
 
             return resultado;
+        } finally {
+            closeQuietly(rs);
+            ConnectionHelper.cerrar(stmt, con);
+        }
+    }
+
+    public List<RequerimientoCompraPresupuesto> listarPresupuestosRetirados(
+            int idCompra, boolean empresa, long idSitio, int idDocumento) throws Exception {
+        Connection con = null;
+        PreparedStatement stmt = null;
+        ResultSet rs = null;
+        List<RequerimientoCompraPresupuesto> retirados = new ArrayList<RequerimientoCompraPresupuesto>();
+        try {
+            con = ConnectionHelper.getConnection();
+            String sql = "SELECT * FROM compras.consulta_documentos_resueltos()"
+                    + " WHERE id_requerimiento = ? AND tipo_documento = ? AND dl_group_id = ?"
+                    + " AND baja_fecha IS NOT NULL";
+            if (idDocumento > 0) {
+                sql += " AND id_requerimiento_presupuesto = ?";
+            }
+            stmt = con.prepareStatement(sql + " ORDER BY baja_fecha DESC, id_requerimiento_presupuesto DESC");
+            stmt.setInt(1, idCompra);
+            stmt.setInt(2, empresa ? RequerimientoCompraPresupuesto.TIPO_DOCUMENTO_COTIZACION_EMPRESA
+                    : RequerimientoCompraPresupuesto.TIPO_DOCUMENTO_PRESUPUESTO);
+            stmt.setLong(3, idSitio);
+            if (idDocumento > 0) {
+                stmt.setInt(4, idDocumento);
+            }
+            rs = stmt.executeQuery();
+            while (rs.next()) {
+                retirados.add(empresa ? mapCotizacionEmpresa(rs) : mapPresupuesto(rs));
+            }
+            return retirados;
         } finally {
             closeQuietly(rs);
             ConnectionHelper.cerrar(stmt, con);

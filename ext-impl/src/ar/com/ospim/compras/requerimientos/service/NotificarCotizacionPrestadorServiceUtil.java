@@ -126,6 +126,30 @@ public class NotificarCotizacionPrestadorServiceUtil {
         public List<Map<String, Object>> listarHabilitacionPrestadores(int id) throws Exception { return delegate.listarHabilitacionPrestadores(id); }
         public Map<String, Object> obtenerRubro(int id) throws Exception { return delegate.obtenerRubro(id); }
         public String getUsuarioActual() throws Exception { return delegate.getUsuarioActual(); }
+        public List<PrestadorCotizacion> buscarPrestadoresParaIncorporar(String busqueda) throws Exception {
+            return delegate.buscarPrestadoresParaIncorporar(busqueda);
+        }
+
+        public boolean tieneExcepcionRubro(int id, int prestador) throws Exception {
+            return delegate.tieneExcepcionRubro(id, prestador);
+        }
+
+        public boolean registrarExcepcionRubro(int id, int prestador, String motivo, String usuario, int estado) throws Exception {
+            return delegate.registrarExcepcionRubro(id, prestador, motivo, usuario, estado);
+        }
+
+        public List<PrestadorCotizacion> listarExcepcionesRubro(int id) throws Exception {
+            return delegate.listarExcepcionesRubro(id);
+        }
+
+        public boolean bloquearPadronIncorporacion(int id, int prestador, int estado) throws Exception {
+            return delegate.bloquearPadronIncorporacion(id, prestador, estado);
+        }
+
+        public int incorporarPrestador(int id, int prestador, String motivo, String usuario, int estado) throws Exception {
+            return delegate.incorporarPrestador(id, prestador, motivo, usuario, estado);
+        }
+
         public List<PrestadorCotizacion> listarPrestadoresNotificados(int id) throws Exception {return delegate.listarPrestadoresNotificados(id);}
         public List<String> listarEstadosNotificaciones(int id) throws Exception {return delegate.listarEstadosNotificaciones(id);}
         public int cambiarEstadoRequerimiento(int id,int anterior,int nuevo,String usuario)throws Exception {return delegate.cambiarEstadoRequerimiento(id,anterior,nuevo,usuario);}

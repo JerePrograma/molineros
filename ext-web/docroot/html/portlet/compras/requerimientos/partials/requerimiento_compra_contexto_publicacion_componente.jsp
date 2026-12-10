@@ -78,6 +78,11 @@ request.setAttribute(
 );
 
 request.setAttribute(
+        "compras.requerimiento.editarURL",
+        editarURL
+);
+
+request.setAttribute(
         "compras.requerimiento.volverURL",
         volverURL
 );

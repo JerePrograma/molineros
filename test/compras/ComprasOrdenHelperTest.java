@@ -1,3 +1,4 @@
+import ar.com.ospim.compras.requerimientos.helper.ConciliacionOrdenExterna;
 import ar.com.ospim.afiliados.beans.Afiliado;
 import ar.com.ospim.compras.WebKeysCompras;
 import ar.com.ospim.compras.requerimientos.action.RequerimientoCompraOrdenAction;
@@ -53,6 +54,7 @@ public class ComprasOrdenHelperTest {
         importes();
         estadoYAdjudicacion();
         medicina();
+        conciliacionPreparada();
         previaAutorizacion();
         edicionCondiciones();
         configuracionGestion();
@@ -62,6 +64,77 @@ public class ComprasOrdenHelperTest {
         contactoSuministro();
         System.out.println("COMPRAS_ORDEN_HELPER_OFFLINE_OK checks=" + checks);
         System.out.println("Helper productivo; formulario explicito con fecha confirmada y fuentes canonicas; sin DB ni UI.");
+    }
+
+    private static void conciliacionPreparada() throws Exception {
+        Mock h = medicinaFixture();
+        String estados = datosPrueba.configuracion.get(ConfiguracionComprasHelper.CONFIG_ESTADOS_IDS);
+        int reclamo = ConfiguracionComprasHelper.resolverEstado("RECLAMO_RP", estados);
+        int paraAutorizar = ConfiguracionComprasHelper.resolverEstado("PARA_AUTORIZAR", estados);
+        int autorizado = ConfiguracionComprasHelper.resolverEstado("AUTORIZADO", estados);
+        RequerimientoCompraOrden base = h.prepararParaGuardar(40, "abm");
+        RequerimientoCompraDetalle renglon = base.getDetalles().get(0);
+        String seguimiento = "8427\t40\t68030\tPACIENTE OMITIDO\tDNI OMITIDO\t" + renglon.getDescripcionItemVisible()
+                + "\tPrestador de prueba\t30700000001\t\t\t\t01/01/2020";
+        String transcripcion = "8427\t" + renglon.getCodigoItemVisible() + "\t" + renglon.getDescripcionItemVisible()
+                + "\t" + renglon.getCantidadInt() + "\t" + renglon.getPrecioUnitarioEstimado().toPlainString() + "\t"
+                + base.getTotal().toPlainString() + "\t68030-1";
+        ConciliacionOrdenExterna fila = ConciliacionOrdenExterna.leer(seguimiento, transcripcion).get(0);
+        h.r.setEstado(reclamo);
+        h.conciliarExterna(fila,"abm",false,null);
+        igual("En RECLAMO_RP la vista ofrece preparar", "PREPARAR", fila.operacionPrevia);
+        h.conciliarExterna(fila,"abm",true,null);
+        igual("Preparar no concede autorizacion", Integer.valueOf(reclamo), Integer.valueOf(h.r.getEstado()));
+        igual("Preparar no emite OC", Integer.valueOf(0), Integer.valueOf(h.guardados));
+        igual("Se guarda la preparacion con actor", "abm", h.preparacionExterna.get("usuario"));
+        igual("La copia de seguimiento omite datos personales", Boolean.FALSE,
+                Boolean.valueOf(((String)h.preparacionExterna.get("seguimiento")).indexOf("OMITIDO") >= 0));
+        String repetida = h.conciliarExterna(fila,"abm",true,null);
+        igual("La misma preparacion no se duplica", Boolean.TRUE, Boolean.valueOf(repetida.indexOf("Ya preparada") >= 0));
+        try {
+            h.confirmarPreparacionOrdenExterna(40, 11L, "autorizador", null);
+            throw new AssertionError("Confirmacion anticipada");
+        } catch (IllegalArgumentException e) {
+            igual("El estado previo conserva su circuito", Boolean.TRUE, Boolean.valueOf(e.getMessage().indexOf("PARA AUTORIZAR") >= 0));
+        }
+        h.r.setEstado(paraAutorizar);
+        h.versionDocumento = "2.0";
+        try {
+            h.confirmarPreparacionOrdenExterna(40, 11L, "autorizador", null);
+            throw new AssertionError("Se confirmo un original reemplazado");
+        } catch (IllegalArgumentException e) {
+            igual("Un original cambiado no avanza la autorizacion", Integer.valueOf(paraAutorizar), Integer.valueOf(h.r.getEstado()));
+        }
+        h.versionDocumento = "1.0";
+        h.r.setEstado(autorizado);
+        try {
+            h.crear(40, entradaFecha(), "abm");
+            throw new AssertionError("Se permitio omitir la confirmacion desde la emision corriente");
+        } catch (IllegalArgumentException e) {
+            igual("Emision comun remite al pendiente", Boolean.TRUE, Boolean.valueOf(e.getMessage().indexOf("externa preparada") >= 0));
+        }
+        h.r.setEstado(paraAutorizar);
+        h.confirmarPreparacionOrdenExterna(40, 11L, "autorizador", null);
+        igual("Confirmar aplica la transicion corriente del autorizador", Integer.valueOf(autorizado), Integer.valueOf(h.r.getEstado()));
+        h.confirmarPreparacionOrdenExterna(40, 11L, "autorizador", null);
+        igual("Confirmar version no emite la OC", Integer.valueOf(0), Integer.valueOf(h.guardados));
+        igual("Confirmacion especifica del autorizador", "CONFIRMADA", h.preparacionExterna.get("estado_preparacion"));
+        fila = h.retomarPreparacionOrdenExterna(40, 11L);
+        RequerimientoCompraComparativaDetalle actual = h.comparativas.get(0).getDetalles().get(0);
+        BigDecimal unitario = actual.getImporteUnitario();
+        actual.setImporteUnitario(unitario.add(BigDecimal.ONE));
+        try {
+            h.conciliarExterna(fila,"abm",false,null);
+            throw new AssertionError("Una readjudicacion posterior con otro importe heredo la confirmacion");
+        } catch (IllegalArgumentException e) {
+            igual("El importe readjudicado requiere rectificar la preparacion", Integer.valueOf(0), Integer.valueOf(h.guardados));
+        }
+        actual.setImporteUnitario(unitario);
+        h.conciliarExterna(fila,"abm",false,null);
+        igual("La preparacion confirmada ofrece registrar", "REGISTRAR", fila.operacionPrevia);
+        h.conciliarExterna(fila,"abm",true,null);
+        igual("Se registra una sola OC confirmada", Integer.valueOf(1), Integer.valueOf(h.guardados));
+        igual("Registro final de la version", "REGISTRADA", h.preparacionExterna.get("estado_preparacion"));
     }
 
     public static void instalarConfiguracionPrueba() throws Exception {
@@ -1145,6 +1218,21 @@ public class ComprasOrdenHelperTest {
     private static class Mock extends RequerimientoCompraOrdenHelper {
         RequerimientoCompra r;
         RequerimientoCompraOrden guardada;
+        Map<String,Object> preparacionExterna;
+        String versionDocumento = "1.0";
+
+        protected void verificarDocumentoExterno(ConciliacionOrdenExterna fila, com.liferay.portal.theme.ThemeDisplay tema,
+                boolean aplicar) {
+            if (aplicar && !versionDocumento.equals(fila.versionOriginal)) {
+                throw new IllegalArgumentException("Cambio el archivo original.");
+            }
+            fila.idOriginal = 2L;
+            fila.versionOriginal = versionDocumento;
+            fila.huellaOriginal = versionDocumento;
+            fila.carpetaOriginal = 3L;
+            fila.nombreInternoOriginal = "OC.pdf";
+        }
+
         List<RequerimientoCompraDetalle> detalles = new ArrayList<RequerimientoCompraDetalle>();
         List<RequerimientoCompraPresupuesto> empresas = new ArrayList<RequerimientoCompraPresupuesto>();
         List<RequerimientoCompraComparativa> comparativas = new ArrayList<RequerimientoCompraComparativa>();
@@ -1159,6 +1247,9 @@ public class ComprasOrdenHelperTest {
             final Mock modelo=this;
             ComprasFuenteDatosFixture fuente=new ComprasFuenteDatosFixture(){
                 public RequerimientoCompra getRequerimientoCompra(Connection con,int id){modelo.r.setDetalles(modelo.detalles);return modelo.r;}
+                public RequerimientoCompra getRequerimientoPersistido(Connection con,int id) {
+                    return getRequerimientoCompra(con,id);
+                }
                 public List<RequerimientoCompraPresupuesto> listarDocumentos(Connection con,int id,int tipo){
                     List<RequerimientoCompraPresupuesto> salida=new ArrayList<RequerimientoCompraPresupuesto>();
                     for(RequerimientoCompraPresupuesto p:modelo.empresas)if(p.getTipoDocumento()!=null&&p.getTipoDocumento().intValue()==tipo)salida.add(p);return salida;
@@ -1211,6 +1302,39 @@ public class ComprasOrdenHelperTest {
             List<Map<String,Object>> filas=new ArrayList<Map<String,Object>>();
             if (sql.indexOf("compras.insertar_orden_detalle(")>=0 || sql.indexOf("compras.confirmar_estado_desde_orden(")>=0
                     || sql.indexOf("compras.actualizar_orden_comercial(")>=0 || sql.indexOf("compras.completar_orden_precio(")>=0) filas.add(fila("1", Integer.valueOf(escribirModelo(m,sql,p))));
+            else if (sql.indexOf("compras.consultar_orden_externa(") >= 0) {
+                filas.add(fila("1", Integer.valueOf(0)));
+            } else if (sql.indexOf("compras.bloquear_sector_para_edicion(") >= 0) {
+                filas.add(fila("descripcion",m.r.getSectorDescripcion(),"activo",Boolean.TRUE));
+            } else if (sql.indexOf("compras.relaciones_rp_para_edicion(") >= 0) {
+                filas.add(fila("estado","VINCULADO","id_reclamo_prestacional",Integer.valueOf(68030),"rp_id",Integer.valueOf(68030)));
+            } else if (sql.indexOf("compras.actualizar_estado_vigente(") >= 0) {
+                int previo = ((Integer)p.get(4)).intValue();
+                if (previo != m.r.getEstado()) {
+                    filas.add(fila("1",Integer.valueOf(0)));
+                } else {
+                    m.r.setEstado(((Integer)p.get(1)).intValue());
+                    filas.add(fila("1",Integer.valueOf(1)));
+                }
+            } else if (sql.indexOf("compras.renglones_rp_orden_externa(") >= 0) {
+                RequerimientoCompraComparativaDetalle d = m.comparativas.get(0).getDetalles().get(0);
+                filas.add(fila("nomenclador",d.getIdPrestacion(),"medicamento",Integer.valueOf(0),"cantidad",
+                        new BigDecimal(d.getCantidad().intValue()),"unitario",d.getImporteUnitario(),"misma_ficha",Boolean.TRUE));
+            } else if (sql.indexOf("compras.preparar_orden_externa(") >= 0) {
+                m.preparacionExterna = fila("id_preparacion","11","id_requerimiento","40","numero_externo","8427",
+                        "id_rp","68030","estado_preparacion","PENDIENTE","huella",p.get(6),"condiciones",p.get(7),
+                        "seguimiento",p.get(8),"renglones",p.get(9),"usuario",p.get(14));
+                filas.add(fila("1",Long.valueOf(11L)));
+            } else if (sql.indexOf("compras.cambiar_preparacion_orden_externa(") >= 0) {
+                String operacion = (String)p.get(3);
+                m.preparacionExterna.put("estado_preparacion", "CONFIRMAR".equals(operacion) ? "CONFIRMADA" : "REGISTRADA");
+                filas.add(fila("1",Long.valueOf(11L)));
+            } else if (sql.indexOf("compras.registrar_orden_externa(") >= 0) {
+                filas.add(fila("1",Integer.valueOf(900)));
+            }
+            else if (sql.indexOf("compras.consultar_preparacion_orden_externa(") >= 0) {
+                if (m.preparacionExterna != null) filas.add(m.preparacionExterna);
+            }
             else if(sql.indexOf("compras.orden_bloquear_sector(") >= 0)filas.add(fila("activo",Boolean.TRUE));
             else if(sql.indexOf("compras.orden_fecha_actual(") >= 0)filas.add(fila("1",new java.sql.Date(new Date().getTime())));
             else if(sql.indexOf("compras.orden_requerimiento_origen(") >= 0)filas.add(fila("1",Integer.valueOf(m.r.getIdRequerimientoCompra())));
@@ -1289,6 +1413,7 @@ public class ComprasOrdenHelperTest {
             return guardada;
         }
         protected List<RequerimientoCompraPresupuesto> obtenerCotizacionesEmpresa(int id) { return empresas; }
+        protected String obtenerOfertaAplicada(int id, int idPrestador) { return null; }
         protected List<RequerimientoCompraComparativa> obtenerComparativas(int id, int idPrestador) { return comparativas; }
         protected RequerimientoCompraReclamoPrestacional obtenerRelacionRp(int id) { return relacion; }
         protected List<RequerimientoCompraPresupuesto> obtenerOrdenesMedicas(int id) { return documentos; }

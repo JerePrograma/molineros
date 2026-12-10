@@ -446,11 +446,13 @@ public class ComprasComparativaSincronizacionTest {
         final ReclamoPrestacional rp = new ReclamoPrestacional();
         rp.setId(68180);
         final int[] conexiones = {0};
+        final boolean[] rectificada = {false};
         Object archivo = reemplazarServicio(DLFileEntryLocalServiceUtil.class, proxy(DLFileEntryLocalService.class, fake));
         Object carpeta = reemplazarServicio(DLFolderLocalServiceUtil.class, proxy(DLFolderLocalService.class, fake));
         Object contenido = reemplazarServicio(DLLocalServiceUtil.class, proxy(DLLocalService.class, fake));
         Object persistencia = reemplazarCampo(RequerimientoCompraReclamoPrestacionalServiceUtil.class, "instance",
                 new RequerimientoCompraReclamoPrestacionalServiceImpl() {
+                    public boolean tieneRectificacionAdjudicado(int id) { return rectificada[0]; }
                     public RequerimientoCompraReclamoPrestacional obtenerPorRequerimiento(int id) {
                         if (id != 1376) throw new AssertionError("Consulto otro requerimiento.");
                         return relacion[0];
@@ -509,6 +511,32 @@ public class ComprasComparativaSincronizacionTest {
                     && fake.altas == 0 && fake.actualizaciones == 0 && conexiones[0] == 0,
                     "El visor de ABM debe mostrar el importe vigente sin versionar el adjunto.");
             aprobado("VISOR_ABM_VIGENTE_SIN_ESCRIBIR");
+            rectificada[0] = true;
+            fake.permiteActualizar = true;
+            ServiceContext contextoArchivo = new ServiceContext();
+            contextoArchivo.setCompanyId(ID_COMPANIA); contextoArchivo.setScopeGroupId(ID_GRUPO); contextoArchivo.setUserId(ID_USUARIO);
+            User abm = usuario("ABM_COMPRAS");
+            PermissionChecker checkerArchivo = (PermissionChecker)proxy(PermissionChecker.class, fake.permiso);
+            RequerimientoCompraReclamoPrestacionalHelper lectorArchivo = new RequerimientoCompraReclamoPrestacionalHelper();
+            byte[] actual = imprimir(abm, fake);
+            byte[] archivoRp = lectorArchivo.obtenerPdfComparativa(1376, abm, contextoArchivo, checkerArchivo, false, true);
+            verificar(Arrays.equals(archivoRp, guardado) && !Arrays.equals(archivoRp, actual)
+                    && texto(actual).replaceAll("\\s+", "").indexOf("6.003.744,00") >= 0
+                    && fake.actualizaciones == 0 && fake.version == 1D && conexiones[0] == 0,
+                    "Descargar la vigente con ABM+UPDATE debe preservar los bytes/version del RP y permitir abrir el original.");
+            aprobado("RECTIFICACION_PDF_VIGENTE_EN_MEMORIA_ARCHIVO_RP_IDENTICO");
+            fake.permiteVer = false;
+            boolean prohibidoArchivo = false;
+            try { lectorArchivo.obtenerPdfComparativa(1376, abm, contextoArchivo, checkerArchivo, false, true); }
+            catch (com.liferay.portal.security.auth.PrincipalException esperado) { prohibidoArchivo = true; }
+            verificar(prohibidoArchivo && Arrays.equals(guardado, fake.contenido), "Ver el archivo historico exige VIEW de ese documento.");
+            aprobado("RECTIFICACION_ARCHIVO_RP_RESPETA_PERMISO_INDIVIDUAL");
+            fake.companiaDocumento = ID_COMPANIA + 1L;
+            rechazarImpresion(usuario("VIEW_COMPRAS"), fake, "RECTIFICACION_PDF_VIGENTE_RESPETA_COMPANIA");
+            fake.companiaDocumento = ID_COMPANIA;
+            fake.permiteVer = true;
+            fake.permiteActualizar = false;
+            rectificada[0] = false;
             probarDescargaRp(fake, false);
             RequerimientoCompraReclamoPrestacional vinculoInicial = relacion[0];
             cambiarRpDuranteLectura[0] = true;

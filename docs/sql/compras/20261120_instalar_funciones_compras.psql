@@ -32,4 +32,31 @@
 \ir 20261128_reapertura_rp_estados.sql
 \echo Baja de RP con comprobantes cargados
 \ir 20261130_baja_rp_con_comprobante.sql
+\echo Recuperacion de comparativas y presupuestos con RP
+\ir 20261203_comparativa_condiciones_no_informadas.sql
+\ir 20261203_consulta_aviso_autorizacion.sql
+\ir 20261203_reparar_adjudicado_rp.sql
+\ir 20261203_edicion_presupuesto_rp.sql
+\echo Consulta del resultado del aviso de autorizacion
+\ir 20261204_consulta_estado_aviso.sql
+\echo Reapertura de cotizaciones sin RP
+\ir 20261204_reabrir_cotizacion_sin_rp.sql
+\ir 20261204_comparar_readjudicacion.sql
+\echo Incorporacion de prestadores despues del envio
+\ir 20261204_incorporar_prestador.sql
+\echo Sustitucion e incorporacion de renglones en la cotizacion
+\ir 20261204_sustitucion_item.sql
+\ir 20261204_bajas_manuales_renglon.sql
+\echo Conciliacion de ordenes externas
+\ir 20261204_orden_compra_externa.sql
+\echo Cambio de adjudicado con RP, autorizacion y orden de compra
+\ir 20261204_sustitucion_orden_adjudicado.sql
+\ir 20261204_cambio_adjudicado_rp.sql
+\ir 20261204_solicitud_cambio_adjudicado.sql
+\ir 20261204_cambio_empresa_adjudicada.sql
+\echo Versiones de ofertas y rectificacion en estados avanzados
+\ir 20261209_ofertas_rectificacion.sql
+\ir 20261209_ofertas_empresa.sql
+\ir 20261209_correccion_vinculo_rp.sql
+\ir 20261209_rectificacion_renglones.sql
 \echo Se completo la instalacion de Compras.

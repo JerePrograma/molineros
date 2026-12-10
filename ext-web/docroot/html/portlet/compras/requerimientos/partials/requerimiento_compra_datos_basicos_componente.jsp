@@ -102,8 +102,7 @@ RequerimientoCompraReclamoPrestacional relacionReclamoCabecera =
                 : null;
 
 boolean mostrarIdRpCabecera =
-        cargosSoloLecturaPantalla
-        && relacionReclamoCabecera != null
+        relacionReclamoCabecera != null
         && relacionReclamoCabecera.isVinculado()
         && relacionReclamoCabecera
                 .getIdReclamoPrestacionalInt() > 0;

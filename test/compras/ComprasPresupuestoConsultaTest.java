@@ -26,6 +26,14 @@ public class ComprasPresupuestoConsultaTest {
             return fila;
         }
 
+        public java.util.List<RequerimientoCompraPresupuesto> listarPresupuestosRetirados(
+                int compra, boolean esEmpresa, long sitio, int documento) {
+            if (esEmpresa != empresa || compra != COMPRA || documento != DOCUMENTO || sitio <= 0L) {
+                throw new AssertionError("No se acoto el historial al expediente y documento solicitados.");
+            }
+            return java.util.Collections.singletonList(fila);
+        }
+
         public RequerimientoCompraPresupuesto getCotizacionEmpresa(int documento, int id) {
             if (!empresa) {
                 throw new AssertionError("Se consulto el listado de empresas para un prestador.");
@@ -70,7 +78,22 @@ public class ComprasPresupuestoConsultaTest {
             datos.fila.setIdRequerimiento(Integer.valueOf(COMPRA));
             datos.fila.setBajaFecha(new Date());
             denegado(COMPRA, DOCUMENTO);
+            if (PresupuestoCompraHelper.obtenerPresupuestoVisible(COMPRA, DOCUMENTO, 1L) != datos.fila) {
+                throw new AssertionError("El historial no recupero el documento retirado.");
+            }
+            try {
+                PresupuestoCompraHelper.obtenerPresupuestoVisible(COMPRA, DOCUMENTO, 2L);
+                throw new AssertionError("El historial permitio el presupuesto de otro sitio.");
+            } catch (IllegalArgumentException esperado) {
+                // Se valida tambien el sitio devuelto por la consulta.
+            }
             datos.fila.setBajaFecha(null);
+            try {
+                PresupuestoCompraHelper.obtenerPresupuestoVisible(COMPRA, DOCUMENTO, 1L);
+                throw new AssertionError("El historial permitio un presupuesto vigente.");
+            } catch (IllegalArgumentException esperado) {
+                // La vista de historial solo admite documentos retirados.
+            }
             datos.compra.setIdEstado(1);
             denegado(COMPRA, DOCUMENTO);
             datos.compra.setSectorDescripcion("SISTEMAS");
@@ -80,7 +103,7 @@ public class ComprasPresupuestoConsultaTest {
             if (PresupuestoCompraHelper.obtenerPresupuestoVisible(COMPRA, DOCUMENTO) != datos.fila) {
                 throw new AssertionError("No recupero la cotizacion de empresa.");
             }
-            System.out.println("PRESUPUESTO_CONSULTA_OK casos=8");
+            System.out.println("PRESUPUESTO_CONSULTA_OK casos=11");
         } finally {
             campo.set(null, anterior);
         }

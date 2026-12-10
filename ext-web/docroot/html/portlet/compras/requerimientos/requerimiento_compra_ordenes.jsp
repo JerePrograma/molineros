@@ -32,7 +32,8 @@ if (!RequerimientoCompraOrdenAction.puedeConsultar(user)) {
     String errorOrdenes = (String) renderRequest.getAttribute("comprasOrdenesError");
     String[] nombresFiltros = { "id_orden_compra", "id_sector_oc",
             "fechaAltaOCDesdeDia", "fechaAltaOCDesdeMes", "fechaAltaOCDesdeAnio",
-            "fechaAltaOCHastaDia", "fechaAltaOCHastaMes", "fechaAltaOCHastaAnio" };
+            "fechaAltaOCHastaDia", "fechaAltaOCHastaMes", "fechaAltaOCHastaAnio",
+            "id_reclamo_prestacional" };
     String[] valoresFiltros = new String[nombresFiltros.length];
     String namespaceOrdenes = renderResponse.getNamespace();
     PortletURL buscarOrdenesURL = renderResponse.createRenderURL();
@@ -58,6 +59,12 @@ if (!RequerimientoCompraOrdenAction.puedeConsultar(user)) {
 <% if (ordenDadaDeBaja != null) { %>
 <div class="portlet-msg-success">Se dio de baja la Orden de Compra N&deg; <%= ordenDadaDeBaja %>.</div>
 <% } %>
+<% if (RequerimientoCompraOrdenAction.puedeEditar(user)) { %>
+<portlet:renderURL var="externasOrdenesURL">
+    <portlet:param name="struts_action" value="/compras/conciliar_orden_externa" />
+</portlet:renderURL>
+<p><a href="<%= externasOrdenesURL %>">Conciliar &oacute;rdenes de compra externas</a></p>
+<% } %>
 <form action="<%= buscarOrdenesURL %>" method="get" name="<portlet:namespace />fmOrdenesCompra">
     <liferay-portlet:renderURLParams varImpl="buscarOrdenesURL" />
     <fieldset class="block-labels">
@@ -66,6 +73,8 @@ if (!RequerimientoCompraOrdenAction.puedeConsultar(user)) {
             <tr>
                 <td><label for="<portlet:namespace />id_orden_compra">N&uacute;mero OC:</label></td>
                 <td><input id="<portlet:namespace />id_orden_compra" name="<portlet:namespace />id_orden_compra" type="text" size="15" maxlength="10" value="<%= HtmlUtil.escape(valoresFiltros[0]) %>" /></td>
+                <td><label for="<portlet:namespace />id_reclamo_prestacional">N&uacute;mero RP:</label></td>
+                <td><input id="<portlet:namespace />id_reclamo_prestacional" name="<portlet:namespace />id_reclamo_prestacional" type="text" size="15" maxlength="10" value="<%= HtmlUtil.escape(valoresFiltros[8]) %>" /></td>
                 <td><label for="<portlet:namespace />id_sector_oc">Sector:</label></td>
                 <td>
                     <select id="<portlet:namespace />id_sector_oc" name="<portlet:namespace />id_sector_oc">
@@ -78,10 +87,10 @@ if (!RequerimientoCompraOrdenAction.puedeConsultar(user)) {
                     </select>
                 </td>
             </tr>
-            <tr><td colspan="4">&nbsp;</td></tr>
+            <tr><td colspan="6">&nbsp;</td></tr>
             <tr>
                 <td><label>Fecha Alta OC desde:</label></td>
-                <td>
+                <td colspan="2">
                     <liferay-ui:input-date dayParam="fechaAltaOCDesdeDia"
                             dayValue="<%= GetterUtil.getInteger(valoresFiltros[2], -1) %>"
                             monthParam="fechaAltaOCDesdeMes"
@@ -93,7 +102,7 @@ if (!RequerimientoCompraOrdenAction.puedeConsultar(user)) {
                             dayNullable="true" monthNullable="true" yearNullable="true" />
                 </td>
                 <td><label>Fecha Alta OC hasta:</label></td>
-                <td>
+                <td colspan="2">
                     <liferay-ui:input-date dayParam="fechaAltaOCHastaDia"
                             dayValue="<%= GetterUtil.getInteger(valoresFiltros[5], -1) %>"
                             monthParam="fechaAltaOCHastaMes"
@@ -105,8 +114,8 @@ if (!RequerimientoCompraOrdenAction.puedeConsultar(user)) {
                             dayNullable="true" monthNullable="true" yearNullable="true" />
                 </td>
             </tr>
-            <tr><td colspan="4">&nbsp;</td></tr>
-            <tr><td colspan="4"><input type="submit" value="Buscar" />&nbsp;&nbsp;<input type="button" value="Limpiar" onclick="window.location.href='<%= HtmlUtil.escape(buscarOrdenesURL.toString()) %>';" /></td></tr>
+            <tr><td colspan="6">&nbsp;</td></tr>
+            <tr><td colspan="6"><input type="submit" value="Buscar" />&nbsp;&nbsp;<input type="button" value="Limpiar" onclick="window.location.href='<%= HtmlUtil.escape(buscarOrdenesURL.toString()) %>';" /></td></tr>
         </table>
     </fieldset>
 </form>

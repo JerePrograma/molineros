@@ -33,6 +33,12 @@ $sources = @(
     'ext-impl\src\ar\com\ospim\compras\requerimientos\action\DescargarOrdenMedicaCompraAction.java',
     'ext-impl\src\ar\com\ospim\compras\requerimientos\action\RespuestaDocumentoCompraUtil.java',
     'ext-impl\src\ar\com\ospim\compras\requerimientos\helper\ExportarRequerimientosCompraHelper.java',
+    'ext-impl\src\ar\com\ospim\compras\requerimientos\documentos\CopiaIntegraOrdenMedica.java',
+    'ext-impl\src\ar\com\ospim\compras\requerimientos\documentos\RecuperacionJpegOrdenMedica.java',
+    'ext-impl\src\ar\com\ospim\compras\requerimientos\helper\NotificarAutorizacionCompraHelper.java',
+    'test\compras\ComprasImagenSefFixture.java',
+    'test\compras\ComprasCopiaIntegraOrdenMedicaTest.java',
+    'test\compras\ComprasRecuperacionOrdenMedicaDlTest.java',
     'test\compras\ComprasDescargaOrdenMedicaActionTest.java',
     'test\compras\ComprasDocumentosPermisoAltaTest.java'
 ) | ForEach-Object { Join-Path $repoPath $_ }
@@ -66,3 +72,12 @@ $ErrorActionPreference = 'Stop'
 [System.IO.File]::WriteAllLines((Join-Path $artifactPath 'descarga-orden.log'), ($actionOutput + ('java_exit=' + $actionExit)), $latinEncoding)
 if ($actionExit -ne 0) { $actionOutput | Write-Output; throw ('Descarga de orden medica fallo: ' + $actionExit) }
 $actionOutput | Select-String 'COMPRAS_DESCARGA_ORDEN_MEDICA_ACTION_OK'
+foreach ($prueba in @('ComprasCopiaIntegraOrdenMedicaTest', 'ComprasRecuperacionOrdenMedicaDlTest')) {
+    $ErrorActionPreference = 'Continue'
+    $salida = @(& 'C:\Program Files\Java\jdk1.8.0_251\bin\java.exe' '-Djava.awt.headless=true' '-cp' $classpath $prueba 2>&1 | ForEach-Object { $_.ToString() })
+    $codigoSalida = $LASTEXITCODE
+    $ErrorActionPreference = 'Stop'
+    [IO.File]::WriteAllLines((Join-Path $artifactPath ($prueba + '.log')), ($salida + ('java_exit=' + $codigoSalida)), $latinEncoding)
+    if ($codigoSalida -ne 0) { $salida | Write-Output; throw ($prueba + ' fallo: ' + $codigoSalida) }
+    $salida | Write-Output
+}

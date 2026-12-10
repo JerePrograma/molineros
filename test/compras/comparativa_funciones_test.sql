@@ -25,6 +25,7 @@ CREATE TABLE compras.requerimiento_detalle (id_detalle serial PRIMARY KEY, id_re
     precio_total_estimado numeric, id_prestador integer, modi_fecha timestamp, modi_usr varchar,
     baja_fecha timestamp, baja_usr varchar);
 \ir ../../docs/sql/compras/20260923_requerimiento_comparativa.sql
+\ir ../../docs/sql/compras/20261203_comparativa_condiciones_no_informadas.sql
 \ir ../../docs/sql/compras/20261120_05_comparativa_funciones.sql
 \ir ../../docs/sql/compras/20261120_05_comparativa_funciones.sql
 \ir ../../docs/sql/compras/20261126_cantidad_adjudicada.sql
@@ -39,6 +40,32 @@ INSERT INTO compras.requerimiento_presupuesto VALUES
     (14, 13, 2, null), (14, 13, 1, now()), (15, 13, 1, null);
 INSERT INTO compras.requerimiento_detalle (id_requerimiento, id_prestacion, baja_fecha)
 VALUES (14, 1, now()), (15, 2, now());
+
+SAVEPOINT oferta_historica;
+DO $oferta$
+DECLARE
+    cab integer;
+BEGIN
+    SELECT * INTO STRICT cab FROM compras.guardar_cabecera_comparativa(
+            null, null, null, null, null, null, null, 'prueba', 15, 13, 0);
+    PERFORM compras.guardar_detalle_comparativa(null, null, 'prueba', cab, 1, 0);
+    PERFORM compras.guardar_detalle_comparativa(2, 0.00, 'prueba', cab, 2, 0);
+    IF NOT EXISTS (SELECT 1 FROM compras.listar_comparativas(15, 0, false)
+                    WHERE id_comparativa = cab AND forma_pago IS NULL AND fecha_presupuesto IS NULL
+                      AND plazo_entrega IS NULL AND validez_presupuesto IS NULL AND envio IS NULL
+                      AND iva IS NULL AND iibb IS NULL) THEN
+        RAISE EXCEPTION 'La oferta debe conservar las condiciones no informadas';
+    END IF;
+    IF NOT EXISTS (SELECT 1 FROM compras.listar_detalles_comparativa(cab, 15)
+                    WHERE id_prestacion = 1 AND id_detalle > 0 AND cantidad IS NULL AND importe_unitario IS NULL)
+       OR NOT EXISTS (SELECT 1 FROM compras.listar_detalles_comparativa(cab, 15)
+                       WHERE id_prestacion = 2 AND cantidad = 2 AND importe_unitario = 0)
+       OR EXISTS (SELECT 1 FROM compras.listar_detalles_comparativa(cab, 15) WHERE id_prestacion = 3) THEN
+        RAISE EXCEPTION 'Deben distinguirse no cotizado, cero cotizado y sin cargar';
+    END IF;
+END;
+$oferta$;
+ROLLBACK TO SAVEPOINT oferta_historica;
 
 DO $test$
 DECLARE

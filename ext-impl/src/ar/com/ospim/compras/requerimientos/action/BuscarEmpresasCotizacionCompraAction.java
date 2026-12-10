@@ -64,7 +64,7 @@ public class BuscarEmpresasCotizacionCompraAction extends PortletAction {
             }
             validarSectorAlta(ParamUtil.getInteger(renderRequest, "id_sector", 0));
         } else {
-            validarRequerimientoInterno(idRequerimientoCompra);
+            validarRequerimientoInterno(idRequerimientoCompra, user);
         }
 
         boolean buscar =
@@ -216,7 +216,7 @@ public class BuscarEmpresasCotizacionCompraAction extends PortletAction {
     }
 
     private void validarRequerimientoInterno(
-            int idRequerimientoCompra) throws Exception {
+            int idRequerimientoCompra, User user) throws Exception {
 
         if (idRequerimientoCompra <= 0) {
             throw new Exception(
@@ -224,6 +224,12 @@ public class BuscarEmpresasCotizacionCompraAction extends PortletAction {
             );
         }
 
+        ar.com.ospim.compras.requerimientos.beans.RequerimientoCompra actual =
+                BusquedaRequerimientoCompraServiceUtil.getRequerimientoCompra(idRequerimientoCompra);
+        if (actual != null && actual.esSectorSinCotizacionPrestador()
+                && ConfiguracionComprasHelper.puedeRegistrarOferta(user, actual)) {
+            return;
+        }
         if (!BusquedaRequerimientoCompraServiceUtil
                 .esRequerimientoHabilitadoBusquedaEmpresaCotizacion(
                         idRequerimientoCompra
@@ -237,11 +243,7 @@ public class BuscarEmpresasCotizacionCompraAction extends PortletAction {
     }
 
     private void validarPermiso(User user) throws Exception {
-        if (user == null
-                || !PermissionUtil.userContainsRole(
-                        user,
-                        ConfiguracionComprasHelper.getRolCotizarCompras()
-                )) {
+        if (!ConfiguracionComprasHelper.puedeGestionarCotizaciones(user)) {
 
             throw new Exception(
                     "No posee permisos para buscar Empresas "

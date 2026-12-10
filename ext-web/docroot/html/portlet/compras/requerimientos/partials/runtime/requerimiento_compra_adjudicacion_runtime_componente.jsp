@@ -22,4 +22,7 @@ Efectos secundarios:
 No requiere variables locales del padre. Consume los atributos canonicos de
 RequerimientoCompra y solo lectura publicados en renderRequest.
 --%>
+<div id="<portlet:namespace />rectificacionRegion_adjudicacion">
 <%@ include file="/html/portlet/compras/requerimientos/partials/requerimiento_compra_adjudicacion_componente.jsp" %>
+
+</div>

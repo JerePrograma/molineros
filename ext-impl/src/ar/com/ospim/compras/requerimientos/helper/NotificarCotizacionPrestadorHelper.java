@@ -225,6 +225,158 @@ public class NotificarCotizacionPrestadorHelper {
         return valor;
     }
 
+    public List<PrestadorCotizacion> listarExcepcionesRubro(int id) throws Exception {
+        Transaccion tx = abrirTransaccionNotificacion();
+        try { return tx.listarExcepcionesRubro(id); }
+        finally { try { tx.rollback(); } finally { tx.cerrar(); } }
+    }
+
+    public List<PrestadorCotizacion> buscarPrestadoresParaIncorporar(int id, String busqueda) throws Exception {
+        String criterio = busqueda == null ? "" : busqueda.trim();
+        if (criterio.length() < 1 || criterio.length() > 100) {
+            throw new IllegalArgumentException("Ingrese el ID, CUIT o nombre del prestador.");
+        }
+        Transaccion tx = abrirTransaccionNotificacion();
+        try {
+            List<PrestadorCotizacion> fichas = tx.buscarPrestadoresParaIncorporar(criterio);
+            List<String> tipos = ConfiguracionComprasHelper.resolverTiposContactoEmail(
+                    tx.getConfiguracionCompra(ConfiguracionComprasHelper.CONFIG_TIPOS_CONTACTO_EMAIL));
+            Map<String,Integer> prioridades = ConfiguracionComprasHelper.resolverPrioridadesContactoEmail(
+                    tx.getConfiguracionCompra(ConfiguracionComprasHelper.CONFIG_PRIORIDADES_CONTACTO_EMAIL));
+            Timestamp ahora = tx.getAhora();
+            List<Integer> ids = new ArrayList<Integer>();
+            for (PrestadorCotizacion ficha : fichas) ids.add(Integer.valueOf(ficha.getIdPrestador()));
+            Map<Integer,PrestadorCotizacion> padron = new HashMap<Integer,PrestadorCotizacion>();
+            if (!ids.isEmpty()) {
+                for (PrestadorCotizacion ficha : tx.listarPrestadores(ids, id)) {
+                    padron.put(Integer.valueOf(ficha.getIdPrestador()), ficha);
+                }
+            }
+            RequerimientoCompra req = tx.getRequerimiento(id, false);
+            List<Map<String,Object>> rubros = tx.listarRubrosRequerimiento(id);
+            String excepciones = tx.getConfiguracionCompra("COMPRAS_EXCEPCIONES_PRESTADOR_REQUERIMIENTO");
+            for (PrestadorCotizacion ficha : fichas) {
+                int prestador = ficha.getIdPrestador();
+                PrestadorCotizacion vigente = padron.get(Integer.valueOf(prestador));
+                List<Map<String,Object>> rubrosFicha = tx.listarRubrosPrestadores(Integer.valueOf(prestador));
+                if (vigente == null || vigente.getBajaFecha() != null) {
+                    ficha.setSituacionRubro("Ficha inactiva");
+                } else if (Boolean.TRUE.equals(vigente.getSolicitarCotizacion()) && esCompatibleRubros(rubros, rubrosFicha)) {
+                    ficha.setSituacionRubro("Rubro compatible");
+                } else if (esCompatiblePrestadorCotizacion(req, datosCompatibilidad(vigente), rubros, rubrosFicha, excepciones)) {
+                    ficha.setSituacionRubro("Excepcion historica para recibir oferta externa");
+                } else if (!Boolean.TRUE.equals(vigente.getSolicitarCotizacion())) {
+                    ficha.setSituacionRubro("Cotizacion no habilitada en el padron");
+                } else if (tx.tieneExcepcionRubro(id, prestador)) {
+                    ficha.setSituacionRubro("Excepcion vigente para este expediente");
+                } else {
+                    ficha.setSituacionRubro("Rubro incompatible");
+                }
+                ficha.setEmail(resolverEmailsCrudos(tx, prestador, tipos, prioridades, ahora));
+            }
+            return fichas;
+        } finally {
+            try { tx.rollback(); } finally { tx.cerrar(); }
+        }
+    }
+
+    private static Map<String,Object> datosCompatibilidad(PrestadorCotizacion ficha) {
+        Map<String,Object> datos = new HashMap<String,Object>();
+        datos.put("baja", ficha.getBajaFecha());
+        datos.put("solicitar", ficha.getSolicitarCotizacion());
+        datos.put("cuit", ficha.getCuit());
+        return datos;
+    }
+
+    public static String revisionPrestadores(RequerimientoCompra req) {
+        java.util.Date ultima = req.getModiFecha() == null ? req.getAltaFecha() : req.getModiFecha();
+        if (ultima == null) return "";
+        String version = req.getIdRequerimientoCompra() + "/" + req.getEstado() + "/" + ultima.getTime();
+        if (ultima instanceof Timestamp) version += "/" + ((Timestamp) ultima).getNanos();
+        return version;
+    }
+
+    private void validarRevisionPrestador(RequerimientoCompra req, String revision) {
+        if (req == null || revision == null || revision.length() == 0 || !revision.equals(revisionPrestadores(req))) {
+            throw new IllegalArgumentException("El expediente cambio. Actualice la ficha y vuelva a seleccionar el prestador.");
+        }
+    }
+
+    private void validarPadronIncorporacion(Transaccion tx, int id, int prestador, int cotizar) throws Exception {
+        if (!tx.bloquearPadronIncorporacion(id, prestador, cotizar)) {
+            throw new IllegalArgumentException("Actualice el expediente y la ficha. Se requiere un prestador activo y un requerimiento vigente.");
+        }
+    }
+
+    public boolean incorporarPrestador(int id, int prestador, String motivo, String usuario, String revision) throws Exception {
+        return incorporarPrestador(id, prestador, motivo, usuario, revision, null);
+    }
+
+    private void validarMotivoExcepcion(String motivo) {
+        if (motivo != null && (motivo.trim().length() == 0 || motivo.trim().length() > 250)) {
+            throw new IllegalArgumentException("Indique el motivo de la excepcion de rubro (hasta 250 caracteres).");
+        }
+    }
+
+    private boolean requiereExcepcionRubro(Transaccion tx, int id, int prestador, String motivo) throws Exception {
+        if (tx.tieneExcepcionRubro(id, prestador)) return false;
+        if (motivo == null) throw new IllegalArgumentException(
+                "El rubro es incompatible. Marque la excepcion para esta ficha y este expediente e indique el motivo.");
+        return true;
+    }
+
+    private void registrarExcepcionRubro(Transaccion tx, int id, int prestador, String motivo,
+            String usuario, int cotizar) throws Exception {
+        if (!tx.registrarExcepcionRubro(id, prestador, motivo.trim(), usuario, cotizar)) {
+            throw new IllegalArgumentException("No se pudo confirmar la excepcion. Actualice el expediente y la ficha.");
+        }
+    }
+
+    public boolean incorporarPrestador(int id, int prestador, String motivo, String usuario,
+            String revision, String motivoExcepcion) throws Exception {
+        validarMotivoExcepcion(motivoExcepcion);
+        if (id <= 0 || prestador <= 0 || motivo == null || motivo.trim().length() == 0
+                || motivo.trim().length() > 250 || usuario == null || usuario.trim().length() == 0) {
+            throw new IllegalArgumentException("Seleccione el prestador e indique el motivo de incorporacion.");
+        }
+        Transaccion tx = abrirTransaccionNotificacion();
+        boolean confirmando = false;
+        try {
+            RequerimientoCompra req = tx.getRequerimiento(id, true);
+            int cotizar = req == null ? 0 : req.getEstado();
+            if (req == null || !req.isActivo() || req.esSectorSinCotizacionPrestador()
+                    || req.isAnulado() || cotizar < 1 || cotizar > 7) {
+                throw new IllegalArgumentException("El requerimiento ya no admite incorporar prestadores.");
+            }
+            validarRevisionPrestador(req, revision);
+            validarPadronIncorporacion(tx, id, prestador, cotizar);
+            List<PrestadorCotizacion> fichas = tx.listarPrestadores(Collections.singletonList(Integer.valueOf(prestador)), id);
+            if (fichas.size() != 1 || fichas.get(0).getIdPrestador() != prestador || fichas.get(0).getBajaFecha() != null) {
+                throw new IllegalArgumentException("Seleccione una ficha activa del padron.");
+            }
+            PrestadorCotizacion ficha = fichas.get(0);
+            if (!esCompatiblePrestadorCotizacion(req, datosCompatibilidad(ficha), tx.listarRubrosRequerimiento(id),
+                    tx.listarRubrosPrestadores(Integer.valueOf(prestador)),
+                    tx.getConfiguracionCompra("COMPRAS_EXCEPCIONES_PRESTADOR_REQUERIMIENTO"))) {
+                if (!Boolean.TRUE.equals(ficha.getSolicitarCotizacion())) {
+                    throw new IllegalArgumentException("La ficha no esta habilitada para cotizar. Revise el padron.");
+                }
+                if (requiereExcepcionRubro(tx, id, prestador, motivoExcepcion)) {
+                    registrarExcepcionRubro(tx, id, prestador, motivoExcepcion, usuario, cotizar);
+                }
+            }
+            int resultado = tx.incorporarPrestador(id, prestador, motivo.trim(), usuario, cotizar);
+            if (resultado == -2) throw new IllegalArgumentException("Revise la notificacion anterior del prestador antes de incorporarlo.");
+            if (resultado != 0 && resultado != 1) throw new IllegalArgumentException("El expediente cambio. Actualice la ficha.");
+            confirmando = true;
+            tx.commit();
+            return resultado == 1;
+        } catch (Exception e) {
+            if (!revertirNotificacion(tx) || confirmando) throw new OperacionNotificacionAmbiguaException(e);
+            throw e;
+        } finally { tx.cerrar(); }
+    }
+
     public List<PrestadorCotizacion> listarPrestadoresCandidatosJava(int id) throws Exception {
         Transaccion tx=null;
         try{tx=abrirTransaccionNotificacion();return listarCandidatosEnTransaccion(tx,id);}
@@ -250,6 +402,7 @@ public class NotificarCotizacionPrestadorHelper {
         List<PrestadorCotizacion> salida = new ArrayList<PrestadorCotizacion>();
         for (PrestadorCotizacion p : tx.listarPrestadores(ids, id)) {
             if (p.getBajaFecha() != null || !Boolean.TRUE.equals(p.getSolicitarCotizacion())) continue;
+            if (PrestadorCotizacion.INCORPORADO.equals(p.getEstadoEnvio())) continue;
             if (!todos && p.getEstadoEnvio() != null && !reintentos.contains(p.getEstadoEnvio())) continue;
             p.setEmail(resolverEmailsCrudos(tx, p.getIdPrestador(), tipos, prioridades, ahora)); salida.add(p);
         }
@@ -283,10 +436,11 @@ public class NotificarCotizacionPrestadorHelper {
         List<Map<String,Object>> rubros= r.getEstado()==aCotizar?tx.listarRubrosRequerimiento(id):null;
         String excepciones=r.getEstado()==aCotizar?tx.getConfiguracionCompra("COMPRAS_EXCEPCIONES_PRESTADOR_REQUERIMIENTO"):null;
         for(PrestadorCotizacion p:tx.listarPrestadoresNotificados(id)){
-            if(!envios.get("ENVIADO").equals(p.getEstadoEnvio())&&!envios.get("COTIZADO").equals(p.getEstadoEnvio()))continue;
+            if (!p.admitePresupuesto(envios.get("ENVIADO"), envios.get("COTIZADO"))) continue;
             if(r.getEstado()==aCotizar){
-                Map<String,Object> f=new HashMap<String,Object>();f.put("baja",p.getBajaFecha());f.put("solicitar",p.getSolicitarCotizacion());f.put("cuit",p.getCuit());
-                if(!esCompatiblePrestadorCotizacion(r,f,rubros,tx.listarRubrosPrestadores(Integer.valueOf(p.getIdPrestador())),excepciones))continue;
+                if (!esCompatiblePrestadorCotizacion(r, datosCompatibilidad(p), rubros, tx.listarRubrosPrestadores(Integer.valueOf(p.getIdPrestador())), excepciones)
+                        && (p.getBajaFecha() != null || !Boolean.TRUE.equals(p.getSolicitarCotizacion())
+                        || !tx.tieneExcepcionRubro(id, p.getIdPrestador()))) continue;
             }
             p.setEmail(resolverEmailsCrudos(tx,p.getIdPrestador(),tipos,prioridades,ahora));
             String destino=p.getEmailDestino();if(destino!=null){destino=btrimEspacios(destino);if(destino.length()==0)destino=null;}p.setEmailDestino(destino);
@@ -391,7 +545,8 @@ public class NotificarCotizacionPrestadorHelper {
                 if (compatibles.contains((Integer) p.get("id"))) {
                     compatiblesCantidad++;
                     String estado = (String) p.get("estado");
-                    if (estadosEnvio.get("ENVIADO").equals(estado)
+                    if (PrestadorCotizacion.INCORPORADO.equals(estado)
+                            || estadosEnvio.get("ENVIADO").equals(estado)
                             || estadosEnvio.get("COTIZADO").equals(estado)
                             || estadosEnvio.get("PROCESANDO").equals(estado)) bloqueados++;
                 }
@@ -447,6 +602,11 @@ public class NotificarCotizacionPrestadorHelper {
 
     public ReservaCotizacionPrestador reservarCotizacionPrestadorJava(
             int id, int prestador, String usuario) throws Exception {
+        return reservarCotizacionPrestadorJava(id, prestador, usuario, null, null);
+    }
+
+    private ReservaCotizacionPrestador reservarCotizacionPrestadorJava(int id, int prestador, String usuario,
+            String revision, String motivoExcepcion) throws Exception {
         if (id <= 0 || prestador <= 0) throw new Exception("Debe informar requerimiento y prestador validos.");
         Transaccion tx = null; boolean commitInvocado = false;
         try {
@@ -454,15 +614,23 @@ public class NotificarCotizacionPrestadorHelper {
             Map<String, String> estadosEnvio = leerEstadosEnvio(tx);
             RequerimientoCompra r = tx.getRequerimiento(id, true);
             validarCabeceraNotificacion(r, tx);
+            if (revision != null) {
+                validarRevisionPrestador(r, revision);
+                int cotizar = ConfiguracionComprasHelper.resolverEstado("A_COTIZAR",
+                        tx.getConfiguracionCompra(ConfiguracionComprasHelper.CONFIG_ESTADOS_IDS));
+                validarPadronIncorporacion(tx, id, prestador, cotizar);
+            }
             List<Integer> ids = new ArrayList<Integer>(); ids.add(Integer.valueOf(prestador));
             List<PrestadorCotizacion> encontrados = tx.listarPrestadores(ids, id);
             if (encontrados.size() != 1 || encontrados.get(0).getBajaFecha() != null
                     || !Boolean.TRUE.equals(encontrados.get(0).getSolicitarCotizacion())) {
                 throw new Exception("El prestador no existe, esta de baja o no esta habilitado para cotizar.");
             }
+            boolean nuevaExcepcion = false;
             if (!esCompatibleRubros(tx.listarRubrosRequerimiento(id),
                     tx.listarRubrosPrestadores(Integer.valueOf(prestador)))) {
-                throw new Exception("El prestador no posee un rubro compatible con los detalles activos.");
+                if (revision == null) throw new Exception("El prestador no posee un rubro compatible con los detalles activos.");
+                nuevaExcepcion = requiereExcepcionRubro(tx, id, prestador, motivoExcepcion);
             }
             List<String> reintentos = ConfiguracionComprasHelper.resolverEstadosReintentoNotificacion(
                     tx.getConfiguracionCompra(ConfiguracionComprasHelper.CONFIG_ESTADOS_REINTENTO_NOTIFICACION));
@@ -491,6 +659,9 @@ public class NotificarCotizacionPrestadorHelper {
                 if (tx.actualizarReserva(id, prestador, estadosEnvio.get("PROCESANDO"),
                         intento, emails, auditor, actual.getEstadoEnvio(), actual.getIntentos().intValue()) != 1) {
                     throw new Exception("La notificacion cambio antes de reservar. Actualice la pantalla.");
+                }
+                if (nuevaExcepcion) {
+                    registrarExcepcionRubro(tx, id, prestador, motivoExcepcion, auditor, r.getEstado());
                 }
                 salida.setReservado(true); salida.setEstadoEnvio(estadosEnvio.get("PROCESANDO"));
                 salida.setEmailDestino(emails); salida.setIntentos(Integer.valueOf(intento));
@@ -610,10 +781,25 @@ public class NotificarCotizacionPrestadorHelper {
             ServiceContext serviceContext)
             throws Exception {
 
-        validarParametros(
-                idRequerimientoCompra,
-                companyId
-        );
+        return notificarPrestadores(idRequerimientoCompra, usuario, companyId, serviceContext, null, null, null);
+    }
+
+    public NotificacionCotizacionResultado invitarPrestador(int id, int prestador, String usuario,
+            long companyId, ServiceContext serviceContext, String revision) throws Exception {
+        return invitarPrestador(id, prestador, usuario, companyId, serviceContext, revision, null);
+    }
+
+    public NotificacionCotizacionResultado invitarPrestador(int id, int prestador, String usuario,
+            long companyId, ServiceContext serviceContext, String revision, String motivoExcepcion) throws Exception {
+        validarMotivoExcepcion(motivoExcepcion);
+        if (revision == null || revision.length() == 0) throw new IllegalArgumentException("Actualice la ficha del requerimiento.");
+        if (prestador <= 0) throw new IllegalArgumentException("Seleccione la ficha a invitar.");
+        return notificarPrestadores(id, usuario, companyId, serviceContext, Integer.valueOf(prestador), revision, motivoExcepcion);
+    }
+
+    private NotificacionCotizacionResultado notificarPrestadores(int idRequerimientoCompra, String usuario,
+            long companyId, ServiceContext serviceContext, Integer prestadorElegido, String revision, String motivoExcepcion) throws Exception {
+        validarParametros(idRequerimientoCompra, companyId);
 
         RequerimientoCompra requerimiento =
                 getRequerimientoCompra(
@@ -628,6 +814,15 @@ public class NotificarCotizacionPrestadorHelper {
                 listarPrestadoresCandidatos(
                         idRequerimientoCompra
                 );
+
+        if (prestadorElegido != null) {
+            if (!requerimiento.isActivo() || requerimiento.esSectorSinCotizacionPrestador()
+                    || requerimiento.getEstado() != ConfiguracionComprasHelper.getEstadoACotizar()) {
+                throw new IllegalArgumentException("La invitacion adicional requiere un expediente en cotizacion.");
+            }
+            validarRevisionPrestador(requerimiento, revision);
+            candidatos = Collections.singletonList(buscarInvitado(candidatos, idRequerimientoCompra, prestadorElegido.intValue(), motivoExcepcion));
+        }
 
         NotificacionCotizacionResultado resultado =
                 new NotificacionCotizacionResultado();
@@ -713,7 +908,7 @@ public class NotificarCotizacionPrestadorHelper {
                                     : pedidoPresupuestoPdf,
                             nombrePedidoPresupuestoPdf,
                             ordenesMedicasAdjuntas,
-                            copiaCotizacionEnviada
+                            copiaCotizacionEnviada, revision, motivoExcepcion
                     );
         }
 
@@ -736,6 +931,32 @@ public class NotificarCotizacionPrestadorHelper {
         return resultado;
     }
 
+    private PrestadorCotizacion buscarInvitado(List<PrestadorCotizacion> candidatos, int idRequerimiento,
+            int idPrestador, String motivoExcepcion) throws Exception {
+        for (PrestadorCotizacion candidato : candidatos) {
+            if (candidato.getIdPrestador() == idPrestador) return candidato;
+        }
+        Transaccion tx = abrirTransaccionNotificacion();
+        try {
+            if (motivoExcepcion == null && !tx.tieneExcepcionRubro(idRequerimiento, idPrestador)) {
+                throw new IllegalArgumentException("La ficha no esta disponible. Si el rubro es incompatible, autorice la excepcion en este expediente.");
+            }
+            List<PrestadorCotizacion> fichas = tx.listarPrestadores(Collections.singletonList(Integer.valueOf(idPrestador)), idRequerimiento);
+            if (fichas.size() != 1 || fichas.get(0).getIdPrestador() != idPrestador) {
+                throw new IllegalArgumentException("La ficha seleccionada no esta disponible.");
+            }
+            PrestadorCotizacion elegido = fichas.get(0);
+            List<String> reintentos = ConfiguracionComprasHelper.resolverEstadosReintentoNotificacion(
+                    tx.getConfiguracionCompra(ConfiguracionComprasHelper.CONFIG_ESTADOS_REINTENTO_NOTIFICACION));
+            if (elegido.getBajaFecha() != null || !Boolean.TRUE.equals(elegido.getSolicitarCotizacion())
+                    || (elegido.getEstadoEnvio() != null && !reintentos.contains(elegido.getEstadoEnvio()))) {
+                throw new IllegalArgumentException("La ficha no esta habilitada, ya participa o tiene un envio en curso.");
+            }
+            elegido.setEmail(resolverEmailsCrudos(tx, idPrestador));
+            return elegido;
+        } finally { try { tx.rollback(); } finally { tx.cerrar(); } }
+    }
+
     private boolean procesarPrestador(
             RequerimientoCompra requerimiento,
             PrestadorCotizacion prestador,
@@ -746,7 +967,7 @@ public class NotificarCotizacionPrestadorHelper {
             byte[] pedidoPresupuestoPdf,
             String nombrePedidoPresupuestoPdf,
             List<OrdenMedicaAdjunta> ordenesMedicasAdjuntas,
-            boolean copiaCotizacionEnviada) {
+            boolean copiaCotizacionEnviada, String revision, String motivoExcepcion) {
 
         if (prestador == null) {
 
@@ -805,12 +1026,11 @@ public class NotificarCotizacionPrestadorHelper {
          */
         try {
 
-            reserva =
-                    reservarCotizacionPrestador(
-                            idRequerimiento,
-                            idPrestador,
-                            usuario
-                    );
+            if (revision == null) {
+                reserva = reservarCotizacionPrestador(idRequerimiento, idPrestador, usuario);
+            } else {
+                reserva = reservarCotizacionPrestadorJava(idRequerimiento, idPrestador, usuario, revision, motivoExcepcion);
+            }
 
         } catch (Exception e) {
 

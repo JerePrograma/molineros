@@ -84,6 +84,18 @@ public class ComprasLecturasOrdenRpTest {
         ok(desde.equals(p.get(Integer.valueOf(3)))&&hasta.equals(p.get(Integer.valueOf(4))),"Fechas desde y hasta parametrizadas en orden");
         ok(Integer.valueOf(4).equals(p.get(Integer.valueOf(5))),"Sector parametrizado");
         ok(Integer.valueOf(11).equals(p.get(Integer.valueOf(6)))&&Integer.valueOf(20).equals(p.get(Integer.valueOf(7))),"Paginacion conserva limite y desplazamiento");
+        d=new Datos();ar.com.ospim.util.ConnectionHelper.lectura=d.conexion();
+        ordenes=servicio.buscarEmitidas(Integer.valueOf(90),desde,hasta,Integer.valueOf(4),45,20,11,Integer.valueOf(3002));
+        ok(ordenes.size()==1 && ordenes.get(0).getIdReclamoPrestacional()==3002,"Filtro RP conserva el mapeo del listado");
+        ok("{call compras.buscar_ordenes_emitidas(?,?,?,?,?,?,?,?)}".equals(d.consultas.get(0)),"RP usa la sobrecarga SQL de ocho parametros");
+        p=d.parametros.get(0);
+        ok(p.size()==8 && Integer.valueOf(3002).equals(p.get(Integer.valueOf(8))),"Numero RP parametrizado como entero");
+        ok(Integer.valueOf(90).equals(p.get(Integer.valueOf(2))) && desde.equals(p.get(Integer.valueOf(3)))
+                && hasta.equals(p.get(Integer.valueOf(4))) && Integer.valueOf(4).equals(p.get(Integer.valueOf(5))),"RP combina los filtros existentes");
+        ok(Integer.valueOf(11).equals(p.get(Integer.valueOf(6))) && Integer.valueOf(20).equals(p.get(Integer.valueOf(7))),"RP conserva limite y desplazamiento");
+        d=new Datos();ar.com.ospim.util.ConnectionHelper.lectura=d.conexion();
+        ordenes=servicio.buscarEmitidas(null,null,null,null,45,0,11,null);
+        ok(d.parametros.get(0).size()==7 && "{call compras.buscar_ordenes_emitidas(?,?,?,?,?,?,?)}".equals(d.consultas.get(0)),"RP vacio conserva la funcion SQL existente");
         d=new Datos();d.nombre="Prestador actualizado";ar.com.ospim.util.ConnectionHelper.lectura=d.conexion();
         ordenes=servicio.buscarEmitidas(null,null,null,null,45,0,11);
         ok("Prestador actualizado".equals(ordenes.get(0).getProveedor()),"Listado vuelve a resolver el prestador vigente");

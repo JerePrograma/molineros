@@ -47,13 +47,15 @@ public class NotificarCotizacionPrestadorServiceImpl {
     }
 
     private List<PrestadorCotizacion> listarPrestadoresNotificados(Connection con,int id) throws Exception {
-        PreparedStatement stmt = con.prepareStatement("SELECT * FROM compras.cotizacion_prestadores_notificados(?)");
+        PreparedStatement stmt = con.prepareStatement("SELECT * FROM compras.cotizacion_prestadores_con_origen(?)");
         try{stmt.setInt(1,id);ResultSet rs=stmt.executeQuery();try{
             List<PrestadorCotizacion> filas=new ArrayList<PrestadorCotizacion>();
             while(rs.next()){
                 PrestadorCotizacion p=mapPrestadorCotizacion(rs);p.setBajaFecha(rs.getTimestamp("baja_fecha"));
                 boolean solicitar=rs.getBoolean("solicitar_cotizacion");p.setSolicitarCotizacion(rs.wasNull()?null:Boolean.valueOf(solicitar));
-                p.setEstadoEnvio(rs.getString("estado_envio"));p.setEmailDestino(rs.getString("email_destino"));filas.add(p);
+                p.setEstadoEnvio(rs.getString("estado_envio"));p.setEmailDestino(rs.getString("email_destino"));
+                p.setIncorporacionManual(rs.getBoolean("incorporacion_manual"));
+                filas.add(p);
             }return filas;
         }finally{rs.close();}}finally{stmt.close();}
     }
@@ -285,6 +287,105 @@ public class NotificarCotizacionPrestadorServiceImpl {
             PreparedStatement stmt = con.prepareStatement("SELECT pg_catalog.transaction_timestamp()::timestamp");
             try { ResultSet rs = stmt.executeQuery(); try { if (!rs.next()) throw new SQLException("No se obtuvo la fecha DB."); return rs.getTimestamp(1); } finally { rs.close(); } } finally { stmt.close(); }
         }
+        public List<PrestadorCotizacion> buscarPrestadoresParaIncorporar(String busqueda) throws Exception {
+            PreparedStatement stmt = con.prepareStatement("SELECT * FROM compras.buscar_prestador_incorporacion(?)");
+            try {
+                stmt.setString(1, busqueda);
+                ResultSet rs = stmt.executeQuery();
+                try {
+                    List<PrestadorCotizacion> filas = new ArrayList<PrestadorCotizacion>();
+                    while (rs.next()) {
+                        PrestadorCotizacion ficha = new PrestadorCotizacion();
+                        ficha.setIdPrestador(rs.getInt("id_prestador"));
+                        ficha.setDescripcion(rs.getString("descripcion"));
+                        ficha.setCuit(rs.getString("cuit"));
+                        ficha.setSucursal(rs.getString("sucursal"));
+                        filas.add(ficha);
+                    }
+                    return filas;
+                } finally { rs.close(); }
+            } finally { stmt.close(); }
+        }
+
+        public boolean tieneExcepcionRubro(int id, int prestador) throws Exception {
+            PreparedStatement stmt = con.prepareStatement("SELECT compras.tiene_excepcion_rubro_cotizacion(?, ?)");
+            try {
+                stmt.setInt(1, id);
+                stmt.setInt(2, prestador);
+                ResultSet rs = stmt.executeQuery();
+                try { return rs.next() && rs.getBoolean(1); } finally { rs.close(); }
+            } finally { stmt.close(); }
+        }
+
+        public boolean registrarExcepcionRubro(int id, int prestador, String motivo, String usuario, int estado) throws Exception {
+            PreparedStatement stmt = con.prepareStatement("SELECT compras.registrar_excepcion_rubro_cotizacion(?, ?, ?, ?, ?)");
+            try {
+                stmt.setInt(1, id);
+                stmt.setInt(2, prestador);
+                stmt.setString(3, motivo);
+                stmt.setString(4, usuario);
+                stmt.setInt(5, estado);
+                ResultSet rs = stmt.executeQuery();
+                try {
+                    if (!rs.next()) return false;
+                    int resultado = rs.getInt(1);
+                    return !rs.wasNull() && (resultado == 0 || resultado == 1);
+                } finally { rs.close(); }
+            } finally { stmt.close(); }
+        }
+
+        public List<PrestadorCotizacion> listarExcepcionesRubro(int id) throws Exception {
+            PreparedStatement stmt = con.prepareStatement("SELECT * FROM compras.listar_excepciones_rubro_cotizacion(?)");
+            try {
+                stmt.setInt(1, id);
+                ResultSet rs = stmt.executeQuery();
+                try {
+                    List<PrestadorCotizacion> fichas = new ArrayList<PrestadorCotizacion>();
+                    while (rs.next()) {
+                        PrestadorCotizacion ficha = new PrestadorCotizacion();
+                        ficha.setIdPrestador(rs.getInt("id_prestador"));
+                        ficha.setDescripcion(rs.getString("descripcion"));
+                        ficha.setFechaExcepcionRubro(rs.getTimestamp("fecha"));
+                        ficha.setUsuarioExcepcionRubro(rs.getString("usuario"));
+                        ficha.setMotivoExcepcionRubro(rs.getString("motivo"));
+                        fichas.add(ficha);
+                    }
+                    return fichas;
+                } finally { rs.close(); }
+            } finally { stmt.close(); }
+        }
+
+        public boolean bloquearPadronIncorporacion(int id, int prestador, int estado) throws Exception {
+            PreparedStatement stmt = con.prepareStatement("SELECT compras.bloquear_padron_incorporacion(?, ?, ?)");
+            try {
+                stmt.setInt(1, id);
+                stmt.setInt(2, prestador);
+                stmt.setInt(3, estado);
+                ResultSet rs = stmt.executeQuery();
+                try {
+                    return rs.next() && rs.getBoolean(1);
+                } finally { rs.close(); }
+            } finally { stmt.close(); }
+        }
+
+        public int incorporarPrestador(int id, int prestador, String motivo, String usuario, int estado) throws Exception {
+            PreparedStatement stmt = con.prepareStatement("SELECT compras.incorporar_prestador_cotizacion(?, ?, ?, ?, ?)");
+            try {
+                stmt.setInt(1, id);
+                stmt.setInt(2, prestador);
+                stmt.setString(3, motivo);
+                stmt.setString(4, usuario);
+                stmt.setInt(5, estado);
+                ResultSet rs = stmt.executeQuery();
+                try {
+                    if (!rs.next()) throw new SQLException("La incorporacion no devolvio un resultado.");
+                    int resultado = rs.getInt(1);
+                    if (rs.wasNull() || rs.next()) throw new SQLException("El resultado de la incorporacion es ambiguo.");
+                    return resultado;
+                } finally { rs.close(); }
+            } finally { stmt.close(); }
+        }
+
         public List<PrestadorCotizacion> listarPrestadoresNotificados(int id) throws Exception {return service.listarPrestadoresNotificados(con,id);}
         public List<String> listarEstadosNotificaciones(int id) throws Exception {
             PreparedStatement stmt = con.prepareStatement("SELECT * FROM compras.cotizacion_estados_notificaciones(?)");

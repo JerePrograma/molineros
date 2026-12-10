@@ -113,11 +113,7 @@ Object puedeCotizarAttrPresupuestos =
 boolean puedeCotizarPresupuestos =
         puedeCotizarAttrPresupuestos instanceof Boolean
                 ? Boolean.TRUE.equals(puedeCotizarAttrPresupuestos)
-                : user != null
-                        && PermissionUtil.userContainsRole(
-                                user,
-                                ar.com.ospim.compras.requerimientos.helper.ConfiguracionComprasHelper.getRolCotizarCompras()
-                        );
+                : ar.com.ospim.compras.requerimientos.helper.ConfiguracionComprasHelper.puedeGestionarCotizaciones(user);
 
 boolean altaEmpresaPresupuestos =
         idRequerimientoCompraPresupuestos == 0
@@ -129,7 +125,8 @@ boolean altaEmpresaPresupuestos =
 boolean puedeEditarPresupuestos =
         altaEmpresaPresupuestos || (idRequerimientoCompraPresupuestos > 0
         && puedeCotizarPresupuestos
-        && reqPresupuestos.puedeAdministrarPresupuestos()
+        && (reqPresupuestos.puedeAdministrarPresupuestos()
+            || ar.com.ospim.compras.requerimientos.helper.ConfiguracionComprasHelper.puedeRegistrarOferta(user, reqPresupuestos))
         && !soloLecturaPresupuestos);
 
 boolean cotizacionEmpresaPresupuestos =
@@ -142,7 +139,7 @@ int filasEmpresaRecuperadas = altaEmpresaPresupuestos ? Math.min(
 boolean puedeVerPrestadoresEnviadosPresupuestos =
         idRequerimientoCompraPresupuestos > 0
         && !cotizacionEmpresaPresupuestos
-        && reqPresupuestos.puedeVerPresupuestos();
+        && (reqPresupuestos.puedeVerPresupuestos() || ar.com.ospim.compras.requerimientos.helper.ConfiguracionComprasHelper.puedeRegistrarOferta(user, reqPresupuestos));
 
 List<PrestadorCotizacion> prestadoresEnviadosPresupuestos =
         (List<PrestadorCotizacion>) request.getAttribute(
@@ -355,6 +352,7 @@ boolean msgPresupuestoBorrado =
       class="compras-adjuntos-formulario"
       enctype="multipart/form-data">
 
+    <input type="hidden" name="<portlet:namespace />revision_empresas" value="<%= HtmlUtil.escape((String)renderRequest.getAttribute("compras.revisionEmpresas")) %>" />
     <fieldset class="block-labels compras-adjuntos-pedidos">
         <legend>
             <%= cotizacionEmpresaPresupuestos
@@ -564,10 +562,8 @@ boolean msgPresupuestoBorrado =
                                 boolean pdfPendiente =
                                         reqPresupuestos
                                                 .puedeAdministrarPresupuestos()
-                                        && estadoEnviadoPresupuestos.equals(
-                                                prestadorEnviado
-                                                        .getEstadoEnvio()
-                                        );
+                                        && (estadoEnviadoPresupuestos.equals(prestadorEnviado.getEstadoEnvio())
+                                            || PrestadorCotizacion.INCORPORADO.equals(prestadorEnviado.getEstadoEnvio()));
                             %>
                                 <tr>
                                     <td>
@@ -609,7 +605,9 @@ boolean msgPresupuestoBorrado =
                                     </td>
 
                                     <td>
-                                        <% if (emailsDestinoVisibles.isEmpty()) { %>
+                                        <% if (prestadorEnviado.isIncorporacionManual()) { %>
+                                            Sin env&iacute;o de correo
+                                        <% } else if (emailsDestinoVisibles.isEmpty()) { %>
                                             No informado
                                         <% } else { %>
                                             <%
@@ -631,7 +629,7 @@ boolean msgPresupuestoBorrado =
                                             %>
                                         <% } %>
 
-                                        <% if (emailDestinoDifiere) { %>
+                                        <% if (emailDestinoDifiere && !prestadorEnviado.isIncorporacionManual()) { %>
                                             <br />
                                             <em>
                                                 Difiere del email registrado actual
@@ -684,7 +682,7 @@ boolean msgPresupuestoBorrado =
 
                 <thead>
                     <tr>
-                        <th>Prestador enviado</th>
+                        <th>Prestador</th>
                         <th>Archivo</th>
                     </tr>
                 </thead>
@@ -776,7 +774,9 @@ boolean msgPresupuestoBorrado =
             <div class="portlet-msg-info">
                 <%= cotizacionEmpresaPresupuestos
                         ? "La carga de cotizaciones de empresas requiere estado PENDIENTE y rol de cotización. Los datos de Empresa también pueden editarse en ORDEN DE COMPRA."
-                        : "Los presupuestos solo pueden administrarse en estado A COTIZAR y con rol de cotización." %>
+                        : reqPresupuestos.isReclamoRP()
+                                ? "Abra Ver comparativa para consultar el presupuesto de cada proveedor. Si puede editarlo, encontrará la opción Carga de presupuestos."
+                                : "La carga desde esta pantalla requiere estado A COTIZAR y permiso de cotización." %>
             </div>
         </c:if>
     </fieldset>
@@ -809,43 +809,33 @@ boolean msgPresupuestoBorrado =
         <br />
 
         <% } else { %>
-        - El requerimiento debe estar guardado y enviado a cotizar.
-        <br />
-
-        - La carga de presupuestos se encuentra disponible en estado
-          A COTIZAR y para usuarios con permiso de cotización.
-        <br />
-
-        - Sólo se pueden cargar presupuestos para prestadores cuya
-          notificación haya finalizado correctamente.
-        <br />
-
-        - Debe seleccionar el prestador al que corresponde cada presupuesto.
-        <br />
-
-        - El presupuesto debe presentarse en formato PDF.
-        <br />
-
-        - Seleccione un prestador y complete sus datos y prestaciones.
-          Guardar registra el archivo y los datos del presupuesto.
-        <br />
-
-        - En la primera carga debe seleccionar un PDF no vacío.
-          Al editar, puede conservar el archivo actual o seleccionar uno para reemplazarlo.
-        <br />
-
-        - Sólo puede existir un presupuesto activo por prestador.
-          Eliminar limpia la carga actual; la tabla Cotizaciones permite eliminar un presupuesto guardado.
-        <br />
-
-        <% if (maximoTamanoPresupuesto != Long.MAX_VALUE) { %>
-            - Cada archivo no debe superar los
-              <%= maximoTamanoPresupuestoTexto %>.
-        <% } %>
-        <br />
-
-        - La lamparita de la columna PDF indica que el prestador fue
-          notificado y todavía tiene pendiente la carga de su presupuesto.
+            <% if (reqPresupuestos.isReclamoRP()) { %>
+            - Abra <strong>Ver comparativa</strong>. En <strong>Carga de presupuestos</strong>,
+              seleccione el proveedor. Los que figuran como pendientes tienen datos por completar.
+            <br />
+            - Abra el PDF actual o adjunte el que envi&oacute; el proveedor. Complete las condiciones,
+              cantidades e importes. Marque <strong>No cotizado</strong> si una prestaci&oacute;n
+              no figura en la oferta. Si falta una condici&oacute;n, d&eacute;jela sin informar.
+            <br />
+            - Pulse <strong>Guardar</strong> una vez por proveedor. La comparativa se
+              genera cuando est&aacute;n completas las cotizaciones y el expediente permite hacerlo.
+            <% } else { %>
+            - En estado A COTIZAR, puede cargar el presupuesto de un prestador invitado
+              o incorporado sin correo.
+              La lamparita en la columna PDF indica que falta su presupuesto.
+            <br />
+            - Seleccione el prestador, adjunte su PDF y complete las condiciones y prestaciones.
+              <strong>Guardar</strong> registra el archivo y los datos juntos.
+            <br />
+            - Cada prestador tiene un solo presupuesto activo. <strong>Eliminar</strong> limpia
+              la carga en pantalla. Para retirar un presupuesto guardado, use la tabla Cotizaciones.
+            <% } %>
+            <br />
+            - En la primera carga se requiere un PDF con contenido. Al editar puede conservar
+              el PDF actual o adjuntar uno nuevo.
+            <% if (maximoTamanoPresupuesto != Long.MAX_VALUE) { %>
+            El tama&ntilde;o m&aacute;ximo es <%= maximoTamanoPresupuestoTexto %>.
+            <% } %>
         <% } %>
 
         <% if (cotizacionEmpresaPresupuestos) { %>
@@ -1113,7 +1103,7 @@ boolean msgPresupuestoBorrado =
                 repetida = true;
             }
         });
-        <% if (!altaEmpresaPresupuestos) { %>
+        <% if (!altaEmpresaPresupuestos && !ar.com.ospim.compras.requerimientos.helper.ConfiguracionComprasHelper.puedeRegistrarOferta(user, reqPresupuestos)) { %>
         jQuery('#<portlet:namespace />empresa_adjudicada_selector option').each(function() {
             if (jQuery(this).attr('data-cuit') == cuit
                     && jQuery(this).attr('data-sucursal') == sucursal) { repetida = true; }
@@ -1718,8 +1708,8 @@ boolean msgPresupuestoBorrado =
 
         if (!confirm(
                 '<%= cotizacionEmpresaPresupuestos
-                        ? "¿Está seguro de eliminar esta cotización?"
-                        : "¿Está seguro de eliminar este presupuesto?" %>'
+                        ? "¿Está seguro de retirar esta cotización y conservar su archivo?"
+                        : "¿Está seguro de retirar este presupuesto y conservar su archivo?" %>'
         )) {
             return false;
         }
@@ -1807,3 +1797,27 @@ boolean msgPresupuestoBorrado =
         <% } %>
     });
 </script>
+
+<%
+java.util.List excepcionesRubroExpediente = (java.util.List) renderRequest.getAttribute("compras.excepcionesRubro");
+if (excepcionesRubroExpediente != null && !excepcionesRubroExpediente.isEmpty()) {
+%>
+<fieldset class="block-labels">
+    <legend>Excepciones de rubro de este expediente</legend>
+    <table class="lfr-table">
+        <tr><th>Nro. de prestador</th><th>Prestador</th><th>Fecha</th><th>Usuario ABM</th><th>Motivo</th></tr>
+        <% for (int ixRubro=0; ixRubro < excepcionesRubroExpediente.size(); ixRubro++) {
+            ar.com.ospim.compras.requerimientos.beans.PrestadorCotizacion excepcionRubro =
+                    (ar.com.ospim.compras.requerimientos.beans.PrestadorCotizacion) excepcionesRubroExpediente.get(ixRubro);
+        %>
+            <tr><td><%= excepcionRubro.getIdPrestador() %></td>
+                <td><%= HtmlUtil.escape(excepcionRubro.getDescripcionVisible()) %></td>
+                <td><%= new java.text.SimpleDateFormat("dd/MM/yyyy HH:mm").format(excepcionRubro.getFechaExcepcionRubro()) %></td>
+                <td><%= HtmlUtil.escape(excepcionRubro.getUsuarioExcepcionRubro()) %></td>
+                <td><%= HtmlUtil.escape(excepcionRubro.getMotivoExcepcionRubro()) %></td></tr>
+        <% } %>
+    </table>
+</fieldset>
+<% } else if (Boolean.TRUE.equals(renderRequest.getAttribute("compras.errorExcepcionesRubro"))) { %>
+    <div class="portlet-msg-alert">No se pudieron consultar las excepciones de rubro del expediente.</div>
+<% } %>

@@ -2,7 +2,9 @@ package ar.com.ospim.compras.requerimientos.action;
 
 import ar.com.ospim.compras.requerimientos.beans.RequerimientoCompraPresupuesto;
 import ar.com.ospim.compras.requerimientos.documentos.DocumentoLibraryComprasHelper;
+import ar.com.ospim.compras.requerimientos.helper.ConfiguracionComprasHelper;
 import ar.com.ospim.compras.requerimientos.helper.ExportarRequerimientosCompraHelper;
+import ar.com.ospim.util.PermissionUtil;
 import ar.com.ospim.compras.requerimientos.helper.PresupuestoCompraHelper;
 
 import com.liferay.portal.kernel.log.Log;
@@ -42,9 +44,16 @@ public class DescargarPresupuestoCompraAction extends PortletAction {
                 throw new PrincipalException();
             }
 
+            long sitioHistorial = 0L;
+            if (ParamUtil.getBoolean(request, "presupuesto_retirado")) {
+                if (!PermissionUtil.userContainsRole(user, ConfiguracionComprasHelper.getRolAbmCompras())) {
+                    throw new PrincipalException();
+                }
+                sitioHistorial = theme.getScopeGroupId();
+            }
             int idCompra = ParamUtil.getInteger(request, "id_requerimiento_compra");
             int idPresupuesto = ParamUtil.getInteger(request, "id_requerimiento_presupuesto");
-            RequerimientoCompraPresupuesto presupuesto = PresupuestoCompraHelper.obtenerPresupuestoVisible(idCompra, idPresupuesto);
+            RequerimientoCompraPresupuesto presupuesto = PresupuestoCompraHelper.obtenerPresupuestoVisible(idCompra, idPresupuesto, sitioHistorial);
             DLFileEntry entry = DLFileEntryLocalServiceUtil.getDLFileEntry(
                     presupuesto.getDlFileEntryId().longValue());
             if (entry == null || entry.getCompanyId() != theme.getCompanyId()
@@ -58,7 +67,7 @@ public class DescargarPresupuestoCompraAction extends PortletAction {
                     || pdf[2] != 'D' || pdf[3] != 'F' || pdf[4] != '-') {
                 throw new IllegalStateException("El presupuesto no contiene un PDF valido.");
             }
-            presupuesto = PresupuestoCompraHelper.obtenerPresupuestoVisible(idCompra, idPresupuesto);
+            presupuesto = PresupuestoCompraHelper.obtenerPresupuestoVisible(idCompra, idPresupuesto, sitioHistorial);
             if (!DocumentoLibraryComprasHelper.coincideIdentidadAsociacionDocumento(presupuesto, entry)) {
                 throw new PrincipalException();
             }

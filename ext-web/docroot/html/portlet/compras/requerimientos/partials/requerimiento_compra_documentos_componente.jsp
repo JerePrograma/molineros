@@ -16,7 +16,7 @@ IDs o funciones JavaScript expuestos:
 Efectos secundarios:
     Sólo renderiza o incluye presentación; no ejecuta persistencia.
 --%>
-<c:if test="<%= puedePrepararCotizacionEmpresaAlta || (!esNuevo && req.puedeVerPresupuestos()) %>">
+<c:if test="<%= puedePrepararCotizacionEmpresaAlta || (!esNuevo && (req.puedeVerPresupuestos() || ar.com.ospim.compras.requerimientos.helper.ConfiguracionComprasHelper.puedeRegistrarOferta(user, req))) %>">
     <div id="<portlet:namespace />cotizaciones_empresa_panel"
          class="compras-seccion compras-seccion-adjuntos"
          <%= esNuevo && !req.esSectorSinCotizacionPrestador() ? "style=\"display:none;\"" : "" %>>
@@ -35,3 +35,5 @@ Efectos secundarios:
         </liferay-util:include>
     </div>
 </c:if>
+
+<%@ include file="requerimiento_compra_historial_ofertas.jspf" %>

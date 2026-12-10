@@ -33,13 +33,16 @@ public class ComprasReaperturaRpJdbcTest {
         }
         int puerto = Integer.parseInt(args[1]);
         if (puerto < 1 || puerto > 65535) throw new IllegalArgumentException("Puerto invalido.");
+        String url = "jdbc:postgresql://127.0.0.1:" + puerto + "/" + args[0];
+        // Inicializar el driver en este hilo antes de que c3p0 abra conexiones en paralelo.
+        java.sql.DriverManager.getDriver(url);
         Field campo = ConnectionHelper.class.getDeclaredField("datasource");
         campo.setAccessible(true);
         Object anterior = campo.get(null);
         pool = new ComboPooledDataSource();
         try {
             pool.setDriverClass("org.postgresql.Driver");
-            pool.setJdbcUrl("jdbc:postgresql://127.0.0.1:" + puerto + "/" + args[0]);
+            pool.setJdbcUrl(url);
             pool.setUser(System.getenv("PGUSER"));
             pool.setPassword(System.getenv("PGPASSWORD"));
             pool.setCheckoutTimeout(10000);
@@ -153,7 +156,11 @@ public class ComprasReaperturaRpJdbcTest {
         enlazar(3, token, 303);
         ejecutar("INSERT INTO compras.requerimiento_orden_compra(id_requerimiento,id_reclamo_prestacional) VALUES (3,303)");
         boolean fallo = false;
-        try { helper.borrarReclamoPrestacional(303, usuario); } catch (Exception esperada) { fallo = estadoSql(esperada,"P4001"); }
+        try { helper.borrarReclamoPrestacional(303, usuario); } catch (Exception esperada) {
+            fallo = estadoSql(esperada,"P4001");
+            exigir(esperada.getMessage().indexOf("RP 303") >= 0 && esperada.getMessage().indexOf("listado de OC") >= 0,
+                    "El bloqueo identifica el RP y donde Compras puede revisar la OC");
+        }
         exigir(fallo && relacion(3).isVinculado() && historial(3) == 0 && numero("SELECT count(*) "
                 + "FROM autorizaciones.reclamos_prestacionales WHERE id=303 AND baja_fecha IS NULL") == 1,
                 "OC impide baja, revierte RP, vinculo y archivo");
@@ -164,14 +171,26 @@ public class ComprasReaperturaRpJdbcTest {
         exigir(fallo && relacion(4).isBaja() && historial(4) == 0,
                 "La entrada de baja normal no recupera una baja historica");
         exigir(relacion(4).isBaja() && rechazaReserva(4, token(0)) && historial(4) == 0, "BAJA anterior no se libera por abrir o reservar");
-        ejecutar("SELECT compras.recuperar_baja_rp(4,404,'operador_fixture'::varchar)");
+        fallo = false;
+        try { helper.recuperarBajaAnterior(4, 404, 2, "operador_fixture"); }
+        catch (IllegalStateException esperada) { fallo = true; }
+        exigir(fallo && historial(4) == 0 && relacion(4).isBaja(), "Una vista previa desactualizada conserva la baja");
+        fallo = false;
+        try { helper.recuperarBajaAnterior(4, 707, 4, "operador_fixture"); }
+        catch (IllegalStateException esperada) { fallo = true; }
+        exigir(fallo && historial(4) == 0 && historial(7) == 0, "Un RP ajeno no permite reabrir el requerimiento");
+        helper.recuperarBajaAnterior(4, 404, 4, "operador_fixture");
         exigir(historial(4) == 1 && relacion(4) == null && numero("SELECT estado FROM compras.requerimiento "
                 + "WHERE id_requerimiento=4") == 2, "Recuperacion legacy individual identifica anteriores y audita");
         fallo = false;
-        try { ejecutar("SELECT compras.recuperar_baja_rp(5,505,'operador_fixture'::varchar)"); }
-        catch (Exception esperada) { fallo = estadoSql(esperada,"P4003"); }
+        try { helper.recuperarBajaAnterior(4, 404, 4, "operador_fixture"); }
+        catch (IllegalStateException esperada) { fallo = true; }
+        exigir(fallo && historial(4) == 1 && relacion(4) == null, "Repetir la recuperacion conserva un solo ciclo");
+        fallo = false;
+        try { helper.recuperarBajaAnterior(5, 505, 4, "operador_fixture"); }
+        catch (IllegalStateException esperada) { fallo = true; }
         exigir(fallo && relacion(5).isBaja() && historial(5) == 0, "BAJA con RP activo no mueve ni archiva");
-        ejecutar("SELECT compras.recuperar_baja_rp(7,707,'operador_fixture'::varchar)");
+        helper.recuperarBajaAnterior(7, 707, 2, "operador_fixture");
         exigir(historial(7) == 1 && relacion(7) == null, "BAJA ya en cotizacion sin adjudicado se recupera por ID");
         fallo = false;
         try { ejecutar("SELECT compras.recuperar_baja_rp(8,808,'operador_fixture'::varchar)"); }
@@ -200,7 +219,11 @@ public class ComprasReaperturaRpJdbcTest {
         enlazar(10,diez,1010);
         ejecutar("INSERT INTO public.liquidacion_reclamo_prestacional(id_reclamo_prestacional) VALUES (1010)");
         fallo = false;
-        try { helper.borrarReclamoPrestacional(1010,usuario); } catch (Exception esperada) { fallo = estadoSql(esperada,"P4004"); }
+        try { helper.borrarReclamoPrestacional(1010,usuario); } catch (Exception esperada) {
+            fallo = estadoSql(esperada,"P4004");
+            exigir(esperada.getMessage().indexOf("RP 1010") >= 0 && esperada.getMessage().indexOf("Liquidaciones") >= 0,
+                    "El rechazo contable indica el RP y el area que puede revisar la imputacion");
+        }
         exigir(fallo && relacion(10).isVinculado() && historial(10) == 0, "Liquidacion sin OC ni factura impide baja");
         ejecutar("INSERT INTO autorizaciones.reclamos_prestacionales_prestaciones(id,id_reclamo_prestacional) VALUES (8303,103)");
         ejecutar("INSERT INTO public.reintegro_farmacia_reclamo_prestacional(id_reclamos_prestacional_prestaciones) VALUES (8303)");

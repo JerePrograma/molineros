@@ -7,23 +7,36 @@
 private String valorComparativa(Map<String, String> entrada, String clave, Object valor) {
     return HtmlUtil.escape(valorComparativaCrudo(entrada, clave, valor));
 }
+private String condicionComparativa(Object valor, String unidad) {
+    String texto = RequerimientoCompraComparativaHelper.texto(valor);
+    return texto.length() == 0 ? "Sin informar" : HtmlUtil.escape(texto + unidad);
+}
 private String valorComparativaCrudo(Map<String, String> entrada, String clave, Object valor) {
     return entrada != null && entrada.containsKey(clave)
             ? RequerimientoCompraComparativaHelper.texto(entrada.get(clave)) : RequerimientoCompraComparativaHelper.texto(valor);
 }
 %>
 <%
+boolean rectificacionPopup = ar.com.ospim.compras.requerimientos.action.RectificacionCompraPopup.esPopup(renderRequest);
 RequerimientoCompra comparativaReq = (RequerimientoCompra) renderRequest.getAttribute("comparativaRequerimiento");
 List<RequerimientoCompraComparativa> comparativas =
         (List<RequerimientoCompraComparativa>) renderRequest.getAttribute("comparativas");
 Map<String, String> comparativaEntrada =
         (Map<String, String>) renderRequest.getAttribute("comparativaEntrada");
 boolean comparativaEditable = Boolean.TRUE.equals(renderRequest.getAttribute("comparativaEditable"));
+boolean comparativaOfertaRp = Boolean.TRUE.equals(renderRequest.getAttribute("comparativaOfertaRp"));
+List<RequerimientoCompraComparativa> ofertasPendientesRp =
+        (List<RequerimientoCompraComparativa>) renderRequest.getAttribute("comparativaOfertasPendientesRp");
+List<RequerimientoCompraComparativa> proveedoresRp =
+        (List<RequerimientoCompraComparativa>) renderRequest.getAttribute("comparativaProveedoresRp");
 boolean comparativaExiste = Boolean.TRUE.equals(renderRequest.getAttribute("comparativaExiste"));
 String comparativaError = (String) renderRequest.getAttribute("comparativaError");
 List<RequerimientoCompraComparativa> comparativaInconsistencias =
         (List<RequerimientoCompraComparativa>) renderRequest.getAttribute("comparativaInconsistencias");
 boolean comparativaPuedeReparar = Boolean.TRUE.equals(renderRequest.getAttribute("comparativaPuedeReparar"));
+boolean comparativaPdfDisponible = Boolean.TRUE.equals(renderRequest.getAttribute("comparativaPdfDisponible"));
+String comparativaAperturaToken = (String) renderRequest.getAttribute("comparativaAperturaToken");
+String comparativaRecuperacionError = (String) renderRequest.getAttribute("comparativaRecuperacionError");
 String comparativaArchivoActual = (String) renderRequest.getAttribute("comparativaArchivoActual");
 Map<String, List<String>> comparativaOpciones = null;
 boolean comparativaOpcionesDisponibles = true;
@@ -36,6 +49,20 @@ if (comparativaEditable) {
     }
 }
 %>
+<div id="<portlet:namespace /><%= comparativaEditable && !comparativaOfertaRp ? "comparativaPrestadorContenido" : "comparativaContenido" %>">
+<% boolean vistaRectificacionPopup = Boolean.TRUE.equals(renderRequest.getAttribute("vistaRectificacionRenglon"))
+        || Boolean.TRUE.equals(renderRequest.getAttribute("vistaCambioAdjudicado"));
+if (vistaRectificacionPopup) {
+    request.setAttribute("compras.rectificacion.operacion", Boolean.TRUE.equals(renderRequest.getAttribute("vistaRectificacionRenglon")) ? "PRODUCTOS" : "ADJUDICACION"); %>
+<%@ include file="/html/portlet/compras/requerimientos/partials/requerimiento_compra_rectificacion_cabecera.jspf" %>
+<% } %>
+<% if (vistaRectificacionPopup && comparativaReq == null) { %>
+<div class="portlet-msg-error"><%= HtmlUtil.escape(comparativaError == null ? "No se pudo consultar el requerimiento." : comparativaError) %></div>
+<% } else if (Boolean.TRUE.equals(renderRequest.getAttribute("vistaRectificacionRenglon"))) { %>
+<%@ include file="/html/portlet/compras/requerimientos/partials/requerimiento_compra_rectificar_renglon.jspf" %>
+<% } else if (Boolean.TRUE.equals(renderRequest.getAttribute("vistaCambioAdjudicado"))) { %>
+<%@ include file="/html/portlet/compras/requerimientos/partials/requerimiento_compra_cambio_adjudicado.jspf" %>
+<% } else { %>
 <style type="text/css">
     .compras-comparativa-campos > tbody > tr > td {
         padding: 6px 8px 6px 0;
@@ -52,15 +79,67 @@ if (comparativaEditable) {
         margin: 0;
     }
 </style>
-<div id="<portlet:namespace /><%= comparativaEditable ? "comparativaPrestadorContenido" : "comparativaContenido" %>">
 <% if (comparativaError != null) { %>
     <div class="portlet-msg-error"><%= HtmlUtil.escape(comparativaError) %></div>
 <% } %>
 <% if (Boolean.TRUE.equals(renderRequest.getAttribute("comparativaGuardada"))) { %>
     <div class="portlet-msg-success">Comparativa guardada.</div>
 <% } %>
+<% if (Boolean.TRUE.equals(renderRequest.getAttribute("comparativaOfertaGuardada"))) { %>
+    <div class="portlet-msg-success compras-oferta-guardada" role="status">Presupuesto guardado.</div>
+<% } %>
 <% if (renderRequest.getAttribute("comparativaReparada") != null) { %>
     <div class="portlet-msg-success">Comparativa corregida. Renglones retirados: <%= HtmlUtil.escape(String.valueOf(renderRequest.getAttribute("comparativaReparada"))) %>.</div>
+<% } %>
+<% if (Boolean.TRUE.equals(renderRequest.getAttribute("comparativaDocumentoRecuperado"))) { %>
+    <div class="portlet-msg-success">Comparativa disponible en el requerimiento y en el RP.</div>
+<% } %>
+<% if (!comparativaEditable && comparativaRecuperacionError != null) { %>
+    <div class="portlet-msg-info"><%= HtmlUtil.escape(comparativaRecuperacionError) %></div>
+<% } %>
+<% if (!comparativaEditable && comparativaAperturaToken != null && comparativaReq != null) {
+    LiferayPortletURL abrirComparativaURL = (LiferayPortletURL) renderResponse.createActionURL();
+    abrirComparativaURL.setEscapeXml(false);
+    abrirComparativaURL.setWindowState(LiferayWindowState.EXCLUSIVE);
+    abrirComparativaURL.setParameter("struts_action", "/compras/comparativa");
+%>
+    <form id="<portlet:namespace />abrirComparativaForm" action="<%= HtmlUtil.escape(abrirComparativaURL.toString()) %>" method="post">
+        <input type="hidden" name="<portlet:namespace />cmd" value="ABRIR_COMPARATIVA" />
+        <input type="hidden" name="<portlet:namespace />id_requerimiento_compra" value="<%= comparativaReq.getIdRequerimientoCompra() %>" />
+        <input type="hidden" name="<portlet:namespace />comparativa_rp" value="<%= (Integer) renderRequest.getAttribute("comparativaRpDocumental") %>" />
+        <input type="hidden" name="<portlet:namespace />compras_save_token" value="<%= HtmlUtil.escape(comparativaAperturaToken) %>" />
+        <noscript><input type="submit" value="Ver Comparativa" /></noscript>
+    </form>
+<% } %>
+<% if (comparativaReq != null && proveedoresRp != null && !proveedoresRp.isEmpty()) { %>
+    <fieldset class="block-labels">
+        <legend>Carga de presupuestos</legend>
+        <label for="<portlet:namespace />proveedorPresupuestoRp">Proveedor</label>
+        <select id="<portlet:namespace />proveedorPresupuestoRp" class="compras-proveedor-oferta">
+            <option value="">Seleccione el proveedor</option>
+            <% for (RequerimientoCompraComparativa proveedorRp : proveedoresRp) {
+                LiferayPortletURL editarOfertaRpURL = (LiferayPortletURL) renderResponse.createRenderURL();
+                editarOfertaRpURL.setEscapeXml(false);
+                editarOfertaRpURL.setWindowState(LiferayWindowState.EXCLUSIVE);
+                editarOfertaRpURL.setParameter("struts_action", "/compras/comparativa");
+                editarOfertaRpURL.setParameter("comparativa_oferta_rp", "1");
+                editarOfertaRpURL.setParameter("id_requerimiento_compra", String.valueOf(comparativaReq.getIdRequerimientoCompra()));
+                editarOfertaRpURL.setParameter("id_prestador", String.valueOf(proveedorRp.getIdPrestador()));
+                editarOfertaRpURL.setParameter("comparativa_rp", String.valueOf(renderRequest.getAttribute("comparativaRpDocumental")));
+                boolean pendiente = proveedorRp.getDetalles().isEmpty();
+                for (RequerimientoCompraComparativaDetalle detalle : proveedorRp.getDetalles()) {
+                    if (detalle.getIdDetalle() <= 0 || (detalle.getCantidad() == null) != (detalle.getImporteUnitario() == null)) {
+                        pendiente = true;
+                        break;
+                    }
+                }
+                boolean proveedorActual = comparativaOfertaRp && comparativas != null && comparativas.size() == 1
+                        && comparativas.get(0).getIdPrestador() == proveedorRp.getIdPrestador();
+            %>
+            <option value="<%= HtmlUtil.escape(editarOfertaRpURL.toString()) %>" <%= proveedorActual ? "selected=\"selected\"" : "" %>><%= HtmlUtil.escape(proveedorRp.getPrestador()) %><%= pendiente ? " (pendiente)" : "" %></option>
+            <% } %>
+        </select>
+    </fieldset>
 <% } %>
 <% if (comparativaPuedeReparar && comparativaReq != null && comparativaInconsistencias != null && !comparativaInconsistencias.isEmpty()) { %>
     <input type="button" value="Revisar prestaciones retiradas"
@@ -105,11 +184,39 @@ if (comparativaEditable) {
 <% if (comparativaReq != null && comparativas != null && (!comparativaEditable || comparativaOpcionesDisponibles)) { %>
     <% if (!comparativaEditable) { %>
     <h3>Comparativa del requerimiento <%= comparativaReq.getIdRequerimientoCompra() %></h3>
-        <% if (!comparativaExiste) { %>
+        <% if (!comparativaExiste && !comparativaPdfDisponible && comparativaAperturaToken == null
+                && comparativaRecuperacionError == null && comparativaError == null
+                && (ofertasPendientesRp == null || ofertasPendientesRp.isEmpty())) { %>
         <div class="portlet-msg-info">Todavía no hay datos de comparativa guardados.</div>
         <% } %>
     <% } %>
-        <% if (comparativaEditable) { %>
+        <% if (comparativaOfertaRp && comparativas.size() == 1) {
+            LiferayPortletURL guardarOfertaRpURL = (LiferayPortletURL) renderResponse.createActionURL();
+            guardarOfertaRpURL.setEscapeXml(false);
+            guardarOfertaRpURL.setWindowState(LiferayWindowState.EXCLUSIVE);
+            guardarOfertaRpURL.setParameter("struts_action", "/compras/comparativa");
+            guardarOfertaRpURL.setParameter("cmd", "GUARDAR_OFERTA_RP");
+        %>
+        <form class="compras-oferta-rp" action="<%= HtmlUtil.escape(guardarOfertaRpURL.toString()) %>" method="post" enctype="multipart/form-data">
+            <input type="hidden" name="<portlet:namespace />cmd" value="GUARDAR_OFERTA_RP" />
+            <input type="hidden" name="<portlet:namespace />id_requerimiento_compra" value="<%= comparativaReq.getIdRequerimientoCompra() %>" />
+            <input type="hidden" name="<portlet:namespace />id_prestador" value="<%= comparativas.get(0).getIdPrestador() %>" />
+            <input type="hidden" name="<portlet:namespace />comparativa_rp" value="<%= (Integer) renderRequest.getAttribute("comparativaRpDocumental") %>" />
+            <input type="hidden" name="<portlet:namespace />comparativa_huella_documental" value="<%= HtmlUtil.escape((String) renderRequest.getAttribute("comparativaHuellaDocumental")) %>" />
+            <input type="hidden" name="<portlet:namespace />compras_save_token" value="<%= HtmlUtil.escape((String) renderRequest.getAttribute("comparativaOfertaRpToken")) %>" />
+            <% String presupuestoOfertaRpURL = (String) renderRequest.getAttribute("comparativaPresupuestoUrl"); %>
+            <fieldset class="block-labels">
+                <legend>Presupuesto en PDF</legend>
+                <% if (presupuestoOfertaRpURL != null) { %>
+                    <a href="<%= HtmlUtil.escape(presupuestoOfertaRpURL) %>" target="_blank" rel="noopener noreferrer">Ver PDF actual</a>
+                <% } %>
+                <label for="<portlet:namespace />archivoPresupuestoRp"><%= presupuestoOfertaRpURL == null ? "Adjuntar PDF" : "Cambiar PDF (opcional)" %></label>
+                <input type="file" id="<portlet:namespace />archivoPresupuestoRp" name="<portlet:namespace />presupuesto_archivo"
+                       accept="application/pdf,.pdf" <%= presupuestoOfertaRpURL == null ? "required=\"required\"" : "" %> />
+            </fieldset>
+        <% } else if (comparativaEditable && !comparativaOfertaRp) { %>
+            <input type="hidden" name="<portlet:namespace />revision_oferta"
+                   value="<%= HtmlUtil.escape((String)renderRequest.getAttribute("comparativaRevisionOferta")) %>" />
             <input type="hidden" id="<portlet:namespace />comparativaTieneArchivo"
                    value="<%= comparativaArchivoActual != null %>" />
         <% } %>
@@ -132,9 +239,13 @@ if (comparativaEditable) {
             <% } %>
             <table class="lfr-table compras-comparativa-campos" width="100%">
                 <tr>
-                    <td class="compras-celda-label"><label for="<portlet:namespace />fechaDia<%= sufijoComparativa %>">Fecha presupuesto</label></td>
+                    <td class="compras-celda-label"><label for="<portlet:namespace /><%= comparativaOfertaRp ? "fecha" : "fechaDia" %><%= sufijoComparativa %>">Fecha presupuesto</label></td>
                     <td class="compras-celda-control">
-                        <% if (comparativaEditable) {
+                        <% if (comparativaOfertaRp) { %>
+                        <input type="text" id="<portlet:namespace />fecha<%= sufijoComparativa %>" name="<portlet:namespace />fecha<%= sufijoComparativa %>"
+                               size="10" maxlength="10" placeholder="dd/mm/aaaa" title="Fecha del presupuesto (dd/mm/aaaa)"
+                               value="<%= valorComparativa(comparativaEntrada, "fecha" + sufijoComparativa, comparativa.getFechaPresupuesto()) %>" />
+                        <% } else if (comparativaEditable) {
                             String valorFechaComparativa = valorComparativa(comparativaEntrada,
                                     "fecha" + sufijoComparativa, comparativa.getFechaPresupuesto());
                             SimpleDateFormat formatoFechaComparativa = new SimpleDateFormat("dd/MM/yyyy");
@@ -168,39 +279,40 @@ if (comparativaEditable) {
                                 yearRangeEnd="<%= Calendar.getInstance().get(Calendar.YEAR) %>"
                                 firstDayOfWeek="<%= calendarioFechaComparativa.getFirstDayOfWeek() - 1 %>" />
                         </span>
-                        <% } else { %><%= valorComparativa(null, "", comparativa.getFechaPresupuesto()) %><% } %>
+                        <% } else { %><%= condicionComparativa(comparativa.getFechaPresupuesto(), "") %><% } %>
                     </td>
                     <td class="compras-celda-label"><label for="<portlet:namespace />pago<%= sufijoComparativa %>">Forma de pago</label></td>
                     <td class="compras-celda-control">
                         <% if (comparativaEditable) { %>
                         <select id="<portlet:namespace />pago<%= sufijoComparativa %>" name="<portlet:namespace />pago<%= sufijoComparativa %>">
+                            <% if (comparativaOfertaRp) { %><option value="">No informada</option><% } %>
                             <% for (String opcion : comparativaOpciones.get("PAGO")) { %>
                             <option value="<%= HtmlUtil.escape(opcion) %>" <%= opcion.equals(valorComparativaCrudo(comparativaEntrada, "pago" + sufijoComparativa, comparativa.getFormaPago())) ? "selected=\"selected\"" : "" %>><%= HtmlUtil.escape(opcion) %> días</option>
                             <% } %>
                         </select>
-                        <% } else { %><%= valorComparativa(null, "", comparativa.getFormaPago()) %> días<% } %>
+                        <% } else { %><%= condicionComparativa(comparativa.getFormaPago(), " días") %><% } %>
                     </td>
                     <td class="compras-celda-label"><label for="<portlet:namespace />plazo<%= sufijoComparativa %>">Plazo de entrega</label></td>
                     <td class="compras-celda-control">
                         <% if (comparativaEditable) { %>
                         <select id="<portlet:namespace />plazo<%= sufijoComparativa %>" name="<portlet:namespace />plazo<%= sufijoComparativa %>">
-                            <option value=""></option>
+                            <option value=""><%= comparativaOfertaRp ? "No informado" : "" %></option>
                             <% for (String opcion : comparativaOpciones.get("PLAZO")) { %>
                             <option value="<%= HtmlUtil.escape(opcion) %>" <%= opcion.equals(valorComparativaCrudo(comparativaEntrada, "plazo" + sufijoComparativa, comparativa.getPlazoEntrega())) ? "selected=\"selected\"" : "" %>><%= HtmlUtil.escape(opcion) %></option>
                             <% } %>
                         </select>
-                        <% } else { %><%= valorComparativa(null, "", comparativa.getPlazoEntrega()) %><% } %>
+                        <% } else { %><%= condicionComparativa(comparativa.getPlazoEntrega(), "") %><% } %>
                     </td>
                     <td class="compras-celda-label"><label for="<portlet:namespace />validez<%= sufijoComparativa %>">Validez (horas)</label></td>
                     <td class="compras-celda-control">
                         <% if (comparativaEditable) { %>
                         <select id="<portlet:namespace />validez<%= sufijoComparativa %>" name="<portlet:namespace />validez<%= sufijoComparativa %>">
-                            <option value=""></option>
+                            <option value=""><%= comparativaOfertaRp ? "No informada" : "" %></option>
                             <% for (String opcion : comparativaOpciones.get("VALIDEZ")) { %>
                             <option value="<%= HtmlUtil.escape(opcion) %>" <%= opcion.equals(valorComparativaCrudo(comparativaEntrada, "validez" + sufijoComparativa, comparativa.getValidezPresupuesto())) ? "selected=\"selected\"" : "" %>><%= HtmlUtil.escape(opcion) %></option>
                             <% } %>
                         </select>
-                        <% } else { %><%= valorComparativa(null, "", comparativa.getValidezPresupuesto()) %><% } %>
+                        <% } else { %><%= condicionComparativa(comparativa.getValidezPresupuesto(), "") %><% } %>
                     </td>
                 </tr>
                 <tr>
@@ -208,32 +320,32 @@ if (comparativaEditable) {
                     <td class="compras-celda-control">
                         <% if (comparativaEditable) { %>
                         <select id="<portlet:namespace />envio<%= sufijoComparativa %>" name="<portlet:namespace />envio<%= sufijoComparativa %>">
-                            <option value=""></option>
+                            <option value=""><%= comparativaOfertaRp ? "No informado" : "" %></option>
                             <% for (String opcion : comparativaOpciones.get("ENVIO")) { %>
                             <option value="<%= HtmlUtil.escape(opcion) %>" <%= opcion.equals(valorComparativaCrudo(comparativaEntrada, "envio" + sufijoComparativa, comparativa.getEnvio())) ? "selected=\"selected\"" : "" %>><%= HtmlUtil.escape(opcion) %></option>
                             <% } %>
                         </select>
-                        <% } else { %><%= valorComparativa(null, "", comparativa.getEnvio()) %><% } %>
+                        <% } else { %><%= condicionComparativa(comparativa.getEnvio(), "") %><% } %>
                     </td>
                     <td class="compras-celda-label"><label for="<portlet:namespace />iva<%= sufijoComparativa %>">IVA (importe)</label></td>
                     <td class="compras-celda-control">
                         <% if (comparativaEditable) { %>
                         <input type="text" id="<portlet:namespace />iva<%= sufijoComparativa %>" name="<portlet:namespace />iva<%= sufijoComparativa %>"
                                size="16" maxlength="20" value="<%= valorComparativa(comparativaEntrada, "iva" + sufijoComparativa, comparativa.getIva()) %>" />
-                        <% } else { %><%= valorComparativa(null, "", comparativa.getIva()) %><% } %>
+                        <% } else { %><%= condicionComparativa(comparativa.getIva(), "") %><% } %>
                     </td>
                     <td class="compras-celda-label"><label for="<portlet:namespace />iibb<%= sufijoComparativa %>">IIBB (importe)</label></td>
                     <td class="compras-celda-control">
                         <% if (comparativaEditable) { %>
                         <input type="text" id="<portlet:namespace />iibb<%= sufijoComparativa %>" name="<portlet:namespace />iibb<%= sufijoComparativa %>"
                                size="16" maxlength="20" value="<%= valorComparativa(comparativaEntrada, "iibb" + sufijoComparativa, comparativa.getIibb()) %>" />
-                        <% } else { %><%= valorComparativa(null, "", comparativa.getIibb()) %><% } %>
+                        <% } else { %><%= condicionComparativa(comparativa.getIibb(), "") %><% } %>
                     </td>
                     <td colspan="2"></td>
                 </tr>
             </table>
             <table class="lfr-table" width="100%">
-                <thead><tr><th>Código</th><th>Prestación</th><th>Cantidad cotizada</th><th>Importe unitario neto</th>
+                <thead><tr><th>Código</th><th>Prestación</th><% if (comparativaOfertaRp) { %><th>Cotizaci&oacute;n</th><% } %><th>Cantidad cotizada</th><th>Importe unitario neto</th>
                     <% if (!comparativaEditable) { %><th>Subtotal</th><% } %>
                 </tr></thead>
                 <tbody>
@@ -243,6 +355,29 @@ if (comparativaEditable) {
                     <tr>
                         <td><%= HtmlUtil.escape(detalleComparativa.getCodigo()) %></td>
                         <td><%= HtmlUtil.escape(detalleComparativa.getPrestacion()) %></td>
+                        <% if (comparativaOfertaRp) {
+                            String estadoGuardado = "";
+                            if (detalleComparativa.getIdDetalle() > 0) {
+                                if (detalleComparativa.getCantidad() != null && detalleComparativa.getImporteUnitario() != null) {
+                                    estadoGuardado = "COTIZADO";
+                                } else if (detalleComparativa.getCantidad() == null && detalleComparativa.getImporteUnitario() == null) {
+                                    estadoGuardado = "NO_COTIZADO";
+                                }
+                            }
+                            String estadoOferta = valorComparativaCrudo(comparativaEntrada, "estado" + claveComparativa, estadoGuardado);
+                        %>
+                        <td>
+                            <select class="compras-estado-oferta" name="<portlet:namespace />estado<%= claveComparativa %>" required="required"
+                                    title="Cotizaci&oacute;n de <%= HtmlUtil.escape(detalleComparativa.getCodigo()) %>">
+                                <option value="">Seleccione</option>
+                                <option value="COTIZADO" <%= "COTIZADO".equals(estadoOferta) ? "selected='selected'" : "" %>>Cotizado</option>
+                                <option value="NO_COTIZADO" <%= "NO_COTIZADO".equals(estadoOferta) ? "selected='selected'" : "" %>>No cotizado</option>
+                            </select>
+                        </td>
+                        <% } %>
+                        <% if (!comparativaEditable && detalleComparativa.getCantidad() == null && detalleComparativa.getImporteUnitario() == null) { %>
+                        <td colspan="3"><%= detalleComparativa.getIdDetalle() > 0 ? "No cotizado" : "Sin completar" %></td>
+                        <% } else { %>
                         <td>
                             <% if (comparativaEditable) { %>
                             <input type="text" name="<portlet:namespace />cantidad<%= claveComparativa %>" size="9" maxlength="11"
@@ -258,6 +393,7 @@ if (comparativaEditable) {
                             <% } else { %><%= valorComparativa(null, "", detalleComparativa.getImporteUnitario()) %><% } %>
                         </td>
                         <% if (!comparativaEditable) { %><td><%= valorComparativa(null, "", detalleComparativa.getSubtotal()) %></td><% } %>
+                        <% } %>
                     </tr>
                 <% } %>
                 </tbody>
@@ -266,7 +402,7 @@ if (comparativaEditable) {
                 <p style="text-align:right;color:red;">Total: <span
                         id="<portlet:namespace />totalPresupuesto<%= sufijoComparativa %>"
                         class="comparativa-total-presupuesto" data-sufijo="<%= sufijoComparativa %>">0,00</span></p>
-            <% } else { %>
+            <% } else if (!comparativaEditable) { %>
                 <p><strong>Neto:</strong> <%= valorComparativa(null, "", comparativa.getNeto()) %>
                    &nbsp; <strong><%= comparativa.getIncompleto() ? "Total parcial" : "Total" %>:</strong>
                    <%= valorComparativa(null, "", comparativa.getTotal()) %></p>
@@ -277,7 +413,13 @@ if (comparativaEditable) {
         </fieldset>
         <% } %>
         </div>
-        <% if (comparativaEditable) { %>
+        <% if (comparativaOfertaRp && comparativas.size() == 1) { %>
+            <div style="text-align:right;">
+                <input type="submit" value="Guardar" />
+                <input type="button" class="compras-volver-comparativa" value="Volver a la comparativa" />
+            </div>
+        </form>
+        <% } else if (comparativaEditable && !comparativaOfertaRp) { %>
             <div style="text-align:right;">
                 <input type="button" id="<portlet:namespace />guardarComparativaBoton" value="Guardar"
                        onclick="return <portlet:namespace />uploadPresupuestoRequerimientoCompra();" />
@@ -285,14 +427,25 @@ if (comparativaEditable) {
                        onclick="return <portlet:namespace />limpiarPresupuestoComparativa();" />
             </div>
         <% } %>
-        <% if (comparativaExiste && !comparativaEditable) { %>
-            <input type="button" value="Ver Comparativa" title="Ver el PDF en otra ventana"
-                   onclick="window.open('/pdfservlet/?accion=comparativaCompra&amp;id_requerimiento=<%= comparativaReq.getIdRequerimientoCompra() %>&amp;visualizar=true', '_blank', 'noopener,noreferrer');" />
-            <input type="button" value="Descargar Comparativa"
-                   onclick="window.open('/pdfservlet/?accion=comparativaCompra&amp;id_requerimiento=<%= comparativaReq.getIdRequerimientoCompra() %>');" />
+        <% if (comparativaPdfDisponible && !comparativaEditable && comparativaError == null) {
+            boolean rectificada = Boolean.TRUE.equals(renderRequest.getAttribute("comparativaRectificada")); %>
+            <% if (!rectificada || Boolean.TRUE.equals(renderRequest.getAttribute("comparativaPuedeVerArchivo"))) { %>
+            <form action="/pdfservlet/" method="get" target="_blank" rel="noopener noreferrer" style="display:inline;">
+                <input type="hidden" name="accion" value="comparativaCompra" />
+                <input type="hidden" name="id_requerimiento" value="<%= comparativaReq.getIdRequerimientoCompra() %>" />
+                <input type="hidden" name="visualizar" value="true" />
+                <% if (rectificada) { %><input type="hidden" name="archivada" value="true" /><% } %>
+                <input type="submit" value="<%= rectificada ? "Ver comparativa archivada del RP" : "Ver Comparativa" %>" title="Ver el PDF en otra ventana" />
+            </form>
+            <% } %>
+            <form action="/pdfservlet/" method="get" style="display:inline;">
+                <input type="hidden" name="accion" value="comparativaCompra" />
+                <input type="hidden" name="id_requerimiento" value="<%= comparativaReq.getIdRequerimientoCompra() %>" />
+                <input type="submit" value="<%= rectificada ? "Descargar comparativa vigente" : "Descargar Comparativa" %>" />
+            </form>
         <% } %>
 <% } %>
-<% if (comparativaEditable) { %>
+<% if (comparativaEditable && !comparativaOfertaRp) { %>
 <script type="text/javascript">
 function <portlet:namespace />actualizarFechaComparativa() {
     var valido = true;
@@ -317,27 +470,9 @@ function <portlet:namespace />actualizarFechaComparativa() {
     });
     return valido;
 }
+<%@ include file="/html/portlet/compras/requerimientos/partials/requerimiento_compra_total_presupuesto.jspf" %>
 function <portlet:namespace />actualizarTotalPresupuesto() {
-    var contenido = jQuery('#<portlet:namespace />comparativaPrestadorContenido');
-    contenido.find('.comparativa-total-presupuesto').each(function() {
-        var sufijo = jQuery(this).attr('data-sufijo');
-        var total = 0;
-        contenido.find('input[name^="<portlet:namespace />cantidad' + sufijo + '_"]').each(function() {
-            var clave = this.name.substring('<portlet:namespace />cantidad'.length);
-            var cantidad = Number(jQuery.trim(jQuery(this).val()));
-            var importe = Number(jQuery.trim(contenido.find(
-                    'input[name="<portlet:namespace />importe' + clave + '"]').val()).replace(',', '.'));
-            total += cantidad * Math.round(importe * 100);
-        });
-        var iva = Number(jQuery.trim(contenido.find(
-                '#<portlet:namespace />iva' + sufijo).val()).replace(',', '.'));
-        var iibb = Number(jQuery.trim(contenido.find(
-                '#<portlet:namespace />iibb' + sufijo).val()).replace(',', '.'));
-        total += Math.round(iva * 100) + Math.round(iibb * 100);
-        jQuery(this).text(isFinite(total)
-                ? (total / 100).toFixed(2).replace('.', ',').replace(/\B(?=(\d{3})+(?!\d))/g, '.')
-                : '--');
-    });
+    <portlet:namespace />calcularTotalPresupuesto(jQuery('#<portlet:namespace />comparativaPrestadorContenido'));
 }
 
 jQuery(function() {
@@ -349,4 +484,6 @@ jQuery(function() {
 });
 </script>
 <% } %>
+<% } %>
+<% if (vistaRectificacionPopup) { %></div><% } %>
 </div>

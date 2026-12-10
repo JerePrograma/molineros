@@ -198,6 +198,21 @@ public class RequerimientoCompraOrdenAction extends PortletAction {
                     && (idSolicitado <= 0 || idSolicitado != orden.getIdOrdenCompra())) {
                 throw new IllegalArgumentException("La Orden de Compra seleccionada ya no esta disponible. Actualice la busqueda.");
             }
+            if (!nueva) {
+                try {
+                    Estado estadoCorreo = obtenerCorreoHelper().consultar(idRequerimiento, orden.getIdOrdenCompra());
+                    if (estadoCorreo == null) {
+                        request.setAttribute("ordenCompraError",
+                                "La Orden de Compra seleccionada ya no esta disponible. Actualice la busqueda.");
+                        return mapping.findForward(FORWARD);
+                    }
+                    request.setAttribute("ordenEstadoCorreo", estadoCorreo.getEstado());
+                    request.setAttribute("ordenFechaEmailProveedor", estadoCorreo.getFechaEmailProveedor());
+                } catch (Exception e) {
+                    _log.error("No se pudo consultar el estado del correo de la OC " + orden.getIdOrdenCompra(), e);
+                    request.setAttribute("ordenCorreoNoDisponible", Boolean.TRUE);
+                }
+            }
             if ("editar".equals(accionOrden) || confirmarBaja) {
                 if (nueva || idSolicitado != orden.getIdOrdenCompra()
                         || !orden.getRequerimiento().isOrdenCompra()) {
@@ -227,19 +242,6 @@ public class RequerimientoCompraOrdenAction extends PortletAction {
                 request.setAttribute("ordenSuministro", obtenerHelper().cargarSuministro(orden));
             }
             if (!nueva) {
-                try {
-                    Estado estadoCorreo = obtenerCorreoHelper().consultar(idRequerimiento, orden.getIdOrdenCompra());
-                    if (estadoCorreo == null) {
-                        request.setAttribute("ordenCompraError",
-                                "La Orden de Compra seleccionada ya no esta disponible. Actualice la busqueda.");
-                        return mapping.findForward(FORWARD);
-                    }
-                    request.setAttribute("ordenEstadoCorreo", estadoCorreo.getEstado());
-                    request.setAttribute("ordenFechaEmailProveedor", estadoCorreo.getFechaEmailProveedor());
-                } catch (Exception e) {
-                    _log.error("No se pudo consultar el estado del correo de la OC " + orden.getIdOrdenCompra(), e);
-                    request.setAttribute("ordenCorreoNoDisponible", Boolean.TRUE);
-                }
                 boolean diferida = !"1".equals(ParamUtil.getString(request, "contabilidad"));
                 RequerimientoCompraOrdenSeguimientoHelper seguimiento = obtenerSeguimientoHelper();
                 request.setAttribute("ordenSeguimiento", diferida ? seguimiento.cargarBase(orden) : seguimiento.cargar(orden));
