@@ -34,6 +34,11 @@ public class RequerimientoCompraOrdenSeguimientoServiceUtil {
                 String usuario) throws Exception {
             return tx.actualizarDescripcionOrden(idOrden, idDetalle, descripcion, usuario);
         }
+        public int actualizarDatosEntrega(RequerimientoCompraOrden orden, java.util.Date fecha,
+                String lugar, String usuario) throws Exception {
+            return tx.actualizarDatosEntrega(orden, fecha, lugar, usuario);
+        }
+
         public int actualizarFechaEntrega(RequerimientoCompraOrden orden, java.util.Date fecha,
                 String usuario) throws Exception {
             return tx.actualizarFechaEntrega(orden, fecha, usuario);

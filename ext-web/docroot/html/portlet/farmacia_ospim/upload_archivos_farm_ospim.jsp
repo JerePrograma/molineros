@@ -27,7 +27,12 @@
 <liferay-ui:error key="error-farmacias-admifarm-nombre" message="El archivo debe llamarse 526_Ospim_General.xlsx."/>
 <liferay-ui:error key="error-farmacias-admifarm-procesamiento" message="Ocurrió un error al importar las Farmacias Admifarm."/>
 <liferay-ui:error key="error-farmacias-admifarm-consulta" message="No se pudo consultar el historial de importaciones."/>
-    
+
+<liferay-ui:error key="error-farmacias-monotributo-archivo" message="Debe seleccionar un archivo."/>
+<liferay-ui:error key="error-farmacias-monotributo-formato" message="El archivo informado no tiene el formato requerido."/>
+<liferay-ui:error key="error-farmacias-monotributo-nombre" message="El archivo debe llamarse 501_monotributo.xlsx."/>
+<liferay-ui:error key="error-farmacias-monotributo-procesamiento" message="Ocurrió un error al importar las Farmacias Monotributo."/>
+        
 <c:choose>
 	<c:when
 		test='<%= SessionMessages.contains(renderRequest, "request_processed") %>'>
@@ -57,6 +62,11 @@
         <liferay-ui:success key="farmacias-admifarm-importadas" message="Las Farmacias Admifarm fueron importadas correctamente."/>
     </c:when>
 </c:choose>
+<c:choose>
+    <c:when test='<%= SessionMessages.contains(renderRequest, "farmacias-monotributo-importadas") %>'>
+        <liferay-ui:success key="farmacias-monotributo-importadas" message="Las Farmacias Monotributo fueron importadas correctamente."/>
+    </c:when>
+</c:choose>
 <%
 
 Calendar fechaDesde = CalendarFactoryUtil.getCalendar();
@@ -66,7 +76,7 @@ String portlet_name=null;
 portlet_name="farmaciaospim";	
 List<String> errores = (List<String>)request.getAttribute("errores");
 //String opcionSeleccionada = "0";
-String opcionSeleccionada = ParamUtil.getString(renderRequest, "tipoImportacion", "1");
+String opcionSeleccionada = ParamUtil.getString(renderRequest, "tipoImportacion", "2");
 if (SessionMessages.contains(renderRequest, "sel_proceso_archivo")) {
     opcionSeleccionada = "1"; // desglose compañía farmacia
 } else if (SessionMessages.contains(renderRequest, "sel_proceso_admifarm")) {
@@ -75,42 +85,84 @@ if (SessionMessages.contains(renderRequest, "sel_proceso_archivo")) {
 	opcionSeleccionada = "3"; // admifarm general
 } else if (SessionMessages.contains(renderRequest, "sel_proceso_farmacias")) {
     opcionSeleccionada = "4";
+} else if (SessionMessages.contains(renderRequest, "sel_proceso_farmacias_mono")) {
+    opcionSeleccionada = "5";
 }
 
 List<Prestador> list = TraeListasServiceUtil.getPrestodresInexistentesMedicacionEspecial();
 %> 
 
-<table align="center">
-<tr>
-<%-- 
-<td >
-<input type="radio" name="<portlet:namespace />importacion_tipo"  id="medespecial" onclick = "abrirDiv(0);" value="true" checked="checked"> Archivo Medicación Especial (Alto Costo) &nbsp;
-</td>
---%>
-<td >
-<input type="radio" name="<portlet:namespace />importacion_tipo" id="desgloseradio" onclick = "abrirDiv(1);" value="true"> Archivo Compañía Farmacia
-</td>
+<table align="center" style="width: 100%; margin-bottom: 15px;">
+    <tr>
+        <td style="vertical-align: top; width: 70%;">
 
-<td>
-<input type="radio" name="<portlet:namespace />importacion_tipo" id="admifarmradio" onclick="abrirDiv(2);" value="false"> Archivo Admifarm Monotributo
-</td>
+            <div style="margin-bottom: 4px;">
+                <input type="radio"
+                       name="<portlet:namespace />importacion_tipo"
+                       id="desgloseradio"
+                       onclick="abrirDiv(1);"
+                       value="true" />
+                <label for="desgloseradio">Consumo Compañía Farmacia</label>
+            </div>
 
-<td>
-<input type="radio" name="<portlet:namespace />importacion_tipo" id="generalradio" onclick="abrirDiv(3);" value="false"> Archivo Admifarm General Ospim
-</td>
+            <div style="margin-bottom: 4px;">
+                <input type="radio"
+                       name="<portlet:namespace />importacion_tipo"
+                       id="admifarmradio"
+                       onclick="abrirDiv(2);"
+                       value="false" />
+                <label for="admifarmradio">Consumo Admifarm Monotributo</label>
+            </div>
 
-<td>
-<input type="radio" name="<portlet:namespace />importacion_tipo" id="farmaciashabilitadasradio" onclick="abrirDiv(4);" value="false"> Archivo Farmacias Operativas
-</td>
+            <div style="margin-bottom: 4px;">
+                <input type="radio"
+                       name="<portlet:namespace />importacion_tipo"
+                       id="generalradio"
+                       onclick="abrirDiv(3);"
+                       value="false" />
+                <label for="generalradio">Consumo Admifarm Ospim General</label>
+            </div>
 
-<td colspan="4">&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;</td>
-<td>
-<%if(!list.isEmpty()){ %>
-   <a href="#" onclick="javascript:<portlet:namespace />prestadoresInexistentes()">Prestadores Inexistentes</a>&nbsp;
-   <a href="javascript:void(0)" onclick="help(event, 'helpPrestadoresInexistentes')"><img style="height: 16px; width: 16px" src="/html/themes/classic/images/arrows/02_x.png" title="Ayuda" alt="Ayuda"/></a>			
-<%}%>
-</td>
-</tr>
+            <div style="margin-bottom: 4px;">
+                <input type="radio"
+                       name="<portlet:namespace />importacion_tipo"
+                       id="farmaciashabilitadasradio"
+                       onclick="abrirDiv(4);"
+                       value="false" />
+                <label for="farmaciashabilitadasradio">526 - Farmacias Operativas Ospim</label>
+            </div>
+
+            <div style="margin-bottom: 4px;">
+                <input type="radio"
+                       name="<portlet:namespace />importacion_tipo"
+                       id="farmaciasmonoradio"
+                       onclick="abrirDiv(5);"
+                       value="false" />
+                <label for="farmaciasmonoradio">501 - Farmacias Operativas Monotributo</label>
+            </div>
+
+        </td>
+
+		<!--  
+        <td style="vertical-align: top; text-align: right; width: 30%;">
+            <% if(!list.isEmpty()){ %>
+                <a href="#"
+                   onclick="javascript:<portlet:namespace />prestadoresInexistentes()">
+                   Prestadores Inexistentes
+                </a>&nbsp;
+
+                <a href="javascript:void(0)"
+                   onclick="help(event, 'helpPrestadoresInexistentes')">
+                    <img style="height: 16px; width: 16px"
+                         src="/html/themes/classic/images/arrows/02_x.png"
+                         title="Ayuda"
+                         alt="Ayuda"/>
+                </a>
+            <% } %>
+        </td>
+        -->
+        
+    </tr>
 </table>
 
 
@@ -422,6 +474,10 @@ List<Prestador> list = TraeListasServiceUtil.getPrestodresInexistentesMedicacion
     <jsp:include page="/html/portlet/farmacia_ospim/farmacias_admifarm.jsp"/>
 </div>
 
+<div id="<portlet:namespace />divfarmaciasmono" style="min-width: 900px; display: none;">
+    <jsp:include page="/html/portlet/farmacia_ospim/farmacias_monotributo.jsp"/>
+</div>
+
 <div
     id="helpFarmaciasAdmifarm"
     class="containerPlus draggable {buttons:'c', skin:'default', width:'700',title:'Ayuda',closed:'true'}"
@@ -445,6 +501,42 @@ List<Prestador> list = TraeListasServiceUtil.getPrestodresInexistentesMedicacion
 
     El archivo debe llamarse:
     <b>526_Ospim_General.xlsx</b>
+
+    <hr/>
+
+    El sistema valida que:
+
+    <ul>
+        <li>El nombre del archivo sea el requerido.</li>
+        <li>El archivo tenga formato .xlsx.</li>
+        <li>El archivo incluya la primera fila con los nombres de las columnas (encabezado).</li>
+    </ul>
+
+</div>
+
+<div
+    id="helpFarmaciasAdmifarmMono"
+    class="containerPlus draggable {buttons:'c', skin:'default', width:'700',title:'Ayuda',closed:'true'}"
+    style="top: 20px; left: 150px">
+
+    El archivo excel de Farmacias Monotributo debe contener las siguientes columnas:
+
+    <br/><br/>
+
+    1. Código<br/>
+    2. Denominación Comercial<br/>
+    3. Dirección<br/>
+    4. C.P.<br/>
+    5. Localidad<br/>
+    6. Provincia<br/>
+    7. Región<br/>
+    8. CUIT<br/>
+    9. Teléfonos
+
+    <hr/>
+
+    El archivo debe llamarse:
+    <b>501_monotributo.xlsx</b>
 
     <hr/>
 
@@ -568,27 +660,29 @@ jQuery("#<portlet:namespace />procesando").hide();
 jQuery("#<portlet:namespace />fechaAdmifarmGeneralDia").hide();
 jQuery("#<portlet:namespace />divadmifarmgeneral").hide();
 jQuery("#<portlet:namespace />divfarmaciashabilitadas").hide();
+jQuery("#<portlet:namespace />divfarmaciasmono").hide();
 
 var radio = document.getElementsByClassName('<portlet:namespace />importacion_tipo');
 
-<% if (opcionSeleccionada=="1"){%>
+<% if ("1".equals(opcionSeleccionada)) { %>
     jQuery("#desgloseradio").attr('checked', 'checked');
     abrirDiv("1");
-<%}%>
 
-<% if (opcionSeleccionada=="2"){%>
-jQuery("#admifarmradio").attr('checked', 'checked');
-abrirDiv("2");
-<%}%>
+<% } else if ("2".equals(opcionSeleccionada)) { %>
+    jQuery("#admifarmradio").attr('checked', 'checked');
+    abrirDiv("2");
 
-<% if (opcionSeleccionada=="3"){%>
-jQuery("#generalradio").attr('checked', 'checked');
-abrirDiv("3");
-<%}%>
+<% } else if ("3".equals(opcionSeleccionada)) { %>
+    jQuery("#generalradio").attr('checked', 'checked');
+    abrirDiv("3");
 
-<% if (opcionSeleccionada.equals("4")) { %>
-jQuery("#farmaciashabilitadasradio").attr('checked', 'checked');
-abrirDiv("4");
+<% } else if ("4".equals(opcionSeleccionada)) { %>
+    jQuery("#farmaciashabilitadasradio").attr('checked', 'checked');
+    abrirDiv("4");
+
+<% } else if ("5".equals(opcionSeleccionada)) { %>
+    jQuery("#farmaciasmonoradio").attr('checked', 'checked');
+    abrirDiv("5");
 <% } %>
 
 	function <portlet:namespace />buscaArchivos(){
@@ -679,7 +773,8 @@ abrirDiv("4");
 			jQuery("#<portlet:namespace />divadmifarm").hide();
 			jQuery("#<portlet:namespace />divadmifarmgeneral").hide();
 			jQuery("#<portlet:namespace />divfarmaciashabilitadas").hide();
-		
+			jQuery("#<portlet:namespace />divfarmaciasmono").hide();
+			   
 			if (tipo == 0) {
 				jQuery("#<portlet:namespace />divmedespecial").show();
 			}
@@ -695,6 +790,9 @@ abrirDiv("4");
 			else if (tipo == 4) {
 			    jQuery("#<portlet:namespace />divfarmaciashabilitadas").show();
 			}
+			else if (tipo == 5) {
+		        jQuery("#<portlet:namespace />divfarmaciasmono").show();
+		    }
 		}	
 	
 	function <portlet:namespace />prestadoresInexistentes(){

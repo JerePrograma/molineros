@@ -432,9 +432,10 @@ if (cantidadOrdenesMedicasInicial > maxOrdenesMedicasPorCarga) {
             - Agregar un nuevo adjunto durante la edición es opcional.
             <br />
 
-            - Los adjuntos ya registrados no se modifican ni eliminan
-              desde este componente.
-            <br />
+            <% if (Boolean.TRUE.equals(request.getAttribute("compras.requerimiento.puedeABM"))) { %>
+                - Para reemplazar o retirar un archivo guardado, seleccione Rectificar adjuntos en el men&uacute; Rectificar.
+                <br />
+            <% } %>
 
         <% } %>
         <br />

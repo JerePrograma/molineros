@@ -26,6 +26,7 @@ import ar.com.ospim.util.ConnectionHelper;
  * Mocked JDBC returns predetermined row fixtures and records invocations.
  * It does not parse or execute SQL and cannot prove PostgreSQL performance. */
 public class ComprasPrimeraCargaTest {
+    private static final String SELECT_CON_ORDEN = "select r.*, (select oc.id_orden_compra from compras.orden_fecha_entrega(r.id) oc) as id_orden_compra from ";
     private static int checks;
     private static State jdbc;
 
@@ -90,6 +91,8 @@ public class ComprasPrimeraCargaTest {
         reset(rows(700, 1, 1)); paginated(blank, false, 1); verifyInitialQuery(1); verifyClosed(1, 1, 1);
 
         List<Map<String, Object>> mapped = rows(700, 1, 1); Map<String, Object> row = mapped.get(0);
+        row.put("id_estado", Integer.valueOf(ConfiguracionComprasHelper.getEstadoOrdenCompra()));
+        row.put("id_orden_compra", Integer.valueOf(83));
         row.put("alta_fecha", new java.sql.Timestamp(1727740800000L)); row.put("alta_usr", "offline");
         row.put("afiliado_cuil_titular", "20000000001"); row.put("afiliado_int", Integer.valueOf(0));
         row.put("afiliado_apellido", "Apellido"); row.put("afiliado_nombre", "Nombre");
@@ -98,6 +101,7 @@ public class ComprasPrimeraCargaTest {
         row.put("requiere_afiliado", Boolean.TRUE); row.put("recupero", Boolean.FALSE);
         row.put("surge", Boolean.TRUE); row.put("observaciones", "Observacion offline");
         reset(mapped); RequerimientoCompra value = paginated(null, false, 1).get(0);
+        eq("initial list maps OC", Integer.valueOf(83), value.getIdOrdenCompra());
         eq("date mapped", row.get("alta_fecha"), value.getAltaFecha());
         eq("user mapped", "offline", value.getAltaUsr());
         eq("affiliate CUIL mapped", "20000000001", value.getAfiliadoCuilTitular());
@@ -117,7 +121,7 @@ public class ComprasPrimeraCargaTest {
         eq("one initial query", Integer.valueOf(1), Integer.valueOf(jdbc.queries.size()));
         Query query = jdbc.queries.get(0); String sql = normalized(query.sql);
         eq("initial prepared", "prepareStatement", query.preparation);
-        check(sql.startsWith("select * from compras.consulta_requerimientos_iniciales("), "initial uses the ID-first page function");
+        check(sql.startsWith(SELECT_CON_ORDEN + "compras.consulta_requerimientos_iniciales("), "initial uses the ID-first page function");
         eq("initial SQL placeholders", Integer.valueOf(3), Integer.valueOf(occurrences(sql, "?")));
         eq("initial state, limit and offset", Integer.valueOf(3), Integer.valueOf(query.binds.size()));
         verifyBound(query, 1, "setInt", Integer.valueOf(99));
@@ -168,9 +172,15 @@ public class ComprasPrimeraCargaTest {
     }
     private static void testFiltersAndRp() throws Exception {
         RequerimientoCompraFiltro filtro = fullFilter();
-        reset(rows(999, 4, 73));
+        List<Map<String, Object>> resultados = rows(999, 4, 73);
+        resultados.get(0).put("id_estado", Integer.valueOf(ConfiguracionComprasHelper.getEstadoOrdenCompra()));
+        resultados.get(0).put("id_orden_compra", Integer.valueOf(84));
+        resultados.get(1).put("id_orden_compra", null);
+        reset(resultados);
         List<RequerimientoCompra> actual = paginated(filtro, false, 2);
         eq("filters page result", Integer.valueOf(4), Integer.valueOf(actual.size()));
+        eq("filtered list maps OC by row", Integer.valueOf(84), actual.get(0).getIdOrdenCompra());
+        eq("filtered list without active OC", null, actual.get(1).getIdOrdenCompra());
         verifyFilter(jdbc.queries.get(0), filtro, 0, filtro.getIdEstado());
         verifyQuery(false, 2, filtro); verifyClosed(1, 1, 1);
 
@@ -302,7 +312,7 @@ public class ComprasPrimeraCargaTest {
         eq("one paginated query", Integer.valueOf(1), Integer.valueOf(jdbc.queries.size()));
         Query query = jdbc.queries.get(0); String sql = normalized(query.sql);
         eq("uses prepareStatement", "prepareStatement", query.preparation);
-        check(sql.startsWith("select * from compras.consulta_requerimientos_paginados("), "uses paginated function");
+        check(sql.startsWith(SELECT_CON_ORDEN + "compras.consulta_requerimientos_paginados("), "uses paginated function");
         eq("SQL placeholder count", Integer.valueOf(17), Integer.valueOf(occurrences(sql, "?")));
         eq("bound parameter count", Integer.valueOf(17), Integer.valueOf(query.binds.size()));
         verifyInteger(query, 13, rp ? Integer.valueOf(ConfiguracionComprasHelper.getEstadoReclamoRP()) : null);

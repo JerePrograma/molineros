@@ -1089,4 +1089,49 @@ public class BusquedaAfiliadoServiceImpl {
 
 	    return null;
 	}
+	
+	public String getCredencialAvalian(String cuilTitular, int inte) throws Exception {
+
+	    Connection con = null;
+	    CallableStatement stmt = null;
+	    ResultSet rs = null;
+
+	    String credencial = "";
+
+	    try {
+	        String sql = "SELECT public.buscar_credencial_avalian(?, ?) AS credencial";
+
+	        con = ConnectionHelper.getConnection();
+	        stmt = con.prepareCall(sql);
+
+	        stmt.setString(1, cuilTitular);
+	        stmt.setInt(2, inte);
+
+	        rs = stmt.executeQuery();
+
+	        if (rs.next()) {
+	            credencial = rs.getString("credencial");
+	        }
+
+	        if (credencial == null) {
+	            credencial = "";
+	        }
+
+	    } catch (Exception e) {
+	        _log.error("Error consultando credencial Avalian", e);
+	        throw e;
+	    } finally {
+	        try {
+	            if (rs != null) {
+	                rs.close();
+	            }
+	        } catch (Exception e) {
+	            _log.error("Error cerrando ResultSet getCredencialAvalian", e);
+	        }
+
+	        ConnectionHelper.cerrar(stmt, con);
+	    }
+
+	    return credencial;
+	}
 }

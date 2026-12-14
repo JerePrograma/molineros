@@ -2291,5 +2291,55 @@ public class EditarAfiliadoServiceImpl {
 	    }
 	}
 
+	public static boolean estaVigenteEnOtroGrupoFliar(
+	        String cuil_titular,
+	        String inte,
+	        java.util.Date vigenFecha) throws SystemException {
+
+	    if (vigenFecha == null) {
+	        throw new SystemException(
+	            "La fecha de reincorporacion es obligatoria");
+	    }
+
+	    boolean result = false;
+
+	    Connection con = null;
+	    CallableStatement stmt = null;
+	    ResultSet rs = null;
+
+	    try {
+	        con = ConnectionHelper.getConnection();
+
+	        String sql =
+	            "{call public.esta_vigente_en_otro_grupo_fliar(?,?,?)}";
+
+	        stmt = con.prepareCall(sql);
+	        stmt.setString(1, cuil_titular);
+	        stmt.setInt(2, Integer.valueOf(inte));
+	        stmt.setDate(3, new java.sql.Date(vigenFecha.getTime()));
+
+	        rs = stmt.executeQuery();
+
+	        if (rs.next()) {
+	            result = true;
+	        }
+
+	    } catch (Exception e) {
+	        _log.error("Error al verificar vigencia de afiliado", e);
+	        throw new SystemException(e);
+	    } finally {
+	        if (rs != null) {
+	            try {
+	                rs.close();
+	            } catch (Exception e) {
+	                _log.error("Error al cerrar ResultSet", e);
+	            }
+	        }
+
+	        ConnectionHelper.cerrar(stmt, con);
+	    }
+
+	    return result;
+	}
 
 }

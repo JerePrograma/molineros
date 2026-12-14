@@ -765,6 +765,7 @@ public class RequerimientoCompraOrdenHelper {
         if (orden.getIdReclamoPrestacional() > 0 && tx.preparacionOrdenExterna(id, 0) != null) {
             throw new IllegalArgumentException("Hay una OC externa preparada. Complete su conciliacion o retirela antes de emitir otra orden.");
         }
+        orden.setLugarEntrega(texto(entrada.get("lugar_entrega"), 500, false, "Lugar de entrega"));
         orden.setFechaEstimadaEntrega(fechaEstimadaEntrega(entrada.get("fecha_estimada_entrega"), null));
         if (esEmpresa(orden.getRequerimiento(),tx)) {
             completarPrecios(orden, entrada,tx);
@@ -1385,6 +1386,7 @@ public class RequerimientoCompraOrdenHelper {
     }
     private Map<String,String> entradaOrden(RequerimientoCompraOrden orden) {
         Map<String,String> f=new HashMap<String,String>();f.put("condicion",orden.getCondicion());f.put("forma_pago",orden.getFormaPago());f.put("plazo_pago",orden.getPlazoPago());f.put("entrega",orden.getEntrega());f.put("observaciones",orden.getObservaciones());
+        f.put("lugar_entrega", orden.getLugarEntrega());
         if(orden.getFechaEstimadaEntrega()!=null)f.put("fecha_estimada_entrega",new SimpleDateFormat("dd/MM/yyyy").format(orden.getFechaEstimadaEntrega()));
         if(orden.getIva()!=null)f.put("iva",orden.getIva().toPlainString());if(orden.getIibb()!=null)f.put("iibb",orden.getIibb().toPlainString());
         if(orden.getDetalles()!=null)for(RequerimientoCompraDetalle d:orden.getDetalles())if(d!=null && d.getPrecioUnitarioEstimado()!=null)f.put("precio_"+d.getIdInt(),d.getPrecioUnitarioEstimado().toPlainString());return f;
@@ -1393,6 +1395,11 @@ public class RequerimientoCompraOrdenHelper {
     protected void completarDatosConsulta(RequerimientoCompraOrden orden,
             RequerimientoCompra requerimiento) throws Exception {
         RequerimientoCompraOrdenServiceUtil.completarDatosConsulta(orden, requerimiento);
+        if (!requerimiento.esSectorSinCotizacionPrestador()) {
+            int origen = orden.getIdPrestadorOrigen();
+            orden.setProveedorEmail(origen > 0
+                    ? new NotificarCotizacionPrestadorHelper().resolverContactosOrdenCompra(origen) : null);
+        }
     }
 
     protected RequerimientoCompra obtenerRequerimiento(int id) throws Exception {

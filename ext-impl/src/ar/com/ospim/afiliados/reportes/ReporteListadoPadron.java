@@ -2293,9 +2293,9 @@ public class ReporteListadoPadron extends ReporteXLS {
 
 	    // NRO DOC
 	    CellUtil.createCell(rowI, colNum++, StringUtils.getValueOrEmpty(r.getDocu_numero()));
-
-	    // NUMERO AFILIADO
-	    CellUtil.createCell(rowI, colNum++, String.valueOf(r.getId_ospim()));
+	    
+	    // NUMERO AFILIADO - Credencial Avalian
+	    CellUtil.createCell(rowI, colNum++, r.getNroCredencial() != null ? r.getNroCredencial().toPlainString() : "");
 
 	    // CATEGORIA
 	    CellUtil.createCell(rowI, colNum++, String.valueOf(r.getInte()));

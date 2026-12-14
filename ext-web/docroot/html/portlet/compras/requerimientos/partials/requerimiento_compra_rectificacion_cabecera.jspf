@@ -14,6 +14,9 @@ String mensajeRectificacion = reciboRectificacion == null ? "" : (String)reciboR
     .compras-rectificacion .lfr-table td { vertical-align: middle; }
     .compras-rectificacion .compras-campos-rectificacion > tbody > tr > td:first-child { width: 145px; }
     .compras-rectificacion .compras-campos-rectificacion select { max-width: 100%; }
+    .compras-rectificacion .compras-productos-campos { table-layout: fixed; }
+    .compras-rectificacion .compras-productos-campos input[type="text"] { max-width: 95%; }
+    .compras-rectificacion .compras-productos-campos select { max-width: 95%; }
     .compras-rectificacion textarea { width: 95%; }
     .compras-rectificacion .compras-confirmacion { margin: 10px 0; }
     .compras-rectificacion .compras-confirmacion label { display: inline; }
@@ -22,7 +25,8 @@ String mensajeRectificacion = reciboRectificacion == null ? "" : (String)reciboR
 </style>
 <% if ("confirmado".equals(estadoRectificacion) && request.getAttribute("renglonResultado") == null && request.getAttribute("resultadoEmpresa") == null) { %>
     <div class="portlet-msg-success" role="status">Se registr&oacute; la rectificaci&oacute;n.</div>
-<% } else if (mensajeRectificacion != null && mensajeRectificacion.length() > 0 && !mensajeRectificacion.equals(request.getAttribute("comparativaError")) && !mensajeRectificacion.equals(request.getAttribute("errorEmpresa"))) { %>
+<% } else if (mensajeRectificacion != null && mensajeRectificacion.length() > 0 && !mensajeRectificacion.equals(request.getAttribute("comparativaError")) && !mensajeRectificacion.equals(request.getAttribute("errorEmpresa"))
+        && !mensajeRectificacion.equals(renderRequest.getAttribute("compras.errorMotivoVinculo"))) { %>
     <div class="portlet-msg-error" role="alert"><%= HtmlUtil.escape(mensajeRectificacion) %></div>
 <% } %>
 <% if (!rectificacionPopup) { %>
@@ -30,7 +34,7 @@ String mensajeRectificacion = reciboRectificacion == null ? "" : (String)reciboR
 jQuery(function() {
     jQuery('.compras-rectificacion-historial').click(function() {
         var abierto = jQuery(this).attr('aria-expanded') != 'true';
-        jQuery(this).attr('aria-expanded', String(abierto)).parent().next('.compras-historial-rectificacion').toggle(abierto);
+        jQuery(this).attr('aria-expanded', String(abierto)).parent().next('.compras-historial-rectificacion').css('display', abierto ? '' : 'none');
         return false;
     });
 });

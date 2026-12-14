@@ -50,6 +50,8 @@ import net.sf.jasperreports.engine.export.JRPdfExporter;
 import net.sf.jasperreports.engine.util.JRLoader;
 import ar.com.ospim.autorizaciones.beans.SituacionMedica;
 import ar.com.ospim.autorizaciones.services.SituacionesMedicasServiceUtil;
+import ar.com.ospim.compras.requerimientos.beans.RequerimientoCompra;
+import ar.com.ospim.compras.requerimientos.beans.RequerimientoCompraComparativa;
 import ar.com.ospim.compras.requerimientos.beans.RequerimientoCompraOrden;
 import ar.com.ospim.compras.requerimientos.helper.RequerimientoCompraOrdenHelper;
 import ar.com.ospim.compras.requerimientos.helper.RequerimientoCompraOrdenPdfHelper;
@@ -1613,19 +1615,31 @@ public class PdfServlet extends HttpServlet {
         ar.com.ospim.compras.requerimientos.beans.RequerimientoCompra r =
                 helper.obtenerRequerimiento(id);
 
+        return crearPdfComparativa(r, helper.cargarAdjudicacionVigente(r), false);
+    }
+
+    public byte[] crearComparativaCotizaciones(int id) throws Exception {
+        RequerimientoCompraComparativaHelper helper = new RequerimientoCompraComparativaHelper();
+        RequerimientoCompra r = helper.obtenerRequerimiento(id);
+        return crearPdfComparativa(r, helper.cargar(r), true);
+    }
+
+    public byte[] crearPdfComparativa(RequerimientoCompra r,
+            List<RequerimientoCompraComparativa> ofertas,
+            boolean cotizaciones) throws Exception {
+        RequerimientoCompraComparativaHelper helper = new RequerimientoCompraComparativaHelper();
         LinkedHashMap<String, Map<String, ?>> proveedores =
                 new LinkedHashMap<String, Map<String, ?>>();
 
         List<Map<String, ?>> filas =
                 helper.filasReportePdf(
                         r,
-                        helper.cargarAdjudicacionVigente(r),
-                        proveedores);
+                        ofertas, proveedores, cotizaciones);
 
         HashMap<String, Object> parametros =
                 new HashMap<String, Object>();
 
-        parametros.put("REQUERIMIENTO", String.valueOf(id));
+        parametros.put("REQUERIMIENTO", String.valueOf(r.getIdRequerimientoCompra()));
         parametros.put("PROVEEDORES", proveedores);
 
         return crearPdfComparativaCompra(filas, proveedores, parametros);

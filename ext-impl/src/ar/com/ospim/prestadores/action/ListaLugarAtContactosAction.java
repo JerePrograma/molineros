@@ -44,6 +44,14 @@ public class ListaLugarAtContactosAction extends PortletAction {
 		String descripcion = ParamUtil.getString(renderRequest, "descripcion");
 		String observaciones = ParamUtil.getString(renderRequest, "obs");
 		String propio = ParamUtil.getString(renderRequest, "propio");
+		if (ContactoElectronico.Tipo.COMPRAS.name().equals(tipoContacto)) {
+			descripcion = descripcion.trim();
+			if (!ContactoElectronicoPrestador.emailOrdenCompraValido(descripcion)) {
+				renderRequest.setAttribute("contactoComprasError", "Ingrese un unico correo valido para ORDEN DE COMPRA.");
+				return mapping.findForward(getForward(renderRequest,
+						"portlet.liquidaciones.lugar_at_contactos.prestador"));
+			}
+		}
 		
 //		me aseguro sea un numero negativo para no confundir con IDs de BD
 		Random r = new Random(System.currentTimeMillis());

@@ -322,10 +322,12 @@ public class ComprasOrdenEdicionJdbcTest {
 
         Map<String, String> entrada = new LinkedHashMap<String, String>();
         entrada.put("fecha_estimada_entrega", "");
+        entrada.put("lugar_entrega", "  Deposito - Puerta 2  ");
         entrada.put("precio_2008", "15");
         entrada.put("descripcion_2108", "Descripcion al emitir");
         entrada.put("descripcion_2118", "Producto en caja cerrada");
         RequerimientoCompraOrden orden = alta.crear(1008, entrada, "emisor_desc");
+        igual("OC emitida conserva la direccion", "Deposito - Puerta 2", servicio.obtenerPorRequerimiento(1008).getLugarEntrega());
         igual("OC emitida sin fecha se relee con NULL", null,
                 servicio.obtenerPorRequerimiento(1008).getFechaEstimadaEntrega());
         igual("emision actualiza el detalle fuente", "Descripcion al emitir",

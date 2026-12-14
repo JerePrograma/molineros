@@ -28,7 +28,10 @@ if (!RequerimientoCompraOrdenAction.puedeConsultar(user)) {
     }
     Integer paginaAttribute = (Integer) renderRequest.getAttribute("comprasOrdenesPagina");
     int paginaOrdenes = paginaAttribute == null ? 1 : paginaAttribute.intValue();
-    boolean haySiguiente = Boolean.TRUE.equals(renderRequest.getAttribute("comprasOrdenesHaySiguiente"));
+    Integer totalAttribute = (Integer) renderRequest.getAttribute("comprasOrdenesTotal");
+    int totalOrdenes = totalAttribute == null ? 0 : totalAttribute.intValue();
+    Integer totalPaginasAttribute = (Integer) renderRequest.getAttribute("comprasOrdenesTotalPaginas");
+    int totalPaginas = totalPaginasAttribute == null ? 0 : totalPaginasAttribute.intValue();
     String errorOrdenes = (String) renderRequest.getAttribute("comprasOrdenesError");
     String[] nombresFiltros = { "id_orden_compra", "id_sector_oc",
             "fechaAltaOCDesdeDia", "fechaAltaOCDesdeMes", "fechaAltaOCDesdeAnio",
@@ -53,6 +56,7 @@ if (!RequerimientoCompraOrdenAction.puedeConsultar(user)) {
         valoresFiltros[f] = value;
         paginaOrdenesURL.setParameter(nombresFiltros[f], value);
     }
+    pageContext.setAttribute("paginaOrdenesURL", paginaOrdenesURL);
     int anioActualOrdenes = Calendar.getInstance().get(Calendar.YEAR);
     Integer ordenDadaDeBaja = (Integer) SessionMessages.get(renderRequest, "orden-compra-dada-de-baja");
 %>
@@ -123,9 +127,9 @@ if (!RequerimientoCompraOrdenAction.puedeConsultar(user)) {
 <div class="portlet-msg-error"><%= HtmlUtil.escape(errorOrdenes) %></div>
 <% } else {
     List<String> cabecerasOrdenes = new ArrayList<String>();
-    cabecerasOrdenes.add("N\u00famero OC");
     cabecerasOrdenes.add("ID Requerimiento");
     cabecerasOrdenes.add("ID Reclamo Prestacional");
+    cabecerasOrdenes.add("Id OC");
     cabecerasOrdenes.add("Fecha Alta OC");
     cabecerasOrdenes.add("Sector");
     cabecerasOrdenes.add("Prestador adjudicado");
@@ -135,7 +139,7 @@ if (!RequerimientoCompraOrdenAction.puedeConsultar(user)) {
             SearchContainer.DEFAULT_CUR_PARAM,
             ar.com.ospim.compras.requerimientos.helper.ConfiguracionComprasHelper.getRequerimientosPorPagina(),
             paginaOrdenesURL, cabecerasOrdenes, "No se encontraron ordenes de compra emitidas.");
-    contenedorOrdenes.setTotal(ordenes.size());
+    contenedorOrdenes.setTotal(totalOrdenes);
     List filasOrdenes = contenedorOrdenes.getResultRows();
     boolean puedeEditarOrden = RequerimientoCompraOrdenAction.puedeEditar(user);
     for (int i = 0; i < ordenes.size(); i++) {
@@ -152,10 +156,10 @@ if (!RequerimientoCompraOrdenAction.puedeConsultar(user)) {
             referenciaOrden = "Compra del sector";
         }
         ResultRow filaOrden = new ResultRow(orden, String.valueOf(orden.getIdOrdenCompra()), i);
-        filaOrden.addText(String.valueOf(orden.getIdOrdenCompra()), verOrdenURL);
         filaOrden.addText(String.valueOf(orden.getIdRequerimientoCompra()), verOrdenURL);
         filaOrden.addText(orden.getIdReclamoPrestacional() > 0
                 ? String.valueOf(orden.getIdReclamoPrestacional()) : "", verOrdenURL);
+        filaOrden.addText(String.valueOf(orden.getIdOrdenCompra()), verOrdenURL);
         filaOrden.addText(HtmlUtil.escape(orden.getAltaFechaAsString()), verOrdenURL);
         filaOrden.addText(HtmlUtil.escape(requerimientoOrden.getSectorDescripcionVisible()), verOrdenURL);
         filaOrden.addText(HtmlUtil.escape(orden.getProveedor() == null ? "" : orden.getProveedor()), verOrdenURL);
@@ -223,16 +227,48 @@ jQuery(function() {
 });
 </script>
 <% } %>
-<div class="taglib-search-iterator-page-iterator-bottom">
-    <% if (paginaOrdenes > 1) {
-        paginaOrdenesURL.setParameter("pagina_ordenes", String.valueOf(paginaOrdenes - 1)); %>
-    <a href="<%= paginaOrdenesURL %>"><liferay-ui:message key="previous" /></a>&nbsp;&nbsp;
-    <% } %>
-    P&aacute;gina <%= paginaOrdenes %>
-    <% if (haySiguiente) {
-        paginaOrdenesURL.setParameter("pagina_ordenes", String.valueOf(paginaOrdenes + 1)); %>
-    &nbsp;&nbsp;<a href="<%= paginaOrdenesURL %>"><liferay-ui:message key="next" /></a>
-    <% } %>
+<% if (totalPaginas > 0) { %>
+<div align="center">
+    <form action="<%= HtmlUtil.escape(paginaOrdenesURL.toString()) %>" method="get">
+        <liferay-portlet:renderURLParams varImpl="paginaOrdenesURL" />
+        <table class="lfr-table">
+            <tr>
+                <td>Total filas encontradas: <%= totalOrdenes %></td>
+                <td><%= paginaOrdenes %>/<%= totalPaginas %> p&aacute;ginas&nbsp;</td>
+                <td>
+                    <select name="<portlet:namespace />pagina_ordenes" id="<portlet:namespace />pagina_ordenes"
+                            aria-label="P&aacute;gina de &oacute;rdenes de compra" onchange="this.form.submit();">
+                        <% for (int pagina = 1; pagina <= totalPaginas; pagina++) { %>
+                        <option value="<%= pagina %>" <% if (pagina == paginaOrdenes) { %>selected="selected"<% } %>><%= pagina %></option>
+                        <% } %>
+                    </select>
+                </td>
+                <td>
+                    <div class="taglib-page-iterator"><div class="search-pages"><div class="page-links">
+                        <% if (paginaOrdenes > 1) {
+                            paginaOrdenesURL.setParameter("pagina_ordenes", "1"); %>
+                            <a class="first" href="<%= HtmlUtil.escape(paginaOrdenesURL.toString()) %>"><liferay-ui:message key="first" /></a>
+                            <% paginaOrdenesURL.setParameter("pagina_ordenes", String.valueOf(paginaOrdenes - 1)); %>
+                            <a class="previous" href="<%= HtmlUtil.escape(paginaOrdenesURL.toString()) %>"><liferay-ui:message key="previous" /></a>
+                        <% } else { %>
+                            <span class="first"><liferay-ui:message key="first" /></span>
+                            <span class="previous"><liferay-ui:message key="previous" /></span>
+                        <% } %>
+                        <% if (paginaOrdenes < totalPaginas) {
+                            paginaOrdenesURL.setParameter("pagina_ordenes", String.valueOf(paginaOrdenes + 1)); %>
+                            <a class="next" href="<%= HtmlUtil.escape(paginaOrdenesURL.toString()) %>"><liferay-ui:message key="next" /></a>
+                            <% paginaOrdenesURL.setParameter("pagina_ordenes", String.valueOf(totalPaginas)); %>
+                            <a class="last" href="<%= HtmlUtil.escape(paginaOrdenesURL.toString()) %>"><liferay-ui:message key="last" /></a>
+                        <% } else { %>
+                            <span class="next"><liferay-ui:message key="next" /></span>
+                            <span class="last"><liferay-ui:message key="last" /></span>
+                        <% } %>
+                    </div></div></div>
+                </td>
+            </tr>
+        </table>
+    </form>
 </div>
+<% } %>
 <% }
 } %>

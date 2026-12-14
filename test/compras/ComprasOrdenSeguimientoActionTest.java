@@ -214,6 +214,7 @@ public class ComprasOrdenSeguimientoActionTest {
         igual("sin valores residuales al guardar", null, p.atributos.get("ordenCompraEntrada"));
         igual("sin crear otra OC", null, p.atributos.get("ordenCompraCreada"));
         navegacion(p, "actualizar OC");
+        igual("ABM envia la direccion", "Calle de prueba 123", accion.lugar);
         igual("fecha proviene de selectores", "25/11/2026", accion.fecha);
         igual("ABM envia la descripcion del detalle", "Prestacion de prueba", accion.descripcion);
         p.atributos.clear();
@@ -239,6 +240,7 @@ public class ComprasOrdenSeguimientoActionTest {
         Map<?, ?> entrada = (Map<?, ?>) p.atributos.get("ordenCompraEntrada");
         comprobar("rechazo del helper", p.atributos.get("ordenCompraError") != null);
         igual("fecha corregible", "31", entrada.get("entregaEstimadaDia"));
+        igual("conserva la direccion al rechazar", "Calle de prueba 123", entrada.get("lugar_entrega"));
         igual("conserva descripcion al rechazar", "Prestacion de prueba", entrada.get("descripcion_70"));
         comprobar("ignora liquidacion enviada por el cliente", !entrada.containsKey("seg_id_liquidacion"));
         comprobar("ignora OP enviada por el cliente", !entrada.containsKey("seg_id_orden_pago"));
@@ -377,6 +379,7 @@ public class ComprasOrdenSeguimientoActionTest {
         p.parametros.put("entregaEstimadaMes", "10");
         p.parametros.put("entregaEstimadaAnio", "2026");
         p.parametros.put("precio_70", "1000");
+        p.parametros.put("lugar_entrega", "Calle de prueba 123");
         p.parametros.put("descripcion_70", "Prestacion de prueba");
         return p;
     }
@@ -416,6 +419,7 @@ public class ComprasOrdenSeguimientoActionTest {
             };
         }
         String fecha;
+        String lugar;
         String descripcion;
         int llamadas;
         int bajas;
@@ -451,6 +455,7 @@ public class ComprasOrdenSeguimientoActionTest {
                 public void guardarDatosOrden(int req, int oc, int versionOrden, Map<String, String> entrada, String actor) {
                     llamadas++;
                     fecha = entrada.get("fecha_estimada_entrega");
+                    lugar = entrada.get("lugar_entrega");
                     descripcion = entrada.get("descripcion_70");
                     igual("ID requerimiento", Integer.valueOf(40), Integer.valueOf(req));
                     igual("ID orden", Integer.valueOf(900), Integer.valueOf(oc));

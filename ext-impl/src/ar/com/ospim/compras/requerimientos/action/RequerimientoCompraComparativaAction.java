@@ -82,6 +82,10 @@ public class RequerimientoCompraComparativaAction extends PortletAction {
             confirmarCambioAdjudicado(request, response);
             return;
         }
+        if ("RECTIFICAR_COTIZACION".equals(operacionRenglon)) {
+            guardarRectificacionCotizacion(request, response);
+            return;
+        }
         if ("GUARDAR_OFERTA_RP".equals(ParamUtil.getString(request, "cmd"))) {
             guardarOfertaRp(request, response);
             return;
@@ -273,7 +277,7 @@ public class RequerimientoCompraComparativaAction extends PortletAction {
         if (user == null || tema == null || !tema.isSignedIn() || tema.getUserId() != user.getUserId()
                 || tema.getCompanyId() != user.getCompanyId() || tema.getScopeGroupId() <= 0
                 || !PermissionUtil.userContainsRole(user, ConfiguracionComprasHelper.getRolAbmCompras())) {
-            throw new IllegalArgumentException("Se requiere el permiso ABM de Compras para cambiar el adjudicatario.");
+            throw new IllegalArgumentException("Se requiere el permiso ABM de Compras para rectificar el requerimiento.");
         }
         return tema;
     }
@@ -401,6 +405,123 @@ public class RequerimientoCompraComparativaAction extends PortletAction {
         return carga == null ? ParamUtil.getString(request, campo) : ParamUtil.getString(carga, campo);
     }
 
+    private void guardarRectificacionCotizacion(ActionRequest request, ActionResponse response) throws Exception {
+        int id = ParamUtil.getInteger(request, "id_requerimiento_compra");
+        int prestador = 0;
+        User user = obtenerUsuario(request);
+        String resultado = "error";
+        String huella = "";
+        Map<String,String> entrada = new HashMap<String,String>();
+        try {
+            ThemeDisplay tema = validarAccesoCambioAdjudicado(request, user);
+            String tipo = request.getContentType();
+            if (!"POST".equals(request.getMethod()) || tipo == null
+                    || !"multipart/form-data".equalsIgnoreCase(tipo.split(";", 2)[0].trim())) {
+                throw new IllegalArgumentException("Utilice el formulario de rectificación de cotizaciones.");
+            }
+            UploadPortletRequest carga = obtenerCargaDocumento(request);
+            int idEnviado = ParamUtil.getInteger(carga, "id_requerimiento_compra");
+            if (id <= 0 || id != idEnviado) throw new IllegalArgumentException("El formulario no corresponde al requerimiento.");
+            prestador = ParamUtil.getInteger(carga, "id_prestador");
+            huella = ParamUtil.getString(carga, "comparativa_huella_documental");
+            RequerimientoCompraGuardadoToken.consumirRectificacionCotizacion(request,
+                    ParamUtil.getString(carga, RequerimientoCompraGuardadoToken.PARAMETRO), id, prestador, huella);
+            RequerimientoCompraComparativaHelper.EditorOfertaRp editor =
+                    obtenerHelper().cargarEditorRectificacion(id, prestador, tema);
+            if (!huella.equals(editor.huella) || editor.oferta == null) {
+                throw new IllegalArgumentException("La cotización o el expediente cambiaron. Vuelva a revisar los datos.");
+            }
+            String sufijo = "_" + prestador;
+            leerCabeceraOferta(request, carga, entrada, sufijo);
+            for (ar.com.ospim.compras.requerimientos.beans.RequerimientoCompraComparativaDetalle d : editor.oferta.getDetalles()) {
+                String clave = sufijo + "_" + d.getIdPrestacion();
+                leerRenglonOferta(request, carga, entrada, clave);
+            }
+            entrada.put("revision_oferta", huella);
+            String nombre = carga.getFileName("presupuesto_archivo");
+            PresupuestoCompraHelper.PresupuestoEntrada archivo = new PresupuestoCompraHelper.PresupuestoEntrada(0,
+                    nombre == null || nombre.trim().length() == 0 ? null : carga.getFile("presupuesto_archivo"), nombre, prestador);
+            rectificarCotizacion(editor.oferta, archivo, entrada, obtenerServicioDocumento(request), tema);
+            resultado = "confirmado";
+        } catch (ValidacionCompraException e) {
+            request.setAttribute("comparativaError", e.getMessage());
+        } catch (IllegalArgumentException e) {
+            request.setAttribute("comparativaError", e.getMessage());
+        } catch (Exception e) {
+            resultado = "incierto";
+            _log.error("No se pudo confirmar la rectificacion de la cotizacion. Requerimiento=" + id, e);
+            request.setAttribute("comparativaError", "No se pudo confirmar el resultado. Consulte la cotización antes de repetir.");
+        }
+        if (!"confirmado".equals(resultado)) {
+            request.setAttribute("comparativaEntrada", entrada);
+            request.setAttribute("comparativaHuellaEnviada", huella);
+        }
+        response.setRenderParameter("rectificar_cotizaciones", "1");
+        response.setRenderParameter("id_prestador", String.valueOf(prestador));
+        enviarResultadoDocumento(request, response, id, user);
+        RectificacionCompraPopup.registrar(request, response, "COTIZACIONES", resultado,
+                (String)request.getAttribute("comparativaError"));
+    }
+
+    protected void rectificarCotizacion(RequerimientoCompraComparativa oferta,
+            PresupuestoCompraHelper.PresupuestoEntrada archivo, Map<String,String> entrada,
+            ServiceContext servicio, ThemeDisplay tema) throws Exception {
+        new PresupuestoCompraHelper().rectificarCotizacion(oferta, archivo, entrada, servicio, tema);
+    }
+
+    private void leerCabeceraOferta(ActionRequest request, UploadPortletRequest carga, Map<String,String> entrada, String sufijo) {
+        String[] campos = {"prestador", "fecha", "pago", "plazo", "validez", "envio", "iva", "iibb"};
+        for (String campo : campos) entrada.put(campo + sufijo, parametroOferta(request, carga, campo + sufijo));
+    }
+
+    private void leerRenglonOferta(ActionRequest request, UploadPortletRequest carga, Map<String,String> entrada, String clave) {
+        entrada.put("estado" + clave, parametroOferta(request, carga, "estado" + clave));
+        entrada.put("cantidad" + clave, parametroOferta(request, carga, "cantidad" + clave));
+        entrada.put("importe" + clave, parametroOferta(request, carga, "importe" + clave));
+    }
+
+    private void mostrarRectificacionCotizacion(RenderRequest request, RenderResponse response, User user) throws Exception {
+        ThemeDisplay tema = validarAccesoCambioAdjudicado(request, user);
+        int id = ParamUtil.getInteger(request, "id_requerimiento_compra");
+        int prestador = ParamUtil.getInteger(request, "id_prestador");
+        RequerimientoCompraComparativaHelper.EditorOfertaRp editor = obtenerHelper().cargarEditorRectificacion(id, prestador, tema);
+        request.setAttribute("comparativaRequerimiento", obtenerHelper().obtenerRequerimiento(id));
+        request.setAttribute("comparativaProveedoresRp", editor.proveedores);
+        RectificacionCompraPopup.publicar(request, "COTIZACIONES");
+        mostrarResultadoDocumento(request, user, id);
+        if (editor.oferta == null) return;
+        request.setAttribute("comparativaOfertaRp", Boolean.TRUE);
+        request.setAttribute("comparativaEditable", Boolean.TRUE);
+        request.setAttribute("comparativas", Collections.singletonList(editor.oferta));
+        request.setAttribute("comparativaOfertaRpToken",
+                RequerimientoCompraGuardadoToken.emitirRectificacionCotizacion(request, id, prestador, editor.huella));
+        request.setAttribute("comparativaHuellaDocumental", editor.huella);
+        Object huellaAnterior = request.getAttribute("comparativaHuellaEnviada");
+        if (huellaAnterior != null && !editor.huella.equals(huellaAnterior)) {
+            request.removeAttribute("comparativaEntrada");
+        }
+        RequerimientoCompraReclamoPrestacional relacion = new RequerimientoCompraReclamoPrestacionalHelper().obtenerPorRequerimiento(id);
+        request.setAttribute("comparativaRpDocumental",
+                Integer.valueOf(relacion != null && relacion.isVinculado() ? relacion.getIdReclamoPrestacionalInt() : 0));
+        RequerimientoCompraPresupuesto presupuesto = new PresupuestoCompraHelper().obtenerPresupuesto(id, prestador);
+        publicarPresupuesto(request, response, id, presupuesto, true);
+    }
+
+    private void publicarPresupuesto(RenderRequest request, RenderResponse response, int id,
+            RequerimientoCompraPresupuesto presupuesto, boolean incluirEnlace) throws Exception {
+        request.setAttribute("comparativaArchivoActual", presupuesto == null ? null : presupuesto.getNombreOriginal());
+        if (incluirEnlace && presupuesto != null && presupuesto.getIdRequerimientoPresupuesto() != null) {
+            PortletURL url = response.createActionURL();
+            url.setWindowState(LiferayWindowState.EXCLUSIVE);
+            url.setParameter("struts_action", "/compras/descargar_presupuesto");
+            url.setParameter("id_requerimiento_compra", String.valueOf(id));
+            url.setParameter("id_requerimiento_presupuesto", presupuesto.getIdRequerimientoPresupuesto().toString());
+            java.io.StringWriter destino = new java.io.StringWriter();
+            url.write(destino, false);
+            request.setAttribute("comparativaPresupuestoUrl", destino.toString());
+        }
+    }
+
     private void guardarOfertaRp(ActionRequest request, ActionResponse response) throws Exception {
         int id = ParamUtil.getInteger(request, "id_requerimiento_compra");
         int rp = 0;
@@ -423,15 +544,9 @@ public class RequerimientoCompraComparativaAction extends PortletAction {
             RequerimientoCompraComparativaHelper modelo = obtenerHelper();
             RequerimientoCompra requerimiento = modelo.obtenerRequerimiento(id);
             String sufijo = "_" + prestador;
-            String[] campos = {"prestador", "fecha", "pago", "plazo", "validez", "envio", "iva", "iibb"};
-            for (String campo : campos) {
-                entrada.put(campo + sufijo, parametroOferta(request, carga, campo + sufijo));
-            }
+            leerCabeceraOferta(request, carga, entrada, sufijo);
             for (RequerimientoCompraDetalle detalle : requerimiento.getDetalles()) {
-                String clave = sufijo + "_" + detalle.getIdPrestacion();
-                entrada.put("estado" + clave, parametroOferta(request, carga, "estado" + clave));
-                entrada.put("cantidad" + clave, parametroOferta(request, carga, "cantidad" + clave));
-                entrada.put("importe" + clave, parametroOferta(request, carga, "importe" + clave));
+                leerRenglonOferta(request, carga, entrada, sufijo + "_" + detalle.getIdPrestacion());
             }
             if (multipart) {
                 String nombre = carga.getFileName("presupuesto_archivo");
@@ -566,6 +681,11 @@ public class RequerimientoCompraComparativaAction extends PortletAction {
             PortletConfig config, RenderRequest request, RenderResponse response) throws Exception {
         try {
             User user = obtenerUsuario(request);
+            if ("1".equals(ParamUtil.getString(request, "rectificar_cotizaciones"))) {
+                request.setAttribute("vistaRectificacionCotizacion", Boolean.TRUE);
+                mostrarRectificacionCotizacion(request, response, user);
+                return mapping.findForward("portlet.compras.comparativa");
+            }
             if ("1".equals(ParamUtil.getString(request,"rectificar_renglones"))) {
                 request.setAttribute("vistaRectificacionRenglon",Boolean.TRUE);
                 mostrarRectificacionRenglon(request,user);
@@ -699,18 +819,7 @@ public class RequerimientoCompraComparativaAction extends PortletAction {
                 RequerimientoCompraPresupuesto presupuesto =
                         new PresupuestoCompraHelper().obtenerPresupuesto(
                                 r.getIdRequerimientoCompra(), idPrestador);
-                request.setAttribute("comparativaArchivoActual",
-                        presupuesto == null ? null : presupuesto.getNombreOriginal());
-                if (ofertaRp && presupuesto != null && presupuesto.getIdRequerimientoPresupuesto() != null) {
-                    PortletURL url = response.createActionURL();
-                    url.setWindowState(LiferayWindowState.EXCLUSIVE);
-                    url.setParameter("struts_action", "/compras/descargar_presupuesto");
-                    url.setParameter("id_requerimiento_compra", String.valueOf(r.getIdRequerimientoCompra()));
-                    url.setParameter("id_requerimiento_presupuesto", presupuesto.getIdRequerimientoPresupuesto().toString());
-                    java.io.StringWriter destino = new java.io.StringWriter();
-                    url.write(destino, false);
-                    request.setAttribute("comparativaPresupuestoUrl", destino.toString());
-                }
+                publicarPresupuesto(request, response, r.getIdRequerimientoCompra(), presupuesto, ofertaRp);
             } else {
                 try {
                     lista = helper.cargar(r);

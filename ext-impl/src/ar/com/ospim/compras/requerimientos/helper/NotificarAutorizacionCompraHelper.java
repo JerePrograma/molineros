@@ -140,8 +140,11 @@ public class NotificarAutorizacionCompraHelper {
             return "Originales activos con contenido verificado: " + originales.size() + ".";
         } catch (Exception e) {
             if (advertenciaNotificacion != null) {
-                return presupuestos ? e.getMessage() + " Solicite a Sistemas revisar el acceso o el original asociado en Compras."
-                        : e.getMessage();
+                if (presupuestos && !(e instanceof PreparacionAutorizacionException)
+                        && !(e.getCause() instanceof RequerimientoCompraComparativaHelper.PresupuestoAdjudicadoException)) {
+                    return e.getMessage() + " Solicite a Sistemas revisar el acceso o el original asociado en Compras.";
+                }
+                return e.getMessage();
             }
             _log.error("No se pudo completar la consulta de originales de la compra " + id + " (" + e.getClass().getName() + ").");
             return "No se pudo completar la consulta. Solicite a Sistemas revisar el expediente.";
@@ -238,7 +241,7 @@ public class NotificarAutorizacionCompraHelper {
         rpPreparado = relacion.getIdReclamoPrestacionalInt();
         adjudicadoPreparado = requerimiento.getIdPrestadorAdjudicadoInt();
         contextoPreparado = contexto;
-        String[] destinos = resolverDestinatarios();
+        String[] destinos = resolverDestinatarios(requerimiento.getSectorDescripcion());
         destinatariosPreparados = com.liferay.portal.kernel.util.StringUtil.merge(destinos, ", ");
 
         // Primero los originales: un faltante externo nunca se sustituye ni se oculta regenerando.
@@ -340,8 +343,13 @@ public class NotificarAutorizacionCompraHelper {
             throw falloPreparacion("Los adjuntos del RP alcanzan o superan el limite permitido para un correo.", null);
         }
     }
-    private String[] resolverDestinatarios() throws Exception {
-        String clave = CONFIG_EMAIL_AUTORIZACION;
+    private String[] resolverDestinatarios(String descripcionSector) throws Exception {
+        String sector = TextoCompraHelper.normalizarSectorCompra(descripcionSector);
+        if (sector.length() == 0) {
+            throw falloPreparacion("Falta identificar el sector del requerimiento para enviar el aviso.", null);
+        }
+        String clave = "FARMACIA".equals(sector) || "PRESTACIONES MEDICAS".equals(sector)
+                ? CONFIG_EMAIL_AUTORIZACION : "COMPRAS_EMAIL_AUTORIZACION_OTROS_SECTORES";
         if (Boolean.parseBoolean(textoConfiguracion("REQUERIMIENTO_REDIRECCION_QA_HABILITADA"))) {
             clave = "REQUERIMIENTO_EMAIL_QA";
         }
@@ -689,6 +697,9 @@ public class NotificarAutorizacionCompraHelper {
                     byte[] actual = generarComparativaActual(id);
                     contenidoComparativa = actual;
                 } catch (RequerimientoCompraComparativaHelper.SinComparativaGuardadaException sinDatos) {
+                    if (RectificacionComparativaRpHelper.esRectificacion(comparativa)) {
+                        throw falloPreparacion("La oferta adjudicada est\u00e1 incompleta. Revise la comparativa antes de autorizar.", sinDatos);
+                    }
                     // Se conserva el documento archivado ya validado.
                 } catch (Exception e) {
                     throw falloPreparacion("No se pudo generar la comparativa vigente de la compra " + id
@@ -870,22 +881,29 @@ public class NotificarAutorizacionCompraHelper {
         try {
             presupuestos = obtenerPresupuestos(id);
             cotizaciones = obtenerCotizaciones(id);
+        } catch (RequerimientoCompraComparativaHelper.PresupuestoAdjudicadoException e) {
+            throw falloPreparacion(e.getMessage(), e);
         } catch (Exception e) {
             throw falloPreparacion("No se pudieron consultar los presupuestos originales y cotizaciones por un error de persistencia.", e);
         }
         if (presupuestos == null || cotizaciones == null) {
             throw falloPreparacion("No se pudo acreditar la lista de presupuestos originales obligatorios de la compra " + id + ".", null);
         }
-        Set<Integer> esperados = new HashSet<Integer>();
-        esperados.add(Integer.valueOf(adjudicadoPreparado));
+        Map<Integer,String> faltantes = new LinkedHashMap<Integer,String>();
+        faltantes.put(Integer.valueOf(adjudicadoPreparado), null);
         for (int i = 0; i < cotizaciones.size(); i++) {
             RequerimientoCompraComparativa cotizacion = cotizaciones.get(i);
             if (cotizacion == null || cotizacion.getIdRequerimiento() != id || cotizacion.getIdPrestador() <= 0) {
                 throw falloPreparacion("Hay una cotizacion asociada a otra compra o a un prestador invalido.", null);
             }
-            if (cotizacion.getIdComparativa() > 0) esperados.add(Integer.valueOf(cotizacion.getIdPrestador()));
+            Integer prestador = Integer.valueOf(cotizacion.getIdPrestador());
+            if (cotizacion.getIdComparativa() > 0 || prestador.intValue() == adjudicadoPreparado) {
+                String nombre = cotizacion.getPrestador();
+                if (!faltantes.containsKey(prestador) || !WebKeysCompras.isEmpty(nombre)) {
+                    faltantes.put(prestador, nombre);
+                }
+            }
         }
-        Set<Integer> presentes = new HashSet<Integer>();
         for (int i = 0; i < presupuestos.size(); i++) {
             RequerimientoCompraPresupuesto presupuesto = presupuestos.get(i);
             if (presupuesto == null || presupuesto.getIdRequerimientoPresupuesto() == null
@@ -897,14 +915,22 @@ public class NotificarAutorizacionCompraHelper {
                     || (!presupuesto.isActivo() && presupuesto.getIdRequerimientoPresupuesto().intValue()!=presupuestoAdjudicadoAplicado)) {
                 throw falloPreparacion("La asociacion de un presupuesto original es inconsistente en la compra " + id + ".", null);
             }
-            presentes.add(presupuesto.getIdPrestador());
+            faltantes.remove(presupuesto.getIdPrestador());
         }
-        for (Integer prestador : esperados) {
-            if (!presentes.contains(prestador)) {
-                throw falloPreparacion("Falta el presupuesto original activo del prestador " + prestador
-                        + (prestador.intValue() == adjudicadoPreparado ? " adjudicado" : " con cotizacion persistida")
-                        + " en la compra " + id + ".", null);
+        if (!faltantes.isEmpty()) {
+            StringBuilder lista = new StringBuilder();
+            for (Map.Entry<Integer,String> prestador : faltantes.entrySet()) {
+                if (lista.length() > 0) lista.append(", ");
+                String nombre = prestador.getValue();
+                if (WebKeysCompras.isEmpty(nombre)) lista.append("prestador ").append(prestador.getKey());
+                else lista.append(nombre.replaceAll("\\p{Cntrl}", " ").trim()).append(" (").append(prestador.getKey()).append(")");
             }
+            String mensaje = (faltantes.size() == 1 ? "Falta el presupuesto original de " : "Faltan los presupuestos originales de ")
+                    + lista + " en la compra " + id + ". En Rectificar, abra Rectificar cotizaciones, seleccione "
+                    + (faltantes.size() == 1 ? "el prestador indicado" : "cada prestador indicado")
+                    + " y use Adjuntar PDF para cargar su presupuesto original.";
+            advertenciaNotificacion = "No se envio el aviso. " + mensaje;
+            throw new PreparacionAutorizacionException(mensaje, null);
         }
         List<AdjuntoOrdenMedica> adjuntos = new ArrayList<AdjuntoOrdenMedica>();
         Set<Long> documentos = new HashSet<Long>();
@@ -1052,6 +1078,10 @@ public class NotificarAutorizacionCompraHelper {
                 edicion.cambiarEstadoEnTransaccion(tx, id, paraAutorizar, usuarioAuditoria);
                 tx.commit();
                 return null;
+            }
+            if (!TextoCompraHelper.normalizarSectorCompra(requerimientoPreparado.getSectorDescripcion()).equals(
+                    TextoCompraHelper.normalizarSectorCompra((String) sector.get("descripcion")))) {
+                throw falloPreparacion("El sector del requerimiento cambio. Actualice la pantalla.", null);
             }
             int esperado = envioInicial ? ConfiguracionComprasHelper.resolverEstado("RECLAMO_RP", estados) : paraAutorizar;
             if (r.getEstado() != esperado) {

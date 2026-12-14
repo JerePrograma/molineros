@@ -12,6 +12,7 @@ foreach ($folder in @('lib\global','lib\portal','lib\development','ext-lib\globa
 }
 $classpath = $classpathEntries -join ';'
 $fuentes = @('ext-impl\src\ar\com\ospim\compras\requerimientos\action\RectificacionCompraPopup.java',
+    'ext-impl\src\ar\com\ospim\compras\requerimientos\action\RequerimientoCompraGuardadoToken.java',
     'test\compras\ComprasRectificacionPopupTest.java')
 $ErrorActionPreference = 'Continue'
 $compilacion = @(& 'C:\Program Files\Java\jdk1.8.0_251\bin\javac.exe' '-encoding' 'ISO-8859-1' '-source' '1.5' '-target' '1.5' '-classpath' $classpath '-d' $salida @fuentes 2>&1 | ForEach-Object { $_.ToString() })

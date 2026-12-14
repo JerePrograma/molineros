@@ -4673,4 +4673,8 @@
 	    <put name="portlet_content" value="/html/portlet/farmacia_ospim/farmacias_admifarm.jsp"/>
 	</definition>
 
+	<definition name="portlet.farmacia_ospim.farmacias_monotributo"  extends="portlet">
+	    <put name="portlet_content" value="/html/portlet/farmacia_ospim/farmacias_monotributo.jsp"/>
+	</definition>
+	
 </tiles-definitions>

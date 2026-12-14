@@ -1,6 +1,16 @@
 import java.io.*;
 import java.lang.reflect.*;
 import java.math.BigDecimal;
+import com.liferay.portal.kernel.upload.UploadPortletRequest;
+import com.liferay.portal.theme.ThemeDisplay;
+import com.liferay.portal.service.ServiceContext;
+import com.liferay.portal.security.permission.PermissionChecker;
+import com.liferay.portlet.documentlibrary.model.DLFileEntry;
+import com.liferay.portlet.documentlibrary.model.impl.DLFileEntryImpl;
+import com.liferay.portlet.documentlibrary.service.DLFileEntryLocalService;
+import com.liferay.portlet.documentlibrary.service.DLFileEntryLocalServiceUtil;
+import com.liferay.documentlibrary.service.DLLocalService;
+import com.liferay.documentlibrary.service.DLLocalServiceUtil;
 import java.sql.*;
 import java.util.*;
 import ar.com.ospim.compras.requerimientos.beans.*;
@@ -46,6 +56,9 @@ public class ComprasDocumentosTransaccionTest {
         final List<String> events=new ArrayList<String>();
         final List<Integer> lockedDocumentIds=new ArrayList<Integer>();
         final ComprasFuenteDatosFixture data=new ComprasFuenteDatosFixture(){
+            public List<RequerimientoCompraPresupuesto> listarOrdenesMedicas(Connection con,int id) throws Exception {
+                return listarDocumentos(con,id,RequerimientoCompraPresupuesto.TIPO_DOCUMENTO_ORDEN_MEDICA);
+            }
             public RequerimientoCompraPresupuesto bloquearDocumento(Connection con,int req,int doc) throws Exception {
                 events.add("lock-documento");lockedDocumentIds.add(Integer.valueOf(doc));return super.bloquearDocumento(con,req,doc);
             }
@@ -302,6 +315,167 @@ public class ComprasDocumentosTransaccionTest {
         for(int i=0;i<count;i++) {PrestadorCotizacion prest=new PrestadorCotizacion();prest.setIdPrestador(101+i);prest.setDescripcion("Prestador fixture "+i);prest.setEstadoEnvio("ENVIADO");f.data.prestadores.add(prest);result.add(new PresupuestoCompraHelper.PresupuestoEntrada(i,dl.pdf,"presupuesto.pdf",101+i));}
         return result;
     }
+    // Simula las entradas y los bytes de DL. Las decisiones, el parseo del PDF y la transaccion son productivos.
+    private static final class AdjuntosDL extends DocumentoLibraryComprasHelper implements InvocationHandler {
+        final Map<Long,DLFileEntry> entradas = new HashMap<Long,DLFileEntry>();
+        final Map<String,byte[]> archivos = new HashMap<String,byte[]>();
+        final Field entradasDL = DLFileEntryLocalServiceUtil.class.getDeclaredField("_service");
+        final Field contenidoDL = DLLocalServiceUtil.class.getDeclaredField("_service");
+        final Object entradasPrevias;
+        final Object contenidoPrevio;
+        final ServiceContext contexto;
+
+        AdjuntosDL(ServiceContext contexto) throws Exception {
+            super(contexto);
+            this.contexto = contexto;
+            entradasDL.setAccessible(true);
+            contenidoDL.setAccessible(true);
+            entradasPrevias = entradasDL.get(null);
+            contenidoPrevio = contenidoDL.get(null);
+            entradasDL.set(null, Proxy.newProxyInstance(getClass().getClassLoader(), new Class[]{DLFileEntryLocalService.class}, this));
+            contenidoDL.set(null, Proxy.newProxyInstance(getClass().getClassLoader(), new Class[]{DLLocalService.class}, this));
+        }
+        void restaurar() throws Exception {
+            entradasDL.set(null, entradasPrevias);
+            contenidoDL.set(null, contenidoPrevio);
+        }
+        public long obtenerMaximoTamanoArchivo() { return 2 * 1024 * 1024; }
+        public DocumentoComprasCreado crearOrdenMedica(int id, OrdenMedicaValidada orden) throws Exception {
+            byte[] bytes = java.nio.file.Files.readAllBytes(orden.getArchivo().toPath());
+            DLFileEntry entrada = new DLFileEntryImpl();
+            entrada.setFileEntryId(8000L + entradas.size());
+            entrada.setFolderId(200);
+            entrada.setGroupId(contexto.getScopeGroupId());
+            entrada.setCompanyId(contexto.getCompanyId());
+            entrada.setUuid("uuid-" + entrada.getFileEntryId());
+            entrada.setName("orden-" + entrada.getFileEntryId() + ".pdf");
+            entrada.setTitle(orden.getNombreOriginal());
+            entrada.setVersion(1.0);
+            entrada.setSize(bytes.length);
+            entradas.put(Long.valueOf(entrada.getFileEntryId()), entrada);
+            archivos.put(entrada.getName(), bytes);
+            return new DocumentoComprasCreado(entrada.getGroupId(), entrada.getFolderId(), entrada.getFileEntryId(),
+                    entrada.getUuid(), entrada.getName(), entrada.getTitle());
+        }
+        public Object invoke(Object proxy, Method metodo, Object[] args) throws Throwable {
+            String nombre = metodo.getName();
+            if ("getDLFileEntry".equals(nombre)) return entradas.get(args[0]);
+            if ("getFileEntry".equals(nombre)) {
+                for (DLFileEntry entrada : entradas.values()) {
+                    if (Long.valueOf(entrada.getFolderId()).equals(args[0]) && entrada.getName().equals(args[1])) return entrada;
+                }
+            }
+            if ("getFileAsStream".equals(nombre)) return new ByteArrayInputStream(archivos.get(args[2]));
+            if ("deleteFileEntry".equals(nombre) && args[0] instanceof DLFileEntry) {
+                DLFileEntry entrada = (DLFileEntry)args[0];
+                entradas.remove(Long.valueOf(entrada.getFileEntryId()));
+                archivos.remove(entrada.getName());
+                return null;
+            }
+            throw new AssertionError("Llamada a DL inesperada: " + nombre);
+        }
+    }
+
+    private static UploadPortletRequest ordenMultipart(final File archivo, final String fecha, final String receta) {
+        return (UploadPortletRequest)Proxy.newProxyInstance(UploadPortletRequest.class.getClassLoader(),
+                new Class[]{UploadPortletRequest.class}, new InvocationHandler() {
+            public Object invoke(Object proxy,Method m,Object[] args) {
+                if ("getFile".equals(m.getName()) && "orden_medica".equals(args[0])) return archivo;
+                if ("getFileName".equals(m.getName()) && "orden_medica".equals(args[0])) return "orden.pdf";
+                if ("getParameter".equals(m.getName())) {
+                    if ("fecha_adjunto".equals(args[0])) return fecha;
+                    if ("numero_receta".equals(args[0])) return receta;
+                }
+                return defaults(m.getReturnType());
+            }
+        });
+    }
+
+    private static void probarRectificacionAdjuntos() throws Exception {
+        final int id = 128;
+        final Fixture f = new Fixture();
+        final DlBoundary dl = new DlBoundary();
+        AdjuntosDL adjuntos = new AdjuntosDL(dl.context);
+        try {
+            batch(f,dl,0);
+            f.data.requerimientos.remove(Integer.valueOf(7001));
+            f.req.setIdRequerimientoCompra(id);
+            f.req.setEstado(42); // ENVIADO A COTIZAR en la configuracion de la prueba.
+            f.data.requerimientos.put(Integer.valueOf(id), f.req);
+            f.rpPresent = true;
+            final RequerimientoCompraPresupuesto cotizacion = presupuesto(90,101);
+            cotizacion.setTipoDocumento(Integer.valueOf(1));
+            cotizacion.setIdRequerimiento(Integer.valueOf(id));
+            f.data.documentos.put(Integer.valueOf(90), cotizacion);
+            RequerimientoCompraPresupuesto ajena = presupuesto(91,101);
+            ajena.setIdRequerimiento(Integer.valueOf(129));
+            ajena.setTipoDocumento(Integer.valueOf(RequerimientoCompraPresupuesto.TIPO_DOCUMENTO_ORDEN_MEDICA));
+            f.data.documentos.put(Integer.valueOf(91), ajena);
+            ThemeDisplay tema = temaOferta(dl.context,"ABM_COMPRAS");
+            tema.setPermissionChecker((PermissionChecker)Proxy.newProxyInstance(PermissionChecker.class.getClassLoader(),
+                    new Class[]{PermissionChecker.class}, new InvocationHandler() {
+                public Object invoke(Object p,Method m,Object[] a) {
+                    if ("getUserId".equals(m.getName())) return Long.valueOf(dl.context.getUserId());
+                    if ("hasPermission".equals(m.getName())) return Boolean.TRUE;
+                    return defaults(m.getReturnType());
+                }
+            }));
+            List<RequerimientoCompraPresupuesto> inicial = DocumentoLibraryComprasHelper.listarAdjuntosRectificacion(id,tema);
+            check(inicial.isEmpty(), "se confundio el presupuesto con una orden medica");
+            String vacia = DocumentoLibraryComprasHelper.revisionAdjuntos(inicial);
+            UploadPortletRequest archivo = ordenMultipart(dl.pdf,"2020-10-10","a 1");
+            adjuntos.rectificarAdjunto(id,"AGREGAR",0,vacia,archivo,tema);
+            List<RequerimientoCompraPresupuesto> alta = DocumentoLibraryComprasHelper.listarAdjuntosRectificacion(id,tema);
+            check(alta.size()==1 && "A1".equals(alta.get(0).getNumeroReceta())
+                    && alta.get(0).getIdRequerimiento().intValue()==id && f.commits==1,"no persistio la primera orden");
+            int anterior = alta.get(0).getIdRequerimientoPresupuesto().intValue();
+            String vigente = DocumentoLibraryComprasHelper.revisionAdjuntos(alta);
+            exigirRechazoAdjunto(adjuntos,id,"AGREGAR",0,vacia,archivo,tema);
+            exigirRechazoAdjunto(adjuntos,id,"RETIRAR",90,vigente,null,tema);
+            exigirRechazoAdjunto(adjuntos,id,"RETIRAR",91,vigente,null,tema);
+            exigirRechazoAdjunto(adjuntos,129,"RETIRAR",anterior,vigente,null,tema);
+            exigirRechazoAdjunto(adjuntos,id,"RETIRAR",anterior,vigente,null,temaOferta(dl.context,"VIEW_COMPRAS"));
+            f.req.setEstado(48);
+            exigirRechazoAdjunto(adjuntos,id,"RETIRAR",anterior,vigente,null,tema);
+            f.req.setEstado(42);
+            check(f.commits==1 && adjuntos.entradas.size()==1,"un rechazo modifico los archivos");
+            int reversiones = f.rollbacks;
+            f.insertFailAt = f.inserts + 1;
+            try {
+                adjuntos.rectificarAdjunto(id,"REEMPLAZAR",anterior,vigente,archivo,tema);
+                throw new AssertionError("el reemplazo con error de persistencia se presento como guardado");
+            } catch (SQLException esperada) {
+                check("INSERT_DOC_SIMULADO".equals(esperada.getMessage()),"fallo inesperado");
+            }
+            check(f.rollbacks==reversiones+1 && f.commits==1 && f.data.documentos.get(anterior).isActivo()
+                    && adjuntos.entradas.size()==1 && adjuntos.entradas.containsKey(alta.get(0).getDlFileEntryId()),
+                    "el rollback del reemplazo no conservo la orden anterior o dejo el archivo nuevo");
+            adjuntos.rectificarAdjunto(id,"REEMPLAZAR",anterior,vigente,ordenMultipart(dl.pdf,"2020-10-11","A2"),tema);
+            List<RequerimientoCompraPresupuesto> nuevas = DocumentoLibraryComprasHelper.listarAdjuntosRectificacion(id,tema);
+            check(nuevas.size()==1 && "A2".equals(nuevas.get(0).getNumeroReceta()) && !f.data.documentos.get(anterior).isActivo(),
+                    "no versiono la orden seleccionada");
+            adjuntos.rectificarAdjunto(id,"RETIRAR",nuevas.get(0).getIdRequerimientoPresupuesto().intValue(),
+                    DocumentoLibraryComprasHelper.revisionAdjuntos(nuevas),null,tema);
+            check(DocumentoLibraryComprasHelper.listarAdjuntosRectificacion(id,tema).isEmpty() && adjuntos.entradas.size()==2,
+                    "el retiro debe conservar los dos originales");
+            check(f.data.documentos.get(90).isActivo() && cotizacion.getDlFileEntryId().equals(f.data.documentos.get(90).getDlFileEntryId())
+                    && f.data.documentos.get(91).isActivo() && f.rpPresent && f.req.getEstado()==42
+                    && f.adjudWrites==0 && f.comparisonWrites==0 && f.commits==3,
+                    "la rectificacion altero el presupuesto, estado, RP o adjudicacion");
+        } finally {
+            adjuntos.restaurar();
+            dl.close();
+        }
+    }
+    private static void exigirRechazoAdjunto(AdjuntosDL gestor,int req,String operacion,int doc,String revision,
+            UploadPortletRequest archivo,ThemeDisplay tema) throws Exception {
+        try {
+            gestor.rectificarAdjunto(req,operacion,doc,revision,archivo,tema);
+        } catch (IllegalArgumentException esperado) {
+            return;
+        }
+        throw new AssertionError("Se acepto un formulario incorrecto para " + operacion);
+    }
     public static void main(String[] args) throws Exception {
         // Ninguna dependencia del portal puede enviar datos durante esta prueba.
         System.setSecurityManager(new SecurityManager() {
@@ -425,6 +599,9 @@ public class ComprasDocumentosTransaccionTest {
         test("editar Empresa admite OC configurada y preserva identidad",new Scenario(){public void run() throws Exception{
             Fixture f=new Fixture();f.empresa();f.req.setEstado(45);f.data.documentos.put(Integer.valueOf(20),empresa(20,"20123456786",null));new PresupuestoCompraHelper().actualizarEmpresaEnTransaccion(f.tx,7001,20,"Nombre nuevo","20123456786",null,false,"fixture");check("Nombre nuevo".equals(f.data.documentos.get(Integer.valueOf(20)).getDescripcionEmpresa()),"nombre no actualizado");
         }});
+        test("rectificar adjuntos del 128 con RP y solo presupuesto: alta, rechazos, reemplazo y retiro",new Scenario(){
+            public void run() throws Exception { probarRectificacionAdjuntos(); }
+        });
         test("orden medica normaliza receta y bloquea antes de consultar duplicado",new Scenario(){public void run() throws Exception{
             Fixture f=new Fixture();miembro(f);DocumentoLibraryComprasHelper.registrarOrdenMedicaEnTransaccion(f.tx,7001,orden(" a 1\t\n "),documento(),"fixture");
             check("A1".equals(f.ultimaReceta)&&"A1".equals(f.data.documentos.get(Integer.valueOf(501)).getNumeroReceta()),"normalizacion distinta");check(f.events.indexOf("lock-cabecera")<f.events.indexOf("lock-receta")&&f.events.indexOf("lock-receta")<f.events.indexOf("buscar-receta"),"orden de lock/consulta");f.sameConnection();
@@ -715,6 +892,37 @@ public class ComprasDocumentosTransaccionTest {
                     check(f.req.getEstado()==estado && f.rpPresent && f.adjudWrites==0 && f.commits==1 && f.rollbacks==0,
                         "la propuesta cambio el estado, RP o adjudicacion de empresa");
                 } finally {dl.close();}
+            }
+        }});
+        test("rectificar por ID y agregar ofertas de empresa sin CUIT preserva las otras empresas",new Scenario(){public void run() throws Exception {
+            for (int seleccionado = 0; seleccionado <= 1; seleccionado++) {
+                Fixture f = new Fixture();
+                DlBoundary dl = new DlBoundary();
+                try {
+                    batch(f, dl, 0);
+                    f.empresa();
+                    f.req.setEstado(7);
+                    RequerimientoCompraPresupuesto primera = empresa(20, null, null);
+                    RequerimientoCompraPresupuesto segunda = empresa(21, null, null);
+                    primera.setDescripcionEmpresa("Primera empresa");
+                    segunda.setDescripcionEmpresa("Segunda empresa");
+                    primera.setDlGroupId(Long.valueOf(dl.context.getScopeGroupId()));
+                    segunda.setDlGroupId(Long.valueOf(dl.context.getScopeGroupId()));
+                    f.data.documentos.put(Integer.valueOf(20), primera);
+                    f.data.documentos.put(Integer.valueOf(21), segunda);
+                    PresupuestoCompraHelper.PresupuestoEntrada entrada = new PresupuestoCompraHelper.PresupuestoEntrada(
+                            0, dl.pdf, "oferta.pdf", 0, null, null, "Empresa nueva");
+                    new PresupuestoCompraHelper().rectificarCotizacionEmpresa(7001, seleccionado == 0 ? 0 : 20, entrada,
+                            dl.context, temaOferta(dl.context, "ABM_COMPRAS"), "1");
+                    check(f.commits == 1 && f.rollbacks == 0 && dl.adds() == 1, "no guardo una unica version");
+                    check(primera.isActivo() == (seleccionado == 0) && segunda.isActivo(), "retiro una oferta de otra empresa");
+                    String esperado = seleccionado == 0 ? "Empresa nueva" : "Primera empresa";
+                    boolean nueva = false;
+                    for (RequerimientoCompraPresupuesto doc : f.data.documentos.values()) {
+                        if (doc != primera && doc != segunda && doc.isActivo() && esperado.equals(doc.getDescripcionEmpresa())) nueva = true;
+                    }
+                    check(nueva, "no registro el nuevo PDF con la identidad elegida");
+                } finally { dl.close(); }
             }
         }});
         test("empresa rechaza ficha vieja y COTIZAR antes de crear un PDF",new Scenario(){public void run() throws Exception {

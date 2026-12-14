@@ -9,6 +9,7 @@ import ar.com.ospim.compras.requerimientos.beans.SectorNomencladorCompra;
 import ar.com.ospim.compras.requerimientos.beans.TipoPrestacionCompra;
 import ar.com.ospim.compras.requerimientos.beans.CambioAdjudicadoCompra;
 import ar.com.ospim.compras.requerimientos.beans.RequerimientoCompra;
+import ar.com.ospim.compras.requerimientos.beans.RequerimientoCompraComparativa;
 import ar.com.ospim.compras.requerimientos.beans.RequerimientoCompraDetalle;
 import ar.com.ospim.compras.requerimientos.beans.RequerimientoCompraPresupuesto;
 import ar.com.ospim.compras.requerimientos.documentos.DocumentoComprasCreado;
@@ -18,6 +19,7 @@ import ar.com.ospim.util.ConnectionHelper;
 import java.math.BigDecimal;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.HashMap;
 import java.util.Map;
@@ -1326,7 +1328,7 @@ public class EditarRequerimientoCompraServiceImpl {
 
         public Map<String, String> iniciarCambioEmpresa(int req, int documento, String revision, String version,
                 String sha, String usuario, String motivo, Integer[] ids, java.math.BigDecimal[] unitarios) throws Exception {
-            PreparedStatement ps = con.prepareStatement("SELECT * FROM compras.iniciar_cambio_empresa(?,?,?,?,?,?,?,?,?)");
+            PreparedStatement ps = con.prepareStatement("SELECT * FROM compras.iniciar_cambio_empresa(?,?,?,?,?,?,?,CAST(? AS integer[]),CAST(? AS numeric[]))");
             try {
                 ps.setInt(1, req);
                 ps.setInt(2, documento);
@@ -1335,8 +1337,8 @@ public class EditarRequerimientoCompraServiceImpl {
                 ps.setString(5, sha);
                 ps.setString(6, usuario);
                 ps.setString(7, motivo);
-                ps.setArray(8, con.createArrayOf("integer", ids));
-                ps.setArray(9, con.createArrayOf("numeric", unitarios));
+                ps.setString(8, service.construirArrayEnterosPostgreSql(ids));
+                ps.setString(9, service.construirArrayNumericosPostgreSql(unitarios));
                 return resultadoCambioEmpresa(ps);
             } finally {
                 ps.close();
@@ -1796,26 +1798,31 @@ public class EditarRequerimientoCompraServiceImpl {
             }
         }
 
-        private java.sql.Array arrayRenglonesCambio(List<RequerimientoCompraDetalle> renglones, String campo)
-                throws SQLException {
-            Object[] valores = new Object[renglones.size()];
-            boolean precios = "unitario".equals(campo);
-            for (int i = 0; i < valores.length; i++) {
-                RequerimientoCompraDetalle d = renglones.get(i);
-                if ("id".equals(campo)) valores[i] = d.getId();
-                else if (d.getCantidadInt() > 0) valores[i] = precios ? d.getPrecioUnitarioEstimado() : d.getCantidad();
+        private void parametrizarRenglonesCambio(PreparedStatement ps, int inicio,
+                List<RequerimientoCompraDetalle> renglones, boolean incluirPrecios) throws SQLException {
+            Integer[] ids = new Integer[renglones.size()];
+            Integer[] cantidades = new Integer[ids.length];
+            BigDecimal[] unitarios = incluirPrecios ? new BigDecimal[ids.length] : null;
+            for (int i = 0; i < ids.length; i++) {
+                RequerimientoCompraDetalle detalle = renglones.get(i);
+                ids[i] = detalle.getId();
+                if (detalle.getCantidadInt() > 0) {
+                    cantidades[i] = detalle.getCantidad();
+                    if (incluirPrecios) unitarios[i] = detalle.getPrecioUnitarioEstimado();
+                }
             }
-            return con.createArrayOf(precios ? "numeric" : "integer", valores);
+            ps.setString(inicio, service.construirArrayEnterosPostgreSql(ids));
+            ps.setString(inicio + 1, service.construirArrayEnterosPostgreSql(cantidades));
+            if (incluirPrecios) ps.setString(inicio + 2, service.construirArrayNumericosPostgreSql(unitarios));
         }
 
         public String impedimentoPrestacionesCambio(int id, int rp, List<RequerimientoCompraDetalle> renglones)
                 throws Exception {
-            PreparedStatement ps = con.prepareStatement("SELECT compras.impedimento_prestaciones_cambio(?,?,?,?)");
+            PreparedStatement ps = con.prepareStatement("SELECT compras.impedimento_prestaciones_cambio(?,?,CAST(? AS integer[]),CAST(? AS integer[]))");
             try {
                 ps.setInt(1, id);
                 ps.setInt(2, rp);
-                ps.setArray(3, arrayRenglonesCambio(renglones, "id"));
-                ps.setArray(4, arrayRenglonesCambio(renglones, "cantidad"));
+                parametrizarRenglonesCambio(ps, 3, renglones, false);
                 ResultSet rs = ps.executeQuery();
                 if (!rs.next()) throw new SQLException("No se pudo verificar el alcance de las prestaciones.");
                 return rs.getString(1);
@@ -1826,16 +1833,15 @@ public class EditarRequerimientoCompraServiceImpl {
 
         public void aplicarCambioAdjudicadoRp(int id, int rp, int anterior, int nuevo, int presupuesto,
                 List<RequerimientoCompraDetalle> renglones, String usuario) throws Exception {
-            PreparedStatement ps = con.prepareStatement("SELECT compras.aplicar_cambio_adjudicado_rp(?,?,?,?,?,?,?,?,?)");
+            PreparedStatement ps = con.prepareStatement("SELECT compras.aplicar_cambio_adjudicado_rp(?,?,?,?,?,"
+                    + "CAST(? AS integer[]),CAST(? AS integer[]),CAST(? AS numeric[]),?)");
             try {
                 ps.setInt(1, id);
                 ps.setInt(2, rp);
                 ps.setInt(3, anterior);
                 ps.setInt(4, nuevo);
                 ps.setInt(5, presupuesto);
-                ps.setArray(6, arrayRenglonesCambio(renglones, "id"));
-                ps.setArray(7, arrayRenglonesCambio(renglones, "cantidad"));
-                ps.setArray(8, arrayRenglonesCambio(renglones, "unitario"));
+                parametrizarRenglonesCambio(ps, 6, renglones, true);
                 ps.setString(9, usuario);
                 ResultSet rs = ps.executeQuery();
                 if (!rs.next() || rs.getInt(1) <= 0) throw new SQLException("No se pudo aplicar el cambio comercial.");
@@ -1874,6 +1880,35 @@ public class EditarRequerimientoCompraServiceImpl {
                     return bajas;
                 } finally { rs.close(); }
             } finally { stmt.close(); }
+        }
+
+        public List<RequerimientoCompraComparativa> listarPrestadoresRectificacionCotizacion(
+                int id, String enviado, String cotizado) throws Exception {
+            List<RequerimientoCompraComparativa> resultado = new ArrayList<RequerimientoCompraComparativa>();
+            PreparedStatement st = con.prepareStatement("SELECT * FROM compras.listar_prestadores_rectificacion_cotizacion(?, ?, ?)");
+            ResultSet rs = null;
+            try {
+                st.setInt(1, id);
+                st.setString(2, enviado);
+                st.setString(3, cotizado);
+                rs = st.executeQuery();
+                while (rs.next()) {
+                    RequerimientoCompraComparativa oferta = RequerimientoCompraComparativa.paraMapeo();
+                    oferta.setIdRequerimiento(id);
+                    oferta.setIdPrestador(rs.getInt("id_prestador"));
+                    oferta.setPrestador(rs.getString("descripcion"));
+                    oferta.setIdComparativa(rs.getInt("id_comparativa"));
+                    resultado.add(oferta);
+                }
+                return resultado;
+            } finally {
+                service.cerrar(rs);
+                ConnectionHelper.cerrar(st);
+            }
+        }
+
+        public List<RequerimientoCompraDetalle> listarOmitidosRectificacionCotizaciones(int id, int ganador) throws Exception {
+            return RequerimientoCompraComparativaServiceUtil.listarOmitidosRectificacionCotizaciones(con, id, ganador);
         }
 
         public List<RequerimientoCompraDetalle> listarOmitidosOfertados(int id, int ganador) throws Exception {

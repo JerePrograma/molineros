@@ -59,4 +59,8 @@
 \ir 20261209_ofertas_empresa.sql
 \ir 20261209_correccion_vinculo_rp.sql
 \ir 20261209_rectificacion_renglones.sql
+\echo Contactos C - Compras para el envio de la Orden de Compra
+\ir 20261210_contactos_compras_orden_compra.sql
+\ir 20261210_orden_lugar_entrega.sql
+\ir 20261211_rectificar_cotizaciones.sql
 \echo Se completo la instalacion de Compras.

@@ -32,6 +32,7 @@ import ar.com.ospim.liquidaciones.beans.PrestadorPlan;
 import ar.com.ospim.liquidaciones.beans.ProfesionPrestador;
 import ar.com.ospim.liquidaciones.services.PrestadorServiceUtil;
 import ar.com.ospim.prestadores.WebKeysPrestadores;
+import ar.com.ospim.prestadores.exception.FaltaContactoOrdenCompraException;
 import ar.com.ospim.util.PermissionUtil;
 import ar.com.ospim.util.StringUtils;
 
@@ -81,19 +82,6 @@ public class EditarPrestadoresEntryAction extends PrestadoresBaseAction {
 			// Datos del Prestador (solapa datos) 
 			prestador = getPrestadorFromRequest(PortalUtil.getHttpServletRequest(actionRequest), prestador);
 
-			if (prestadorAnterior != null && prestadorAnterior.getId_prestador() == prestador.getId_prestador()) {
-				prestador.cargarEmailOrdenCompra(prestadorAnterior.getEmailOrdenCompraOriginal());
-				prestador.setEmailOrdenCompra(prestadorAnterior.getEmailOrdenCompra());
-			}
-			String email = actionRequest.getParameter("email_orden_compra");
-			if (email != null && puedeEditarEmailOrdenCompra(user)) {
-				if (prestador.getId_prestador() > 0 && (prestadorAnterior == null
-						|| prestador.getId_prestador() != prestadorAnterior.getId_prestador())) {
-					throw new IllegalArgumentException("Vuelva a consultar el prestador antes de editar su correo.");
-				}
-				prestador.setEmailOrdenCompra(email);
-			}
-			
 			// Mantener datos de auditoría al cambiar de solapa
 		    if (prestadorAnterior != null) {
 
@@ -169,12 +157,6 @@ public class EditarPrestadoresEntryAction extends PrestadoresBaseAction {
 		if(!StringUtils.checkEmpty(cmd)){
 			
 			prestador = (Prestador) session.getAttribute(WebKeysLiquidaciones.PRESTADOR_EN_EDICION);
-			if ((Constants.MOVE.equals(cmd) || Constants.ADD.equals(cmd) || Constants.UPDATE.equals(cmd))
-					&& prestador != null && prestador.cambioEmailOrdenCompra()
-					&& (!puedeEditarEmailOrdenCompra(user) || !emailOrdenCompraValido(prestador.getEmailOrdenCompra()))) {
-				SessionErrors.add(renderRequest, "error-prestador-email-orden-compra");
-				validaOk = false;
-			}
 				
 			if(cmd.equals(Constants.MOVE)){
 				String cmdEnCurso = ParamUtil.getString(renderRequest, "accionEnCurso");
@@ -340,17 +322,17 @@ public class EditarPrestadoresEntryAction extends PrestadoresBaseAction {
 					prestador.setLugaresAtencion(lugares);
 					prestador.setPlanes(planes);
 					
-					idPrestador = PrestadorServiceUtil.insertar(prestador, user);
+					if (Boolean.TRUE.equals(solicitarCotizacion) && puedeSolicitarCotizacion
+							&& !tieneOrdenCompraNueva(lugares)) {
+						return faltaCorreoOrdenCompra(renderRequest, mapping, Constants.ADD);
+					}
+					try {
+						idPrestador = PrestadorServiceUtil.insertar(prestador, user, puedeSolicitarCotizacion ? solicitarCotizacion : null);
+					} catch (FaltaContactoOrdenCompraException e) {
+						return faltaCorreoOrdenCompra(renderRequest, mapping, Constants.ADD);
+					}
 
-					if (puedeSolicitarCotizacion) {										
-						if (solicitarCotizacion != null) {
-						    PrestadorServiceUtil.actualizarSolicitarCotizacionPrestador(
-						            idPrestador,
-						            solicitarCotizacion.booleanValue(),
-						            user
-						    );
-						}
-						
+					if (puedeSolicitarCotizacion) {
 						List<Integer> rubros = (List<Integer>) session.getAttribute("RUBROS_PRESTADOR");
 	
 						if (rubros != null) {
@@ -536,18 +518,13 @@ public class EditarPrestadoresEntryAction extends PrestadoresBaseAction {
 					prestador.setLugaresAtencion(lugares);
 					prestador.setPlanes(planes);
 					
-					PrestadorServiceUtil.update(prestador, user);
+					try {
+						PrestadorServiceUtil.update(prestador, user, puedeSolicitarCotizacion ? solicitarCotizacion : null);
+					} catch (FaltaContactoOrdenCompraException e) {
+						return faltaCorreoOrdenCompra(renderRequest, mapping, Constants.EDIT);
+					}
 
-					if (puedeSolicitarCotizacion) {					
-					
-						if (solicitarCotizacion != null) {
-						    PrestadorServiceUtil.actualizarSolicitarCotizacionPrestador(
-						    		prestador.getId_prestador(),
-						            solicitarCotizacion.booleanValue(),
-						            user
-						    );
-						}
-						
+					if (puedeSolicitarCotizacion) {
 						List<Integer> rubros = (List<Integer>) session.getAttribute("RUBROS_PRESTADOR");
 	
 						if (rubros != null) {
@@ -601,16 +578,32 @@ public class EditarPrestadoresEntryAction extends PrestadoresBaseAction {
 		}
 		renderRequest.setAttribute(WebKeysLiquidaciones.DOMICILIO_AFIP_PRESTADOR_EN_EDICION, domicilio);
 		
-		if (!validaOk && SessionErrors.contains(renderRequest, "error-prestador-email-orden-compra")) {
-			tabSel = "datos";
-		}
-		renderRequest.setAttribute("puedeEditarEmailOrdenCompra", Boolean.valueOf(puedeEditarEmailOrdenCompra(user)));
 		renderRequest.setAttribute("tab", tabSel);
 		
 		return mapping.findForward(getForward(renderRequest,
 						"portlet.prestadores.editar_entry"));
 	}
 	
+	static boolean tieneOrdenCompraNueva(List<PrestadorLugarAtencion> lugares) {
+		if (lugares == null) return false;
+		for (PrestadorLugarAtencion lugar : lugares) {
+			if (lugar.getBajaFecha() != null || lugar.getEstado() == PrestadorLugarAtencion.ESTADOS.BAJA
+					|| lugar.getContactosElectronicos() == null) continue;
+			for (ContactoElectronicoPrestador ce : lugar.getContactosElectronicos()) {
+				if (ce.getTipo() == ContactoElectronico.Tipo.COMPRAS && ce.getEstado() == ContactoElectronico.ESTADOS.NUEVO
+						&& ce.getBajaFecha() == null && ContactoElectronicoPrestador.emailOrdenCompraValido(ce.getContacto())) return true;
+			}
+		}
+		return false;
+	}
+
+	private ActionForward faltaCorreoOrdenCompra(RenderRequest request, ActionMapping mapping, String cmd) {
+		SessionErrors.add(request, "error-prestador-orden-compra");
+		request.setAttribute(Constants.CMD, cmd);
+		request.setAttribute("tab", "lugar_atencion");
+		return mapping.findForward(getForward(request, "portlet.prestadores.editar_entry"));
+	}
+
 	private boolean estanTodasMatriculasdeBaja(List<MatriculaPrestador> matri){
 		
 		boolean result = true;
@@ -754,22 +747,7 @@ public class EditarPrestadoresEntryAction extends PrestadoresBaseAction {
 		return result;
 	}
 	
-	private boolean puedeEditarEmailOrdenCompra(User user) {
-		return PermissionUtil.userContainsRole(user, WebKeysLiquidaciones.ROL_ABM_ADMINISTRACION)
-				|| PermissionUtil.userContainsRole(user, "ABM_PRESTADOR");
-	}
 
-	static boolean emailOrdenCompraValido(String email) {
-		if (email == null) return true;
-		if (email.length() > 254 || !email.matches("^[^@\\s,;<>]+@[^@\\s,;<>]+\\.[^@\\s,;<>]+$")) return false;
-		try {
-			javax.mail.internet.InternetAddress direccion = new javax.mail.internet.InternetAddress(email, true);
-			direccion.validate();
-			return email.equals(direccion.getAddress());
-		} catch (javax.mail.internet.AddressException invalido) {
-			return false;
-		}
-	}
 
      private boolean inexistenteMailElectronico(List<ContactoElectronicoPrestador> ce) {
 

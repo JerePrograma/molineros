@@ -427,6 +427,11 @@ public class RequerimientoCompraOrdenAction extends PortletAction {
 
     private Map<String, String> obtenerDatosOrden(ActionRequest request) {
         Map<String, String> entrada = new HashMap<String, String>();
+        String[] lugar = request.getParameterValues("lugar_entrega");
+        if (lugar != null) {
+            if (lugar.length != 1) throw new IllegalArgumentException("Indique un solo lugar de entrega.");
+            entrada.put("lugar_entrega", lugar[0]);
+        }
         if (request.getParameter("fecha_estimada_entrega") != null) {
             entrada.put("fecha_estimada_entrega", ParamUtil.getString(request, "fecha_estimada_entrega"));
         }

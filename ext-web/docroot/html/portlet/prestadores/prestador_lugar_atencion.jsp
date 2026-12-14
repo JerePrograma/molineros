@@ -42,6 +42,9 @@ if(lugarAtencion!=null && lugarAtencion.getIdPrestadorAtencion() != null && luga
 
 String domicilioAfip = (String) request.getAttribute(WebKeysLiquidaciones.DOMICILIO_AFIP_PRESTADOR_EN_EDICION);
 
+Boolean cotizacionEnEdicion = (Boolean) session.getAttribute("SOLICITAR_COTIZACION_PRESTADOR");
+boolean solicitaCotizacion = cotizacionEnEdicion != null ? cotizacionEnEdicion.booleanValue()
+		: prestador != null && prestador.isSolicitarCotizacion();
 boolean showABMButtons = PermissionUtil.userContainsRole(user,"ABM_PRESTADOR");
 
 %>
@@ -350,6 +353,9 @@ boolean showABMButtons = PermissionUtil.userContainsRole(user,"ABM_PRESTADOR");
 	<legend>
 		<liferay-ui:message key="lugar-atencion-contactos-electronicos" />
 	</legend>
+	<% if (esEdicion && solicitaCotizacion) { %>
+	<p>Para solicitar cotizaciones, ingrese al menos un correo de tipo ORDEN DE COMPRA en un lugar de atenci&oacute;n vigente.</p>
+	<% } %>
 	<table class="lfr-table" style="border-collapse: separate; border-spacing: 3px;">
 		<tr>
 			<td colspan="1">
@@ -359,6 +365,7 @@ boolean showABMButtons = PermissionUtil.userContainsRole(user,"ABM_PRESTADOR");
 					<option value="<%=ContactoElectronico.Tipo.EMAIL%>">CORREO ELECTRONICO</option>
 					<option value="<%=ContactoElectronico.Tipo.SITIOWEB%>">SITIO WEB</option>
 					<option value="<%=ContactoElectronico.Tipo.FAX%>">FACTURA</option>
+					<option value="<%=ContactoElectronico.Tipo.COMPRAS%>">ORDEN DE COMPRA</option>
 				</select>
 			</td>
 			<td><label><liferay-ui:message key="contacto-e" /></label></td>
@@ -402,13 +409,13 @@ boolean showABMButtons = PermissionUtil.userContainsRole(user,"ABM_PRESTADOR");
 <% if(showABMButtons) { %>	
 <%if(cmd.equalsIgnoreCase(Constants.ADD) || lugarAtencion == null) {%>
 	<td colspan="1">
-		<input type="button" value="<liferay-ui:message key="save-lugarat" />" <% if(!esEdicion){%> disabled="disabled" <% } %>
+		<input type="button" class="confirmar-lugar-atencion" value="<liferay-ui:message key="save-lugarat" />" <% if(!esEdicion){%> disabled="disabled" <% } %>
 			onClick="<portlet:namespace />saveLugarAtencionCompleto();return false;" />
 	</td>
 	<%}
 	if(cmd.equalsIgnoreCase(Constants.EDIT) && lugarAtencion != null) {%>
 	<td colspan="1">
-		<input type="button" value="<liferay-ui:message key="update-lugarat" />" <% if(!esEdicion){%> disabled="disabled" <% } %>
+		<input type="button" class="confirmar-lugar-atencion" value="<liferay-ui:message key="update-lugarat" />" <% if(!esEdicion){%> disabled="disabled" <% } %>
 			onClick="<portlet:namespace />updateLugarAtencionCompleto();return false;" />
 	</td>
 <%} %>
@@ -475,6 +482,15 @@ jQuery("#<portlet:namespace/>lugarat_pres_copia_habilitacion").attr('checked', '
 	}
 
 	function <portlet:namespace />savePrestador() {
+		if (<portlet:namespace />agregarLugarAtContactoE.enviando) return false;
+		if (document.getElementById('<portlet:namespace />ordenCompraPendiente')) {
+			var botonLugar = jQuery('#<portlet:namespace />prestador_lugarat_fm .confirmar-lugar-atencion');
+			if (botonLugar.length) {
+				alert('Para guardar el correo de OC, pulse primero "' + botonLugar.val() + '" y luego "Guardar prestador".');
+				botonLugar.focus();
+			}
+			return false;
+		}
 		
 		if(<%=lugarAtencion != null %> ){
 			if (!confirm("Esta modificando un Lugar de Atención, se perderán su cambios recientes. ¿Desea continuar de todos modos?")){
@@ -507,6 +523,8 @@ jQuery("#<portlet:namespace/>lugarat_pres_copia_habilitacion").attr('checked', '
   	    url = url.replace("__cmdU", cmdU);
 
 		
+		document.<portlet:namespace />prestador_lugarat_fm.elements['<portlet:namespace /><%= Constants.CMD %>'].value =
+				<%= prestador == null || prestador.getId_prestador() <= 0 ? "cmdA" : "cmdU" %>;
 		document.<portlet:namespace />prestador_lugarat_fm.action = url;
  		submitForm(document.<portlet:namespace />prestador_lugarat_fm, url);
 	}     
@@ -649,6 +667,7 @@ jQuery("#<portlet:namespace/>lugarat_pres_copia_habilitacion").attr('checked', '
 	}	
 	
 	function <portlet:namespace />agregarLugarAtContactoE(){
+		if (<portlet:namespace />agregarLugarAtContactoE.enviando) return false;
 		
 		var tipoContE =jQuery('#<portlet:namespace/>tipo_contacto').val();
 		var descripcion =jQuery('#<portlet:namespace/>contactoe_descripcion').val(); 
@@ -681,15 +700,22 @@ jQuery("#<portlet:namespace/>lugarat_pres_copia_habilitacion").attr('checked', '
 		    url = url.replace("__xportletUrl",xportletUrl); 
 	  	    url = url.replace("__idContactoE", idContE);
 	  	  	url = url.replace("__tipoContacto", tipoContE);
-	  	    url = url.replace("__descripcion", descripcion);
+			url = url.replace("__descripcion", encodeURIComponent(descripcion));
 	  	    url = url.replace("__propio", propio);
 	  	    url = url.replace("__obs", encodeURI(obs));
 			
-			jQuery("#<portlet:namespace />lista_contactoes").load(url); 
-			
-			/* Limpiamos campos */
-			jQuery('#<portlet:namespace/>contactoe_descripcion').val(''); 
-			jQuery('#<portlet:namespace/>contactoe_obs').val('');
+			<portlet:namespace />agregarLugarAtContactoE.enviando = true;
+			jQuery("#<portlet:namespace />lista_contactoes").load(url, function(respuesta, estado) {
+				<portlet:namespace />agregarLugarAtContactoE.enviando = false;
+				if (estado == 'success' && jQuery(this).find('.portlet-msg-error').length == 0) {
+					if (jQuery('#<portlet:namespace/>contactoe_descripcion').val() == descripcion) {
+						jQuery('#<portlet:namespace/>contactoe_descripcion').val('');
+					}
+					if (jQuery('#<portlet:namespace/>contactoe_obs').val() == obs) {
+						jQuery('#<portlet:namespace/>contactoe_obs').val('');
+					}
+				}
+			});
 		}
 		
 	}
@@ -698,6 +724,15 @@ jQuery("#<portlet:namespace/>lugarat_pres_copia_habilitacion").attr('checked', '
 	
 		var tipoContE =jQuery('#<portlet:namespace/>tipo_contacto').val();
 		
+		if(tipoContE == '<%=ContactoElectronico.Tipo.COMPRAS%>'){
+			var emailCompras = jQuery.trim(jQuery('#<portlet:namespace/>contactoe_descripcion').val());
+			if (!/^[^@\s,;<>]+@[^@\s,;<>]+\.[^@\s,;<>]+$/.test(emailCompras)) {
+				alert("Ingrese un unico correo valido para ORDEN DE COMPRA.");
+				jQuery('#<portlet:namespace/>contactoe_descripcion').focus();
+				return false;
+			}
+			return true;
+		}
 		if(tipoContE == '<%=ContactoElectronico.Tipo.EMAIL%>' || tipoContE == '<%=ContactoElectronico.Tipo.FAX%>'){
 			return <portlet:namespace />validarEmail();
 		}	
@@ -708,6 +743,7 @@ jQuery("#<portlet:namespace/>lugarat_pres_copia_habilitacion").attr('checked', '
 	}
 	
 	function <portlet:namespace />saveLugarAtencionCompleto(){
+		if (<portlet:namespace />agregarLugarAtContactoE.enviando) return false;
 	 	if(<portlet:namespace />validaLugarAtDomicilio()){
 	 
 			<%-- var url = '<portlet:actionURL windowState="<%= LiferayWindowState.MAXIMIZED.toString() %>"><portlet:param name="struts_action" value="/prestadores/lista_lugares_atencion_prestador" /></portlet:actionURL>';
@@ -724,6 +760,7 @@ jQuery("#<portlet:namespace/>lugarat_pres_copia_habilitacion").attr('checked', '
 		    url = url.replace("__xportletUrl",xportletUrl); 
 	  	    url = url.replace("__cmd", cmd_);
 			
+			document.<portlet:namespace />prestador_lugarat_fm.elements['<portlet:namespace /><%= Constants.CMD %>'].value = cmd_;
 			document.<portlet:namespace />prestador_lugarat_fm.method = 'post';
 			submitForm(document.<portlet:namespace />prestador_lugarat_fm, url);
 		} 
@@ -841,6 +878,7 @@ jQuery("#<portlet:namespace/>lugarat_pres_copia_habilitacion").attr('checked', '
 	mostrarIndirecto();
 		
 	function <portlet:namespace />updateLugarAtencionCompleto(){
+		if (<portlet:namespace />agregarLugarAtContactoE.enviando) return false;
 	
 	 	if(<portlet:namespace />validaLugarAtDomicilio()){
 			
@@ -858,6 +896,7 @@ jQuery("#<portlet:namespace/>lugarat_pres_copia_habilitacion").attr('checked', '
 		    url = url.replace("__xportletUrl",xportletUrl); 
 	  	    url = url.replace("__cmd", cmd_);
 
+			document.<portlet:namespace />prestador_lugarat_fm.elements['<portlet:namespace /><%= Constants.CMD %>'].value = cmd_;
 			document.<portlet:namespace />prestador_lugarat_fm.method = 'post';
 			submitForm(document.<portlet:namespace />prestador_lugarat_fm, url);
 		}

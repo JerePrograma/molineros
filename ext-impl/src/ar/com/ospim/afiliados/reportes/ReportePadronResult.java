@@ -929,8 +929,10 @@ public class ReportePadronResult implements Serializable {
 	    res.setPlanAfiliado(res.getPlan());
 	    res.setPmi(res.getPlanOmint());
 	    res.setAco(res.getUnsuscribeEmail());
-
+	    
+	    //Numero de credencial Avalian
+	    res.setNroCredencial(rs.getBigDecimal("nro_credencial"));
+	    
 	    return res;
 	}
-	
 }

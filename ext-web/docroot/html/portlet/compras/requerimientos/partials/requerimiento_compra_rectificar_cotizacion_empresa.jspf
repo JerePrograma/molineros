@@ -1,0 +1,68 @@
+<%
+java.util.List<RequerimientoCompraPresupuesto> ofertasEmpresa =
+        (java.util.List<RequerimientoCompraPresupuesto>)renderRequest.getAttribute("ofertasEmpresa");
+RequerimientoCompraPresupuesto ofertaEmpresa = (RequerimientoCompraPresupuesto)renderRequest.getAttribute("ofertaEmpresa");
+if (ofertasEmpresa != null) {
+    LiferayPortletURL elegirOferta = (LiferayPortletURL)renderResponse.createRenderURL();
+    elegirOferta.setEscapeXml(false);
+    elegirOferta.setWindowState(LiferayWindowState.EXCLUSIVE);
+    elegirOferta.setParameter("struts_action", "/compras/rectificar_empresa_adjudicada");
+    elegirOferta.setParameter("rectificacion_popup", "1");
+    elegirOferta.setParameter("rectificar_cotizaciones", "1");
+    elegirOferta.setParameter("id_requerimiento_compra", String.valueOf(idEmpresaReq));
+%>
+<fieldset class="block-labels"><legend>Cotizaciones de empresas</legend>
+    <a class="compras-rectificacion-enlace" href="<%= HtmlUtil.escape(elegirOferta.toString()) %>">Agregar cotizaci&oacute;n</a>
+    <% if (!ofertasEmpresa.isEmpty()) { %>
+    <table class="lfr-table taglib-search-iterator">
+        <thead><tr><th>Empresa</th><th>CUIT</th><th>Sucursal</th><th>Archivo</th><th></th></tr></thead>
+        <tbody>
+        <% for (RequerimientoCompraPresupuesto doc : ofertasEmpresa) {
+            elegirOferta.setParameter("id_requerimiento_presupuesto", String.valueOf(doc.getIdRequerimientoPresupuesto()));
+        %>
+        <tr>
+            <td><%= compraEmpresaDato(doc.getDescripcionEmpresa()) %></td>
+            <td><%= compraEmpresaDato(doc.getEmpresaCuit()) %></td>
+            <td><%= compraEmpresaDato(doc.getEmpresaSucursal()) %></td>
+            <td><%= compraEmpresaDato(doc.getNombreOriginal()) %><%= doc.isEmpresaAdjudicada() ? " (adjudicada)" : "" %></td>
+            <td><a class="compras-rectificacion-enlace" href="<%= HtmlUtil.escape(elegirOferta.toString()) %>">Rectificar</a></td>
+        </tr>
+        <% } %>
+        </tbody>
+    </table>
+    <% } %>
+</fieldset>
+<% if (tokenEmpresa != null && !"confirmado".equals(estadoRectificacion)) { %>
+<portlet:actionURL var="guardarCotizacionEmpresaURL" windowState="<%= LiferayWindowState.EXCLUSIVE.toString() %>">
+    <portlet:param name="struts_action" value="/compras/rectificar_empresa_adjudicada" />
+    <portlet:param name="cmd" value="RECTIFICAR_COTIZACION" />
+    <portlet:param name="rectificar_cotizaciones" value="1" />
+    <portlet:param name="rectificacion_popup" value="1" />
+    <portlet:param name="id_requerimiento_compra" value="<%= String.valueOf(idEmpresaReq) %>" />
+</portlet:actionURL>
+<form action="<%= guardarCotizacionEmpresaURL %>" class="uniForm compras-rectificacion-oferta-empresa" method="post" enctype="multipart/form-data">
+    <input type="hidden" name="<portlet:namespace />cmd" value="RECTIFICAR_COTIZACION" />
+    <input type="hidden" name="<portlet:namespace />id_requerimiento_compra" value="<%= idEmpresaReq %>" />
+    <input type="hidden" name="<portlet:namespace />id_requerimiento_presupuesto" value="<%= ofertaEmpresa == null ? 0 : ofertaEmpresa.getIdRequerimientoPresupuesto().intValue() %>" />
+    <input type="hidden" name="<portlet:namespace />compras_save_token" value="<%= compraEmpresaDato(tokenEmpresa) %>" />
+    <input type="hidden" name="<portlet:namespace />revision_empresas" value="<%= compraEmpresaDato((String)renderRequest.getAttribute("revisionCotizacionesEmpresa")) %>" />
+    <fieldset class="block-labels"><legend><%= ofertaEmpresa == null ? "Agregar cotizaci&oacute;n" : "Rectificar cotizaci&oacute;n" %></legend>
+        <table class="lfr-table compras-campos-rectificacion"><tbody>
+        <% if (ofertaEmpresa == null) { %>
+            <tr><td><label for="<portlet:namespace />rectificacionEmpresaNombre">Empresa</label></td><td>
+                <input id="<portlet:namespace />rectificacionEmpresaNombre" type="text" maxlength="200" size="45" required="required" name="<portlet:namespace />presupuesto_0_descripcion_empresa" /></td></tr>
+            <tr><td><label for="<portlet:namespace />rectificacionEmpresaCuit">CUIT</label></td><td>
+                <input id="<portlet:namespace />rectificacionEmpresaCuit" type="text" maxlength="11" size="15" name="<portlet:namespace />presupuesto_0_empresa_cuit" /></td></tr>
+            <tr><td><label for="<portlet:namespace />rectificacionEmpresaSucursal">Sucursal</label></td><td>
+                <input id="<portlet:namespace />rectificacionEmpresaSucursal" type="text" maxlength="6" size="10" name="<portlet:namespace />presupuesto_0_empresa_sucursal" /></td></tr>
+        <% } else { %>
+            <tr><td>Empresa</td><td><%= compraEmpresaDato(ofertaEmpresa.getDescripcionEmpresa()) %></td></tr>
+            <tr><td>Archivo actual</td><td><%= compraEmpresaDato(ofertaEmpresa.getNombreOriginal()) %></td></tr>
+        <% } %>
+            <tr><td><label for="<portlet:namespace />rectificacionEmpresaPdf">Presupuesto en PDF</label></td><td>
+                <input type="file" id="<portlet:namespace />rectificacionEmpresaPdf" name="<portlet:namespace />presupuesto_0" accept="application/pdf,.pdf" required="required" /></td></tr>
+        </tbody></table>
+    </fieldset>
+    <input type="submit" value="Guardar cotizaci&oacute;n" />
+</form>
+<% } } %>

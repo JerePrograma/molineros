@@ -37,10 +37,12 @@
       <td>&nbsp;</td>
       <td><label><liferay-ui:message key="numero-afi" />:</label></td>
       <td><input id="<portlet:namespace />numero_afi" name="<portlet:namespace />numero_afi" size="6" maxlength="10" type="text"/></td>
-      <td><label><liferay-ui:message key="nro-socio-prevencion" />:</label></td>
+      
+      <!-- <td><label><liferay-ui:message key="nro-socio-prevencion" />:</label></td>
       <td><input id="<portlet:namespace />numero_socio_prev" name="<portlet:namespace />numero_socio_prev" size="6" maxlength="6" type="text"/></td>
-      <td><label><liferay-ui:message key="nro-credencial-prevencion" />:</label></td>
-      <td><input id="<portlet:namespace />numero_credencial_prev" name="<portlet:namespace />numero_credencial_prev" size="8" maxlength="11" type="text"/></td>
+       -->
+      <td><label><liferay-ui:message key="Nro. Creden" />:</label></td>
+      <td><input id="<portlet:namespace />numero_credencial_prev" name="<portlet:namespace />numero_credencial_prev" size="14" maxlength="11" type="text"/></td>
     </tr>
 
     <tr><td colspan="16">&nbsp;</td></tr>

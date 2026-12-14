@@ -15,7 +15,7 @@ public class ContactoElectronico implements Serializable {
 	//Estos ids se corresponden con los ids de la base de datos.
 	//Si este conjunto crece, se deberian obtener de la base y sacar este hardcode
 	 public enum Tipo { 
-		 EMAIL ("E"), SITIOWEB ("S"), FAX ("F"), PERSONAL ("P"),EMAILCBU ("EC");
+		 EMAIL ("E"), SITIOWEB ("S"), FAX ("F"), PERSONAL ("P"),EMAILCBU ("EC"), COMPRAS ("C");
 		 
 		 private String id;
 		 Tipo (String id){

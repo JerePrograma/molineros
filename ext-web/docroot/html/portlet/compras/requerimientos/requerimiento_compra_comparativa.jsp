@@ -7,6 +7,13 @@
 private String valorComparativa(Map<String, String> entrada, String clave, Object valor) {
     return HtmlUtil.escape(valorComparativaCrudo(entrada, clave, valor));
 }
+private List<String> opcionesComparativa(List<String> opciones, Object guardado, boolean rectificar) {
+    String vigente = RequerimientoCompraComparativaHelper.texto(guardado);
+    if (!rectificar || vigente.length() == 0 || opciones.contains(vigente)) return opciones;
+    List<String> opcionesConVigente = new ArrayList<String>(opciones);
+    opcionesConVigente.add(vigente);
+    return opcionesConVigente;
+}
 private String condicionComparativa(Object valor, String unidad) {
     String texto = RequerimientoCompraComparativaHelper.texto(valor);
     return texto.length() == 0 ? "Sin informar" : HtmlUtil.escape(texto + unidad);
@@ -24,6 +31,7 @@ List<RequerimientoCompraComparativa> comparativas =
 Map<String, String> comparativaEntrada =
         (Map<String, String>) renderRequest.getAttribute("comparativaEntrada");
 boolean comparativaEditable = Boolean.TRUE.equals(renderRequest.getAttribute("comparativaEditable"));
+boolean rectificarCotizaciones = Boolean.TRUE.equals(renderRequest.getAttribute("vistaRectificacionCotizacion"));
 boolean comparativaOfertaRp = Boolean.TRUE.equals(renderRequest.getAttribute("comparativaOfertaRp"));
 List<RequerimientoCompraComparativa> ofertasPendientesRp =
         (List<RequerimientoCompraComparativa>) renderRequest.getAttribute("comparativaOfertasPendientesRp");
@@ -50,10 +58,11 @@ if (comparativaEditable) {
 }
 %>
 <div id="<portlet:namespace /><%= comparativaEditable && !comparativaOfertaRp ? "comparativaPrestadorContenido" : "comparativaContenido" %>">
-<% boolean vistaRectificacionPopup = Boolean.TRUE.equals(renderRequest.getAttribute("vistaRectificacionRenglon"))
+<% boolean vistaRectificacionPopup = rectificarCotizaciones || Boolean.TRUE.equals(renderRequest.getAttribute("vistaRectificacionRenglon"))
         || Boolean.TRUE.equals(renderRequest.getAttribute("vistaCambioAdjudicado"));
 if (vistaRectificacionPopup) {
-    request.setAttribute("compras.rectificacion.operacion", Boolean.TRUE.equals(renderRequest.getAttribute("vistaRectificacionRenglon")) ? "PRODUCTOS" : "ADJUDICACION"); %>
+    request.setAttribute("compras.rectificacion.operacion", rectificarCotizaciones ? "COTIZACIONES" :
+            Boolean.TRUE.equals(renderRequest.getAttribute("vistaRectificacionRenglon")) ? "PRODUCTOS" : "ADJUDICACION"); %>
 <%@ include file="/html/portlet/compras/requerimientos/partials/requerimiento_compra_rectificacion_cabecera.jspf" %>
 <% } %>
 <% if (vistaRectificacionPopup && comparativaReq == null) { %>
@@ -85,7 +94,7 @@ if (vistaRectificacionPopup) {
 <% if (Boolean.TRUE.equals(renderRequest.getAttribute("comparativaGuardada"))) { %>
     <div class="portlet-msg-success">Comparativa guardada.</div>
 <% } %>
-<% if (Boolean.TRUE.equals(renderRequest.getAttribute("comparativaOfertaGuardada"))) { %>
+<% if (!rectificarCotizaciones && Boolean.TRUE.equals(renderRequest.getAttribute("comparativaOfertaGuardada"))) { %>
     <div class="portlet-msg-success compras-oferta-guardada" role="status">Presupuesto guardado.</div>
 <% } %>
 <% if (renderRequest.getAttribute("comparativaReparada") != null) { %>
@@ -113,7 +122,7 @@ if (vistaRectificacionPopup) {
 <% } %>
 <% if (comparativaReq != null && proveedoresRp != null && !proveedoresRp.isEmpty()) { %>
     <fieldset class="block-labels">
-        <legend>Carga de presupuestos</legend>
+        <legend><%= rectificarCotizaciones ? "Cotizaciones del requerimiento" : "Carga de presupuestos" %></legend>
         <label for="<portlet:namespace />proveedorPresupuestoRp">Proveedor</label>
         <select id="<portlet:namespace />proveedorPresupuestoRp" class="compras-proveedor-oferta">
             <option value="">Seleccione el proveedor</option>
@@ -122,7 +131,12 @@ if (vistaRectificacionPopup) {
                 editarOfertaRpURL.setEscapeXml(false);
                 editarOfertaRpURL.setWindowState(LiferayWindowState.EXCLUSIVE);
                 editarOfertaRpURL.setParameter("struts_action", "/compras/comparativa");
-                editarOfertaRpURL.setParameter("comparativa_oferta_rp", "1");
+                if (rectificarCotizaciones) {
+                    editarOfertaRpURL.setParameter("rectificar_cotizaciones", "1");
+                    editarOfertaRpURL.setParameter("rectificacion_popup", "1");
+                } else {
+                    editarOfertaRpURL.setParameter("comparativa_oferta_rp", "1");
+                }
                 editarOfertaRpURL.setParameter("id_requerimiento_compra", String.valueOf(comparativaReq.getIdRequerimientoCompra()));
                 editarOfertaRpURL.setParameter("id_prestador", String.valueOf(proveedorRp.getIdPrestador()));
                 editarOfertaRpURL.setParameter("comparativa_rp", String.valueOf(renderRequest.getAttribute("comparativaRpDocumental")));
@@ -136,10 +150,13 @@ if (vistaRectificacionPopup) {
                 boolean proveedorActual = comparativaOfertaRp && comparativas != null && comparativas.size() == 1
                         && comparativas.get(0).getIdPrestador() == proveedorRp.getIdPrestador();
             %>
-            <option value="<%= HtmlUtil.escape(editarOfertaRpURL.toString()) %>" <%= proveedorActual ? "selected=\"selected\"" : "" %>><%= HtmlUtil.escape(proveedorRp.getPrestador()) %><%= pendiente ? " (pendiente)" : "" %></option>
+            <option value="<%= HtmlUtil.escape(editarOfertaRpURL.toString()) %>" <%= proveedorActual ? "selected=\"selected\"" : "" %>><%= HtmlUtil.escape(proveedorRp.getPrestador()) %><%= rectificarCotizaciones ? (proveedorRp.getIdComparativa() > 0 ? " (modificar)" : " (agregar)") : pendiente ? " (pendiente)" : "" %></option>
             <% } %>
         </select>
     </fieldset>
+<% } %>
+<% if (rectificarCotizaciones && comparativaError == null && (proveedoresRp == null || proveedoresRp.isEmpty())) { %>
+    <div class="portlet-msg-info">El requerimiento no tiene prestadores disponibles para cotizar.</div>
 <% } %>
 <% if (comparativaPuedeReparar && comparativaReq != null && comparativaInconsistencias != null && !comparativaInconsistencias.isEmpty()) { %>
     <input type="button" value="Revisar prestaciones retiradas"
@@ -181,7 +198,7 @@ if (vistaRectificacionPopup) {
 
     </fieldset>
 <% } %>
-<% if (comparativaReq != null && comparativas != null && (!comparativaEditable || comparativaOpcionesDisponibles)) { %>
+<% if (comparativaReq != null && comparativas != null && (!rectificarCotizaciones || comparativaOfertaRp) && (!comparativaEditable || comparativaOpcionesDisponibles)) { %>
     <% if (!comparativaEditable) { %>
     <h3>Comparativa del requerimiento <%= comparativaReq.getIdRequerimientoCompra() %></h3>
         <% if (!comparativaExiste && !comparativaPdfDisponible && comparativaAperturaToken == null
@@ -195,16 +212,25 @@ if (vistaRectificacionPopup) {
             guardarOfertaRpURL.setEscapeXml(false);
             guardarOfertaRpURL.setWindowState(LiferayWindowState.EXCLUSIVE);
             guardarOfertaRpURL.setParameter("struts_action", "/compras/comparativa");
-            guardarOfertaRpURL.setParameter("cmd", "GUARDAR_OFERTA_RP");
+            String comandoOferta = rectificarCotizaciones ? "RECTIFICAR_COTIZACION" : "GUARDAR_OFERTA_RP";
+            guardarOfertaRpURL.setParameter("cmd", comandoOferta);
+            if (rectificarCotizaciones) {
+                guardarOfertaRpURL.setParameter("rectificacion_popup", "1");
+                guardarOfertaRpURL.setParameter("rectificar_cotizaciones", "1");
+                guardarOfertaRpURL.setParameter("id_requerimiento_compra", String.valueOf(comparativaReq.getIdRequerimientoCompra()));
+            }
         %>
         <form class="compras-oferta-rp" action="<%= HtmlUtil.escape(guardarOfertaRpURL.toString()) %>" method="post" enctype="multipart/form-data">
-            <input type="hidden" name="<portlet:namespace />cmd" value="GUARDAR_OFERTA_RP" />
+            <input type="hidden" name="<portlet:namespace />cmd" value="<%= comandoOferta %>" />
             <input type="hidden" name="<portlet:namespace />id_requerimiento_compra" value="<%= comparativaReq.getIdRequerimientoCompra() %>" />
             <input type="hidden" name="<portlet:namespace />id_prestador" value="<%= comparativas.get(0).getIdPrestador() %>" />
             <input type="hidden" name="<portlet:namespace />comparativa_rp" value="<%= (Integer) renderRequest.getAttribute("comparativaRpDocumental") %>" />
             <input type="hidden" name="<portlet:namespace />comparativa_huella_documental" value="<%= HtmlUtil.escape((String) renderRequest.getAttribute("comparativaHuellaDocumental")) %>" />
             <input type="hidden" name="<portlet:namespace />compras_save_token" value="<%= HtmlUtil.escape((String) renderRequest.getAttribute("comparativaOfertaRpToken")) %>" />
             <% String presupuestoOfertaRpURL = (String) renderRequest.getAttribute("comparativaPresupuestoUrl"); %>
+            <% if (rectificarCotizaciones && comparativas.get(0).getIdPrestador() == comparativaReq.getIdPrestadorAdjudicadoInt()) { %>
+                <p class="portlet-msg-info">Esta oferta corresponde al prestador adjudicado. Para cambiar la adjudicaci&oacute;n, use Rectificar adjudicaci&oacute;n.</p>
+            <% } %>
             <fieldset class="block-labels">
                 <legend>Presupuesto en PDF</legend>
                 <% if (presupuestoOfertaRpURL != null) { %>
@@ -286,7 +312,7 @@ if (vistaRectificacionPopup) {
                         <% if (comparativaEditable) { %>
                         <select id="<portlet:namespace />pago<%= sufijoComparativa %>" name="<portlet:namespace />pago<%= sufijoComparativa %>">
                             <% if (comparativaOfertaRp) { %><option value="">No informada</option><% } %>
-                            <% for (String opcion : comparativaOpciones.get("PAGO")) { %>
+                            <% for (String opcion : opcionesComparativa(comparativaOpciones.get("PAGO"), comparativa.getFormaPago(), rectificarCotizaciones)) { %>
                             <option value="<%= HtmlUtil.escape(opcion) %>" <%= opcion.equals(valorComparativaCrudo(comparativaEntrada, "pago" + sufijoComparativa, comparativa.getFormaPago())) ? "selected=\"selected\"" : "" %>><%= HtmlUtil.escape(opcion) %> días</option>
                             <% } %>
                         </select>
@@ -297,7 +323,7 @@ if (vistaRectificacionPopup) {
                         <% if (comparativaEditable) { %>
                         <select id="<portlet:namespace />plazo<%= sufijoComparativa %>" name="<portlet:namespace />plazo<%= sufijoComparativa %>">
                             <option value=""><%= comparativaOfertaRp ? "No informado" : "" %></option>
-                            <% for (String opcion : comparativaOpciones.get("PLAZO")) { %>
+                            <% for (String opcion : opcionesComparativa(comparativaOpciones.get("PLAZO"), comparativa.getPlazoEntrega(), rectificarCotizaciones)) { %>
                             <option value="<%= HtmlUtil.escape(opcion) %>" <%= opcion.equals(valorComparativaCrudo(comparativaEntrada, "plazo" + sufijoComparativa, comparativa.getPlazoEntrega())) ? "selected=\"selected\"" : "" %>><%= HtmlUtil.escape(opcion) %></option>
                             <% } %>
                         </select>
@@ -308,7 +334,7 @@ if (vistaRectificacionPopup) {
                         <% if (comparativaEditable) { %>
                         <select id="<portlet:namespace />validez<%= sufijoComparativa %>" name="<portlet:namespace />validez<%= sufijoComparativa %>">
                             <option value=""><%= comparativaOfertaRp ? "No informada" : "" %></option>
-                            <% for (String opcion : comparativaOpciones.get("VALIDEZ")) { %>
+                            <% for (String opcion : opcionesComparativa(comparativaOpciones.get("VALIDEZ"), comparativa.getValidezPresupuesto(), rectificarCotizaciones)) { %>
                             <option value="<%= HtmlUtil.escape(opcion) %>" <%= opcion.equals(valorComparativaCrudo(comparativaEntrada, "validez" + sufijoComparativa, comparativa.getValidezPresupuesto())) ? "selected=\"selected\"" : "" %>><%= HtmlUtil.escape(opcion) %></option>
                             <% } %>
                         </select>
@@ -321,7 +347,7 @@ if (vistaRectificacionPopup) {
                         <% if (comparativaEditable) { %>
                         <select id="<portlet:namespace />envio<%= sufijoComparativa %>" name="<portlet:namespace />envio<%= sufijoComparativa %>">
                             <option value=""><%= comparativaOfertaRp ? "No informado" : "" %></option>
-                            <% for (String opcion : comparativaOpciones.get("ENVIO")) { %>
+                            <% for (String opcion : opcionesComparativa(comparativaOpciones.get("ENVIO"), comparativa.getEnvio(), rectificarCotizaciones)) { %>
                             <option value="<%= HtmlUtil.escape(opcion) %>" <%= opcion.equals(valorComparativaCrudo(comparativaEntrada, "envio" + sufijoComparativa, comparativa.getEnvio())) ? "selected=\"selected\"" : "" %>><%= HtmlUtil.escape(opcion) %></option>
                             <% } %>
                         </select>
@@ -415,8 +441,10 @@ if (vistaRectificacionPopup) {
         </div>
         <% if (comparativaOfertaRp && comparativas.size() == 1) { %>
             <div style="text-align:right;">
-                <input type="submit" value="Guardar" />
+                <input type="submit" value="<%= rectificarCotizaciones ? "Guardar cotizaci&oacute;n" : "Guardar" %>" />
+                <% if (!rectificarCotizaciones) { %>
                 <input type="button" class="compras-volver-comparativa" value="Volver a la comparativa" />
+                <% } %>
             </div>
         </form>
         <% } else if (comparativaEditable && !comparativaOfertaRp) { %>
@@ -484,6 +512,9 @@ jQuery(function() {
 });
 </script>
 <% } %>
+<% } %>
+<% if (rectificarCotizaciones) { %>
+    <p class="compras-rectificacion-botones"><input type="button" class="compras-rectificacion-cerrar" value="Cerrar" /></p>
 <% } %>
 <% if (vistaRectificacionPopup) { %></div><% } %>
 </div>

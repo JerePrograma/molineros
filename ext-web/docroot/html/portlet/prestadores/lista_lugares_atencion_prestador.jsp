@@ -138,6 +138,12 @@
 
 		                correosBuffer.append("Factura: ");
 		                correosBuffer.append(nvl(contacto.getContacto()));
+		            } else if ("C".equals(tipo) && contacto.getEstado() != ContactoElectronico.ESTADOS.BAJA) {
+		                if (correosBuffer.length() > 0) {
+		                    correosBuffer.append("<br/>");
+		                }
+		                correosBuffer.append("Orden de Compra: ");
+		                correosBuffer.append(com.liferay.portal.kernel.util.HtmlUtil.escape(nvl(contacto.getContacto())));
 		            }
 		        }
 		    }

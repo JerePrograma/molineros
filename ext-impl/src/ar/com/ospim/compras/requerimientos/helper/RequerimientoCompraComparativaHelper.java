@@ -38,6 +38,14 @@ public class RequerimientoCompraComparativaHelper {
         }
     }
 
+    public static final class PresupuestoAdjudicadoException extends IllegalArgumentException {
+        private static final long serialVersionUID = 1L;
+
+        private PresupuestoAdjudicadoException(String mensaje) {
+            super(mensaje);
+        }
+    }
+
     public RequerimientoCompra obtenerRequerimiento(int id) throws Exception {
         if (id <= 0) {
             throw new IllegalArgumentException("Debe informar un requerimiento.");
@@ -134,24 +142,44 @@ public class RequerimientoCompraComparativaHelper {
                 || v.getInt("id_prestador") != req.getIdPrestadorAdjudicadoInt() || !v.getBoolean("aplicada")) {
             throw new IllegalArgumentException("La fuente adjudicada no corresponde al requerimiento.");
         }
-        org.json.JSONObject anterior = v.optJSONObject("documento");
-        org.json.JSONObject actual = v.optJSONObject("documento_actual");
-        if (anterior == null || actual == null) throw new IllegalArgumentException("Falta el presupuesto original de la version adjudicada.");
+        int prestador = req.getIdPrestadorAdjudicadoInt();
+        Object idFuente = v.get("id_presupuesto");
+        Object original = v.get("documento");
+        Object asociado = v.get("documento_actual");
+        if (idFuente == org.json.JSONObject.NULL && original == org.json.JSONObject.NULL && asociado == org.json.JSONObject.NULL) {
+            throw new PresupuestoAdjudicadoException("La versi\u00f3n adjudicada del prestador " + prestador
+                    + " se registr\u00f3 sin presupuesto original. Si falta el PDF, agr\u00e9guelo en Rectificar cotizaciones."
+                    + " Una vez cargado, abra Rectificar, elija Rectificar adjudicaci\u00f3n y pulse Revisar oferta para ese mismo prestador.");
+        }
+        int id = v.getInt("id_presupuesto");
+        org.json.JSONObject anterior = v.getJSONObject("documento");
+        String errorIdentidad = "La identidad del presupuesto adjudicado cambi\u00f3. Solicite a Sistemas verificar la asociaci\u00f3n hist\u00f3rica.";
+        if (id <= 0 || anterior.getInt("id_requerimiento_presupuesto") != id) throw new PresupuestoAdjudicadoException(errorIdentidad);
+        if (asociado == org.json.JSONObject.NULL) {
+            throw new PresupuestoAdjudicadoException("No se encontr\u00f3 la asociaci\u00f3n del presupuesto original adjudicado del prestador "
+                    + prestador + ". Solicite a Sistemas verificar la asociaci\u00f3n hist\u00f3rica antes de continuar.");
+        }
+        org.json.JSONObject actual = v.getJSONObject("documento_actual");
         String[] identidad = {"id_requerimiento_presupuesto","id_requerimiento","id_prestador","tipo_documento",
             "dl_group_id","dl_folder_id","dl_file_entry_id","dl_file_uuid"};
         for (String clave : identidad) {
             if (!anterior.optString(clave).equals(actual.optString(clave))) {
-                throw new IllegalArgumentException("La identidad del presupuesto adjudicado cambio.");
+                throw new PresupuestoAdjudicadoException(errorIdentidad);
             }
         }
-        return v.getInt("id_presupuesto");
+        return id;
     }
 
     public List<RequerimientoCompraComparativa> cargar(final RequerimientoCompra r)
             throws Exception {
-        List<RequerimientoCompraComparativa> lista =
-                RequerimientoCompraComparativaServiceUtil.listar(
-                        r.getIdRequerimientoCompra());
+        return cargar(r, null);
+    }
+
+    public List<RequerimientoCompraComparativa> cargar(final RequerimientoCompra r, Transaccion tx)
+            throws Exception {
+        int id = r.getIdRequerimientoCompra();
+        List<RequerimientoCompraComparativa> lista = tx == null
+                ? RequerimientoCompraComparativaServiceUtil.listar(id) : tx.listarComparativas(id, 0);
 
         if (lista.isEmpty()) {
             throw new SinComparativaGuardadaException(
@@ -169,8 +197,10 @@ public class RequerimientoCompraComparativaHelper {
         if (r.tienePrestadorAdjudicado() && (r.isCotizado() || r.isReclamoRP() || r.isOrdenCompra()
                 || WebKeysCompras.esParaAutorizar(r.getEstado()) || WebKeysCompras.esAutorizado(r.getEstado()))) {
             // Este modelo pertenece a la consulta consolidada y tambien se usa para imprimirla.
-            r.setDetalles(renglonesComparables(r.getDetalles(), RequerimientoCompraComparativaServiceUtil
-                    .listarOmitidosOfertados(r.getIdRequerimientoCompra(), r.getIdPrestadorAdjudicadoInt())));
+            int ganador = r.getIdPrestadorAdjudicadoInt();
+            r.setDetalles(renglonesComparables(r.getDetalles(), tx == null
+                    ? RequerimientoCompraComparativaServiceUtil.listarOmitidosOfertados(id, ganador)
+                    : tx.listarOmitidosOfertados(id, ganador)));
         }
         validarPrestaciones(r.getDetalles());
         for (RequerimientoCompraComparativa c : lista) {
@@ -312,6 +342,78 @@ public class RequerimientoCompraComparativaHelper {
             this.proveedores = proveedores;
             this.oferta = oferta;
         }
+    }
+
+    public EditorOfertaRp cargarEditorRectificacion(int id, int prestador, ThemeDisplay tema) throws Exception {
+        Transaccion tx = EditarRequerimientoCompraServiceUtil.abrirTransaccion();
+        try {
+            RequerimientoCompra r = tx.bloquearYObtenerRequerimiento(id);
+            if (tema == null || !tema.isSignedIn() || tema.getUser() == null
+                    || tema.getUser().getUserId() != tema.getUserId() || tema.getScopeGroupId() <= 0
+                    || tema.getCompanyId() != tema.getUser().getCompanyId()
+                    || !ConfiguracionComprasHelper.puedeRegistrarOferta(tema.getUser(), r)
+                    || r.esSectorSinCotizacionPrestador()) {
+                throw new IllegalArgumentException("El requerimiento no admite rectificar ofertas de prestadores.");
+            }
+            List<RequerimientoCompraComparativa> proveedores = prestadoresRectificacion(tx, id);
+            RequerimientoCompraComparativa oferta = prestador > 0
+                    ? cargarOfertaRectificacion(tx, r, prestador, proveedores) : null;
+            return new EditorOfertaRp(prestador > 0 ? tx.getHuellaPreparacionAutorizacion(id) : null,
+                    proveedores, oferta);
+        } finally {
+            tx.cerrar();
+        }
+    }
+
+    private List<RequerimientoCompraComparativa> prestadoresRectificacion(Transaccion tx, int id) throws Exception {
+        String estados = tx.getConfiguracionCompra(ConfiguracionComprasHelper.CONFIG_ESTADOS_ENVIO);
+        return tx.listarPrestadoresRectificacionCotizacion(id,
+                ConfiguracionComprasHelper.resolverEstadoEnvio("ENVIADO", estados),
+                ConfiguracionComprasHelper.resolverEstadoEnvio("COTIZADO", estados));
+    }
+
+    RequerimientoCompraComparativa cargarOfertaRectificacion(Transaccion tx, RequerimientoCompra actual, int prestador)
+            throws Exception {
+        return cargarOfertaRectificacion(tx, actual, prestador, prestadoresRectificacion(tx, actual.getIdRequerimientoCompra()));
+    }
+
+    private RequerimientoCompraComparativa cargarOfertaRectificacion(Transaccion tx, RequerimientoCompra actual, int prestador,
+            List<RequerimientoCompraComparativa> candidatos) throws Exception {
+        int id = actual.getIdRequerimientoCompra();
+        boolean pertenece = false;
+        for (RequerimientoCompraComparativa candidato : candidatos) {
+            if (candidato.getIdRequerimiento() == id && candidato.getIdPrestador() == prestador) {
+                pertenece = true;
+                break;
+            }
+        }
+        if (!pertenece) throw new IllegalArgumentException("Seleccione un prestador del requerimiento habilitado para cotizar.");
+        List<RequerimientoCompraComparativa> ofertas = tx.listarComparativas(id, prestador);
+        if (ofertas.size() != 1 || ofertas.get(0).getIdPrestador() != prestador || ofertas.get(0).getIdRequerimiento() != id) {
+            throw new IllegalArgumentException("No se pudo identificar la oferta de ese prestador.");
+        }
+        // Las bajas por adjudicacion pueden seguir cotizadas por otros prestadores.
+        List<RequerimientoCompraDetalle> detalles = actual.getDetalles();
+        if (actual.tienePrestadorAdjudicado()) {
+            detalles = renglonesComparables(detalles,
+                    tx.listarOmitidosRectificacionCotizaciones(id, actual.getIdPrestadorAdjudicadoInt()));
+        }
+        validarPrestaciones(detalles);
+        RequerimientoCompraComparativa oferta = ofertas.get(0);
+        completarDetalles(detalles, oferta);
+        return oferta;
+    }
+
+    void guardarRectificacion(Transaccion tx, RequerimientoCompraComparativa oferta,
+            Map<String,String> entrada, String usuario) throws Exception {
+        List<RequerimientoCompraComparativa> lista = Collections.singletonList(oferta);
+        Map<String,List<String>> opciones = cargarOpciones(tx);
+        conservarOpcionVigente(opciones, "PAGO", oferta.getFormaPago());
+        conservarOpcionVigente(opciones, "PLAZO", oferta.getPlazoEntrega());
+        conservarOpcionVigente(opciones, "VALIDEZ", oferta.getValidezPresupuesto());
+        conservarOpcionVigente(opciones, "ENVIO", oferta.getEnvio());
+        aplicarEntrada(opciones, lista, entrada, true);
+        persistirOfertas(tx, lista, usuario);
     }
 
     public EditorOfertaRp cargarEditorOfertaRp(RequerimientoCompra r, int rp, int prestador, ThemeDisplay tema)
@@ -507,6 +609,11 @@ public class RequerimientoCompraComparativaHelper {
 
     private void completarDetalles(RequerimientoCompra r,
             RequerimientoCompraComparativa c) {
+        completarDetalles(r.getDetalles(), c);
+    }
+
+    private void completarDetalles(List<RequerimientoCompraDetalle> items,
+            RequerimientoCompraComparativa c) {
         Map<Integer, RequerimientoCompraComparativaDetalle> guardados =
                 new HashMap<Integer, RequerimientoCompraComparativaDetalle>();
         for (RequerimientoCompraComparativaDetalle d : c.getDetalles()) {
@@ -515,7 +622,7 @@ public class RequerimientoCompraComparativaHelper {
         List<RequerimientoCompraComparativaDetalle> detalles =
                 new ArrayList<RequerimientoCompraComparativaDetalle>();
         StringBuilder prestacionesEsperadas = new StringBuilder();
-        for (RequerimientoCompraDetalle item : r.getDetalles()) {
+        for (RequerimientoCompraDetalle item : items) {
             if (prestacionesEsperadas.length() > 0) {
                 prestacionesEsperadas.append(',');
             }
@@ -824,6 +931,11 @@ public class RequerimientoCompraComparativaHelper {
             validarGuardadoEnTransaccion(tx, comparativa, estados, oferta);
         }
         aplicarEntrada(tx, lista, entrada);
+        persistirOfertas(tx, lista, usuario);
+    }
+
+    private void persistirOfertas(Transaccion tx, List<RequerimientoCompraComparativa> lista,
+            String usuario) throws Exception {
         List<Integer> vaciados = new ArrayList<Integer>();
         for (RequerimientoCompraComparativa c : lista) {
             Iterator<RequerimientoCompraComparativaDetalle> it = c.getDetalles().iterator();
@@ -930,7 +1042,18 @@ public class RequerimientoCompraComparativaHelper {
 
     private void aplicarEntrada(Transaccion tx, List<RequerimientoCompraComparativa> lista,
             Map<String, String> entrada, boolean ofertaDelRp) {
-        Map<String, List<String>> opciones = cargarOpciones(tx);
+        aplicarEntrada(cargarOpciones(tx), lista, entrada, ofertaDelRp);
+    }
+
+    private void conservarOpcionVigente(Map<String,List<String>> opciones, String campo, Object vigente) {
+        if (vigente == null || opciones.get(campo).contains(vigente.toString())) return;
+        List<String> permitidas = new ArrayList<String>(opciones.get(campo));
+        permitidas.add(vigente.toString());
+        opciones.put(campo, permitidas);
+    }
+
+    private void aplicarEntrada(Map<String,List<String>> opciones, List<RequerimientoCompraComparativa> lista,
+            Map<String,String> entrada, boolean ofertaDelRp) {
         for (RequerimientoCompraComparativa c : lista) {
             String sufijo = "_" + c.getIdPrestador();
             String contexto = "Prestador " + c.getIdPrestador() + ": ";
@@ -1134,6 +1257,11 @@ public class RequerimientoCompraComparativaHelper {
 
     public List<Map<String, ?>> filasPdf(RequerimientoCompra r,
             List<RequerimientoCompraComparativa> lista) {
+        return filasPdf(r, lista, false);
+    }
+
+    private List<Map<String, ?>> filasPdf(RequerimientoCompra r, List<RequerimientoCompraComparativa> lista,
+            boolean cotizaciones) {
         List<Map<String, ?>> filas = new ArrayList<Map<String, ?>>();
         int adjudicado = r.getIdPrestadorAdjudicadoInt();
         Map<Integer, Integer> cantidadesAdjudicadas = new HashMap<Integer, Integer>();
@@ -1160,14 +1288,14 @@ public class RequerimientoCompraComparativaHelper {
         if (!hayComparativa) {
             throw new SinComparativaGuardadaException("Guarde la comparativa antes de imprimir.");
         }
-        if (faltanOfertas && (r.isReclamoRP() || WebKeysCompras.esParaAutorizar(r.getEstado())
+        if (!cotizaciones && faltanOfertas && (r.isReclamoRP() || WebKeysCompras.esParaAutorizar(r.getEstado())
                 || WebKeysCompras.esAutorizado(r.getEstado()) || r.isOrdenCompra())) {
             throw new SinComparativaGuardadaException("Faltan ofertas por transcribir. Se requiere la comparativa archivada del RP.");
         }
         validarPrestaciones(r.getDetalles());
         DecimalFormat moneda = new DecimalFormat("#,##0.00", new DecimalFormatSymbols(new Locale("es", "AR")));
         for (RequerimientoCompraComparativa c : lista) {
-            if (c.getIdComparativa() == 0) continue;
+            if (!cotizaciones && c.getIdComparativa() == 0) continue;
             Map<Integer, RequerimientoCompraComparativaDetalle> cotizados =
                     new HashMap<Integer, RequerimientoCompraComparativaDetalle>();
             for (RequerimientoCompraComparativaDetalle d : c.getDetalles()) {
@@ -1176,11 +1304,25 @@ public class RequerimientoCompraComparativaHelper {
             for (int i = 0; i < r.getDetalles().size(); i++) {
                 RequerimientoCompraDetalle item = r.getDetalles().get(i);
                 Integer cantidad = item.getCantidad();
-                if (adjudicacionConDetalle && !item.sinCantidadAdjudicada()) {
+                if (!cotizaciones && adjudicacionConDetalle && !item.sinCantidadAdjudicada()) {
                     cantidad = cantidadesAdjudicadas.containsKey(item.getIdPrestacion())
                             ? cantidadesAdjudicadas.get(item.getIdPrestacion()) : Integer.valueOf(0);
                 }
-                filas.add(filaPdf(c, cotizados.get(item.getIdPrestacion()), item, i, cantidad, adjudicado, moneda));
+                Map<String, String> fila = filaPdf(c, cotizados.get(item.getIdPrestacion()), item, i, cantidad, adjudicado, moneda);
+                if (cotizaciones) {
+                    String nombre = texto(c.getPrestador());
+                    if (c.getIdPrestador() == adjudicado) nombre += " (Proveedor adjudicado)";
+                    if (c.getIdComparativa() <= 0) {
+                        nombre += " (Sin transcribir)";
+                        String[] sinDatos = {"unitarioVisible", "neto", "iva", "iibb", "total", "pago", "envio", "plazo", "fecha", "validez"};
+                        for (String campo : sinDatos) fila.put(campo, "");
+                        fila.put("incompleto", "true");
+                    } else if (c.getIncompleto()) {
+                        nombre += " (Transcripci\u00f3n incompleta)";
+                    }
+                    fila.put("prestador", nombre);
+                }
+                filas.add(fila);
             }
         }
 
@@ -1244,7 +1386,12 @@ public class RequerimientoCompraComparativaHelper {
             List<RequerimientoCompraComparativa> lista,
             Map<String, Map<String, ?>> proveedores) {
 
-        List<Map<String, ?>> datos = filasPdf(r, lista);
+        return filasReportePdf(r, lista, proveedores, false);
+    }
+
+    public List<Map<String, ?>> filasReportePdf(RequerimientoCompra r, List<RequerimientoCompraComparativa> lista,
+            Map<String, Map<String, ?>> proveedores, boolean cotizaciones) {
+        List<Map<String, ?>> datos = filasPdf(r, lista, cotizaciones);
         TreeMap<Integer, Map<String, ?>> items =
                 new TreeMap<Integer, Map<String, ?>>();
 

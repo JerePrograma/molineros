@@ -15,6 +15,8 @@ public class ComprasLecturasOrdenRpTest {
         String nombre="Prestador vigente",codigo="VIGENTE",descripcion="Prestacion vigente";
         boolean sinMaestro,sinProveedor,empresa,empresaLibre,sinOrden,dosFechas,falla,sinAfiliado,afiliadoNoResuelto,sinReclamo;
         String tipo="NOMENCLADOR";
+        int filasPagina = 1;
+        int totalRegistros = 1;
         final List<String> consultas=new ArrayList<String>();
         final List<Map<Integer,Object>> parametros=new ArrayList<Map<Integer,Object>>();
         Connection conexion() { return (Connection)Proxy.newProxyInstance(getClass().getClassLoader(),new Class[]{Connection.class},this); }
@@ -36,7 +38,22 @@ public class ComprasLecturasOrdenRpTest {
             if(falla)throw new SQLException("Fallo JDBC sintetico");
             List<Map<String,Object>> filas=new ArrayList<Map<String,Object>>();
             if(sql.indexOf("compras.buscar_ordenes_emitidas(")>=0) {
-                if(!sinOrden)filas.add(fila("id_orden_compra",Integer.valueOf(90),"id_requerimiento",Integer.valueOf(42),"alta_fecha",Timestamp.valueOf("2026-11-02 15:23:45"),"fecha_emision",java.sql.Date.valueOf("2026-10-31"),"alta_fecha_requerimiento",Timestamp.valueOf("2026-10-01 09:00:00"),"id_sector",Integer.valueOf(4),"sector_descripcion","Sistemas","afiliado_cuil_titular",sinAfiliado?null:"20000000001","afiliado_int",sinAfiliado?null:Integer.valueOf(0),"afiliado_nombre",sinAfiliado||afiliadoNoResuelto?null:"Nombre","afiliado_apellido",sinAfiliado||afiliadoNoResuelto?null:"Apellido","afiliado_no_resuelto",afiliadoNoResuelto?"[AFILIADO NO RESUELTO]":null,"id_reclamo_prestacional",sinReclamo?null:Integer.valueOf(3002),"tipo_documento",Integer.valueOf(empresa?3:1),"prestador_id_actual",sinProveedor?null:Integer.valueOf(33),"prestador_descripcion_actual",nombre,"prestador_cuit_actual","30000000001","empresa_cuit",empresaLibre?null:"30000000002","empresa_sucursal",empresaLibre?null:"1","empresa_cuit_actual",sinProveedor?null:"30000000002","empresa_razon_actual",nombre,"descripcion_empresa","Texto libre"));
+                for (int i = 0; !sinOrden && i < filasPagina; i++) {
+                    filas.add(fila("id_orden_compra", Integer.valueOf(90 - i), "id_requerimiento", Integer.valueOf(42),
+                            "total_registros", Long.valueOf(totalRegistros),
+                            "alta_fecha", Timestamp.valueOf("2026-11-02 15:23:45"), "fecha_emision", java.sql.Date.valueOf("2026-10-31"),
+                            "alta_fecha_requerimiento", Timestamp.valueOf("2026-10-01 09:00:00"),
+                            "id_sector", Integer.valueOf(4), "sector_descripcion", "Sistemas",
+                            "afiliado_cuil_titular", sinAfiliado ? null : "20000000001", "afiliado_int", sinAfiliado ? null : Integer.valueOf(0),
+                            "afiliado_nombre", sinAfiliado || afiliadoNoResuelto ? null : "Nombre",
+                            "afiliado_apellido", sinAfiliado || afiliadoNoResuelto ? null : "Apellido",
+                            "afiliado_no_resuelto", afiliadoNoResuelto ? "[AFILIADO NO RESUELTO]" : null,
+                            "id_reclamo_prestacional", sinReclamo ? null : Integer.valueOf(3002), "tipo_documento", Integer.valueOf(empresa ? 3 : 1),
+                            "prestador_id_actual", sinProveedor ? null : Integer.valueOf(33),
+                            "prestador_descripcion_actual", nombre, "prestador_cuit_actual", "30000000001",
+                            "empresa_cuit", empresaLibre ? null : "30000000002", "empresa_sucursal", empresaLibre ? null : "1",
+                            "empresa_cuit_actual", sinProveedor ? null : "30000000002", "empresa_razon_actual", nombre, "descripcion_empresa", "Texto libre"));
+                }
             } else if(sql.indexOf("compras.orden_por_requerimiento(")>=0) {
                 if(!sinOrden)filas.add(fila("id_orden_compra",Integer.valueOf(90),"id_requerimiento",Integer.valueOf(42),"alta_fecha",Timestamp.valueOf("2026-11-02 15:23:45"),"fecha_emision",java.sql.Date.valueOf("2026-11-02"),"alta_usr","auditor","solicitante","solicitante","version_edicion",Integer.valueOf(3),"tipo_documento",Integer.valueOf(empresa?3:1),"id_prestador",empresa?null:Integer.valueOf(33),"prestador_id_actual",sinProveedor?null:Integer.valueOf(33),"prestador_descripcion_actual",nombre,"prestador_cuit_actual","30000000001","empresa_cuit",empresaLibre?null:"30000000002","empresa_sucursal",empresaLibre?null:"1","empresa_cuit_actual",sinProveedor?null:"30000000002","empresa_razon_actual",nombre,"descripcion_empresa","Texto libre","iva",BigDecimal.ZERO,"iibb",BigDecimal.ZERO));
             } else if(sql.indexOf("compras.orden_descripciones_prestaciones(")>=0) {
@@ -59,13 +76,21 @@ public class ComprasLecturasOrdenRpTest {
         Method m=RequerimientoCompraOrdenServiceImpl.class.getDeclaredMethod("obtenerPorRequerimiento",new Class[]{Connection.class,Integer.TYPE});m.setAccessible(true);
         try{return (RequerimientoCompraOrden)m.invoke(new RequerimientoCompraOrdenServiceImpl(),new Object[]{d.conexion(),Integer.valueOf(42)});}catch(InvocationTargetException e){throw (Exception)e.getCause();}
     }
+    private static void comprobarConsultaListado(String sql, boolean conRp) {
+        String parametros = conRp ? "?,?,?,?,?,null::integer,0,?" : "?,?,?,?,?,null::integer,0";
+        String esperada = "select o.*, count(*) over () as total_registros from compras.buscar_ordenes_emitidas("
+                + parametros + ") o order by o.alta_fecha desc, o.id_orden_compra desc limit ? offset ?";
+        ok(esperada.replace(" ", "").equals(sql.toLowerCase(Locale.ENGLISH).replaceAll("\\s+", "")),
+                "El conteo precede al limite y al desplazamiento; RP opcional=" + conRp);
+    }
+
     private static void listadoEmitidas() throws Exception {
         Datos d=new Datos();
         ar.com.ospim.util.ConnectionHelper.lectura=d.conexion();
         RequerimientoCompraOrdenServiceImpl servicio=new RequerimientoCompraOrdenServiceImpl();
         java.sql.Date desde=java.sql.Date.valueOf("2026-11-01");
         java.sql.Date hasta=java.sql.Date.valueOf("2026-11-02");
-        List<RequerimientoCompraOrden> ordenes=servicio.buscarEmitidas(Integer.valueOf(90),desde,hasta,Integer.valueOf(4),45,20,11);
+        List<RequerimientoCompraOrden> ordenes=servicio.buscarEmitidas(Integer.valueOf(90),desde,hasta,Integer.valueOf(4),45,0,10);
         ok(ordenes.size()==1,"Listado devuelve una cabecera por OC sin consultar detalles");
         RequerimientoCompraOrden o=ordenes.get(0);
         ok(o.getIdOrdenCompra()==90&&o.getIdRequerimientoCompra()==42,"Listado distingue ID OC del requerimiento");
@@ -77,25 +102,37 @@ public class ComprasLecturasOrdenRpTest {
         ok("Nombre".equals(o.getRequerimiento().getAfiliadoNombre())&&"Apellido".equals(o.getRequerimiento().getAfiliadoApellido()),"Referencia de afiliado actual");
         ok(d.consultas.size()==1,"Listado no hidrata cada OC ni consulta detalles por fila");
         String sql=d.consultas.get(0);
-        ok("{call compras.buscar_ordenes_emitidas(?,?,?,?,?,?,?)}".equals(sql),"Listado usa la funcion de emitidas");
+        comprobarConsultaListado(sql, false);
+        ok(o.getTotalRegistros() == 1, "Busqueda por numero OC informa una coincidencia");
         Map<Integer,Object> p=d.parametros.get(0);
         ok(Integer.valueOf(45).equals(p.get(Integer.valueOf(1))),"Estado emitida parametrizado desde configuracion");
         ok(Integer.valueOf(90).equals(p.get(Integer.valueOf(2))),"Numero OC parametrizado sin sustituir por requerimiento");
         ok(desde.equals(p.get(Integer.valueOf(3)))&&hasta.equals(p.get(Integer.valueOf(4))),"Fechas desde y hasta parametrizadas en orden");
         ok(Integer.valueOf(4).equals(p.get(Integer.valueOf(5))),"Sector parametrizado");
-        ok(Integer.valueOf(11).equals(p.get(Integer.valueOf(6)))&&Integer.valueOf(20).equals(p.get(Integer.valueOf(7))),"Paginacion conserva limite y desplazamiento");
+        ok(Integer.valueOf(10).equals(p.get(6)) && Integer.valueOf(0).equals(p.get(7)), "Primera pagina conserva limite y desplazamiento");
         d=new Datos();ar.com.ospim.util.ConnectionHelper.lectura=d.conexion();
-        ordenes=servicio.buscarEmitidas(Integer.valueOf(90),desde,hasta,Integer.valueOf(4),45,20,11,Integer.valueOf(3002));
+        ordenes=servicio.buscarEmitidas(Integer.valueOf(90),desde,hasta,Integer.valueOf(4),45,0,10,Integer.valueOf(3002));
         ok(ordenes.size()==1 && ordenes.get(0).getIdReclamoPrestacional()==3002,"Filtro RP conserva el mapeo del listado");
-        ok("{call compras.buscar_ordenes_emitidas(?,?,?,?,?,?,?,?)}".equals(d.consultas.get(0)),"RP usa la sobrecarga SQL de ocho parametros");
+        comprobarConsultaListado(d.consultas.get(0), true);
+        ok(ordenes.get(0).getTotalRegistros() == 1, "Busqueda por RP informa solo las coincidencias filtradas");
         p=d.parametros.get(0);
-        ok(p.size()==8 && Integer.valueOf(3002).equals(p.get(Integer.valueOf(8))),"Numero RP parametrizado como entero");
+        ok(p.size()==8 && Integer.valueOf(3002).equals(p.get(6)),"Numero RP parametrizado como entero");
         ok(Integer.valueOf(90).equals(p.get(Integer.valueOf(2))) && desde.equals(p.get(Integer.valueOf(3)))
                 && hasta.equals(p.get(Integer.valueOf(4))) && Integer.valueOf(4).equals(p.get(Integer.valueOf(5))),"RP combina los filtros existentes");
-        ok(Integer.valueOf(11).equals(p.get(Integer.valueOf(6))) && Integer.valueOf(20).equals(p.get(Integer.valueOf(7))),"RP conserva limite y desplazamiento");
-        d=new Datos();ar.com.ospim.util.ConnectionHelper.lectura=d.conexion();
-        ordenes=servicio.buscarEmitidas(null,null,null,null,45,0,11,null);
-        ok(d.parametros.get(0).size()==7 && "{call compras.buscar_ordenes_emitidas(?,?,?,?,?,?,?)}".equals(d.consultas.get(0)),"RP vacio conserva la funcion SQL existente");
+        ok(Integer.valueOf(10).equals(p.get(7)) && Integer.valueOf(0).equals(p.get(8)), "RP conserva limite y desplazamiento");
+        d = new Datos();
+        d.filasPagina = 3;
+        d.totalRegistros = 23;
+        ar.com.ospim.util.ConnectionHelper.lectura = d.conexion();
+        ordenes = servicio.buscarEmitidas(null, null, null, null, 45, 20, 10, null);
+        comprobarConsultaListado(d.consultas.get(0), false);
+        p = d.parametros.get(0);
+        ok(p.size() == 7 && Integer.valueOf(10).equals(p.get(6)) && Integer.valueOf(20).equals(p.get(7)),
+                "Sin RP, la tercera pagina solicita diez filas desde la posicion veinte");
+        ok(ordenes.size() == 3, "La ultima pagina tiene tres ordenes");
+        for (RequerimientoCompraOrden emitida : ordenes) {
+            ok(emitida.getTotalRegistros() == 23, "Cada OC conserva el total de la busqueda completa");
+        }
         d=new Datos();d.nombre="Prestador actualizado";ar.com.ospim.util.ConnectionHelper.lectura=d.conexion();
         ordenes=servicio.buscarEmitidas(null,null,null,null,45,0,11);
         ok("Prestador actualizado".equals(ordenes.get(0).getProveedor()),"Listado vuelve a resolver el prestador vigente");

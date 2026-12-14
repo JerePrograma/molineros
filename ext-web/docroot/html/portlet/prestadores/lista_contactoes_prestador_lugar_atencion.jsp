@@ -8,6 +8,7 @@ List<ContactoElectronicoPrestador> contactoesLugarAtPrestador = null;
 
 contactoesLugarAtPrestador =  (ArrayList<ContactoElectronicoPrestador>) request.getSession().getAttribute(WebKeysLiquidaciones.LUGAR_ATENCION_CONTACTOES_EN_SESSION);
 
+boolean ordenCompraPendiente = false;
 List<String> headerNames = new ArrayList<String>();
 
 headerNames.add("Tipo");
@@ -37,6 +38,9 @@ if (contactoesLugarAtPrestador != null && contactoesLugarAtPrestador.size()>0){
 	 		row.addText("Sitio Web");
  		}else if (ce.getTipo().equals(ContactoElectronico.Tipo.FAX)){
 	 		row.addText("Factura");
+		}else if (ce.getTipo().equals(ContactoElectronico.Tipo.COMPRAS)){
+			row.addText("ORDEN DE COMPRA");
+			if (ce.getEstado() == ContactoElectronico.ESTADOS.NUEVO) ordenCompraPendiente = true;
  		}
   		row.addText(ce.getContacto());
   		row.addText(ce.getObservaciones());
@@ -64,6 +68,12 @@ if (contactoesLugarAtPrestador != null && contactoesLugarAtPrestador.size()>0){
 %>
 <!-- Poner excepcion para Contacto duplicado ?? -->
 
+<% if (request.getAttribute("contactoComprasError") != null) { %>
+<div class="portlet-msg-error"><%= com.liferay.portal.kernel.util.HtmlUtil.escape((String) request.getAttribute("contactoComprasError")) %></div>
+<% } %>
+<% if (ordenCompraPendiente) { %>
+<p id="<portlet:namespace />ordenCompraPendiente" class="portlet-msg-info">Correo de OC pendiente. Confirme el lugar de atenci&oacute;n y luego pulse Guardar prestador.</p>
+<% } %>
 <liferay-ui:search-iterator searchContainer="<%= searchContainer %>" />	
 
 

@@ -6,7 +6,8 @@ ALTER TABLE compras.requerimiento ADD afiliado_cuil_titular varchar DEFAULT '200
 ALTER TABLE compras.requerimiento_reclamo_prestacional ADD token_reserva varchar,ADD ultimo_error varchar,
     ADD modi_fecha timestamp,ADD modi_usr varchar,ADD baja_usr varchar;
 ALTER TABLE autorizaciones.reclamos_prestacionales ADD cuil_titular varchar DEFAULT '20000000001', ADD inte integer DEFAULT 0;
-ALTER TABLE compras.orden_compra ADD id_reclamo_prestacional integer;
+CREATE TABLE compras.orden_compra_externa (
+    id_orden_compra integer UNIQUE REFERENCES compras.orden_compra(id_orden_compra), id_reclamo_prestacional integer);
 -- La conciliacion externa tiene su propia suite. Esta frontera registra solo la invalidacion solicitada.
 CREATE TABLE compras.fixture_retiro_vinculo(req integer,rp integer,usuario varchar,motivo varchar);
 CREATE FUNCTION compras.retirar_preparacion_por_cambio_adjudicado(integer,integer,varchar,varchar)
@@ -32,9 +33,23 @@ BEGIN
     SELECT * INTO STRICT vista FROM compras.revisar_correccion_vinculo_rp(601,703);
     IF vista.impedimento IS NULL OR vista.impedimento NOT LIKE '%otro afiliado%' THEN
         RAISE EXCEPTION 'Se admitio un RP de otro afiliado'; END IF;
-    INSERT INTO compras.orden_compra(id_orden_compra,id_requerimiento,id_reclamo_prestacional) VALUES(9901,601,701);
+    INSERT INTO compras.orden_compra(id_orden_compra,id_requerimiento) VALUES(9901,601);
     SELECT * INTO STRICT vista FROM compras.revisar_correccion_vinculo_rp(601,702);
     IF vista.impedimento IS NULL OR vista.impedimento NOT LIKE '%OC activa%' THEN RAISE EXCEPTION 'Se admitio la correccion con OC'; END IF;
+    UPDATE compras.orden_compra SET id_requerimiento=602 WHERE id_orden_compra=9901;
+    INSERT INTO compras.requerimiento_reclamo_prestacional(id_requerimiento,id_reclamo_prestacional,estado)
+        VALUES(602,702,'VINCULADO');
+    SELECT * INTO STRICT vista FROM compras.revisar_correccion_vinculo_rp(601,702);
+    IF vista.impedimento IS DISTINCT FROM 'La compra o uno de los RP tiene una OC activa. Revise su rectificacion antes de corregir el vinculo.' THEN
+        RAISE EXCEPTION 'No se detecto la OC del requerimiento asociado al RP de destino'; END IF;
+    DELETE FROM compras.requerimiento_reclamo_prestacional WHERE id_requerimiento=602;
+    INSERT INTO compras.orden_compra_externa VALUES(9901,702);
+    SELECT * INTO STRICT vista FROM compras.revisar_correccion_vinculo_rp(601,702);
+    IF vista.impedimento IS NULL OR vista.impedimento NOT LIKE '%OC activa%' THEN RAISE EXCEPTION 'Falta la OC externa del RP'; END IF;
+    UPDATE compras.orden_compra SET baja_fecha=now() WHERE id_orden_compra=9901;
+    SELECT * INTO STRICT vista FROM compras.revisar_correccion_vinculo_rp(601,702);
+    IF vista.impedimento IS NOT NULL THEN RAISE EXCEPTION 'Una OC dada de baja bloqueo la correccion: %',vista.impedimento; END IF;
+    DELETE FROM compras.orden_compra_externa WHERE id_orden_compra=9901;
     DELETE FROM compras.orden_compra WHERE id_orden_compra=9901;
     INSERT INTO compras.imputacion_prueba VALUES(702);
     SELECT * INTO STRICT vista FROM compras.revisar_correccion_vinculo_rp(601,702);
@@ -98,3 +113,62 @@ BEGIN
 END;
 $estado$;
 SELECT 'ESTADO_CON_RP_REGULARIZADO_OK' AS resultado;
+
+-- La consulta del vinculo ya activo no abre otra rectificacion.
+DO $consulta$
+DECLARE
+    vista record;
+    etapa integer;
+    cantidad_inicial integer;
+    retiros_iniciales integer;
+    version_inicial bigint;
+    requerimiento_previo jsonb;
+    vinculo_previo jsonb;
+    aviso_previo jsonb;
+BEGIN
+    SELECT count(*) INTO cantidad_inicial FROM compras.requerimiento_correccion_vinculo_rp WHERE id_requerimiento=601;
+    SELECT count(*) INTO retiros_iniciales FROM compras.fixture_retiro_vinculo WHERE req=601;
+    version_inicial:=compras.revision_solicitud_autorizacion(601);
+    INSERT INTO compras.requerimiento_autorizacion_notificacion(id_requerimiento,estado_envio,fecha_resultado)
+        VALUES(601,'ENVIADO',now());
+    INSERT INTO compras.imputacion_prueba VALUES(702);
+    FOREACH etapa IN ARRAY ARRAY[4,5,6,7] LOOP
+        UPDATE compras.requerimiento SET estado=etapa WHERE id_requerimiento=601;
+        SELECT to_jsonb(r) INTO requerimiento_previo FROM compras.requerimiento r WHERE id_requerimiento=601;
+        SELECT to_jsonb(v) INTO vinculo_previo FROM compras.requerimiento_reclamo_prestacional v WHERE id_requerimiento=601;
+        SELECT to_jsonb(n) INTO aviso_previo FROM compras.requerimiento_autorizacion_notificacion n WHERE id_requerimiento=601;
+        SELECT * INTO STRICT vista FROM compras.revisar_correccion_vinculo_rp(601,702);
+        IF vista.rp_actual IS DISTINCT FROM 702 OR vista.rp_nuevo IS DISTINCT FROM 702 OR
+           vista.impedimento IS DISTINCT FROM 'El RP 702 ya figura vinculado a este requerimiento. No hay cambios para guardar.'
+           OR vista.revision IS NOT NULL OR vista.consecuencia IS NOT NULL THEN
+            RAISE EXCEPTION 'La consulta del mismo RP en estado % no fue informativa: %',etapa,vista;
+        END IF;
+        BEGIN
+            PERFORM compras.corregir_vinculo_rp(601,702,repeat('1',32)::varchar,'Intento directo','abm');
+            RAISE EXCEPTION 'La escritura directa admitio una nueva correccion' USING ERRCODE='P0999';
+        EXCEPTION WHEN raise_exception THEN
+            IF SQLERRM IS DISTINCT FROM 'Los datos cambiaron. Vuelva a revisar el vinculo.' THEN RAISE; END IF;
+        END;
+        IF (SELECT to_jsonb(r) FROM compras.requerimiento r WHERE id_requerimiento=601) IS DISTINCT FROM requerimiento_previo
+           OR (SELECT to_jsonb(v) FROM compras.requerimiento_reclamo_prestacional v WHERE id_requerimiento=601) IS DISTINCT FROM vinculo_previo
+           OR (SELECT to_jsonb(n) FROM compras.requerimiento_autorizacion_notificacion n WHERE id_requerimiento=601) IS DISTINCT FROM aviso_previo
+           OR (SELECT count(*) FROM compras.requerimiento_correccion_vinculo_rp WHERE id_requerimiento=601)<>cantidad_inicial
+           OR (SELECT count(*) FROM compras.fixture_retiro_vinculo WHERE req=601)<>retiros_iniciales
+           OR compras.revision_solicitud_autorizacion(601) IS DISTINCT FROM version_inicial THEN
+            RAISE EXCEPTION 'La consulta o su intento de escritura altero el expediente en estado %',etapa;
+        END IF;
+    END LOOP;
+    UPDATE compras.requerimiento_reclamo_prestacional SET token_reserva='reserva' WHERE id_requerimiento=601;
+    SELECT * INTO STRICT vista FROM compras.revisar_correccion_vinculo_rp(601,702);
+    IF vista.impedimento IS NULL OR vista.impedimento NOT LIKE 'Revise el estado del vinculo%' THEN
+        RAISE EXCEPTION 'Se informo como vigente un vinculo con reserva pendiente';
+    END IF;
+    UPDATE compras.requerimiento_reclamo_prestacional SET token_reserva=NULL WHERE id_requerimiento=601;
+    UPDATE autorizaciones.reclamos_prestacionales SET baja_fecha=now() WHERE id=702;
+    SELECT * INTO STRICT vista FROM compras.revisar_correccion_vinculo_rp(601,702);
+    IF vista.impedimento IS NULL OR vista.impedimento NOT LIKE 'Revise el estado del vinculo%' THEN
+        RAISE EXCEPTION 'Se informo como vigente un RP dado de baja';
+    END IF;
+END;
+$consulta$;
+SELECT 'MISMO_RP_CONSULTA_SIN_EFECTOS_OK' AS resultado;

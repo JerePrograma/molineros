@@ -1,4 +1,6 @@
 import ar.com.ospim.compras.requerimientos.action.RectificacionCompraPopup;
+import ar.com.ospim.compras.requerimientos.action.RequerimientoCompraGuardadoToken;
+import ar.com.ospim.compras.requerimientos.action.ValidacionCompraException;
 import com.liferay.portal.theme.ThemeDisplay;
 import com.liferay.portal.util.WebKeys;
 import java.lang.reflect.InvocationHandler;
@@ -44,6 +46,7 @@ public class ComprasRectificacionPopupTest {
             if (n.equals("getParameterValues")) { String v=parametros.get(a[0]);return v==null ? null : new String[]{v}; }
             Map<String,Object> datos = p instanceof PortletSession ? sesion : atributos;
             if (n.equals("getAttribute")) return datos.get(a[0]);
+            if (n.equals("removeAttribute")) { datos.remove(a[0]);return null; }
             if (n.equals("setAttribute")) { datos.put((String)a[0],a[1]);return null; }
             if (n.equals("setRenderParameter")) { respuesta.put((String)a[0],(String)a[1]);return null; }
             if (n.equals("getMethod")) return "POST";
@@ -66,12 +69,42 @@ public class ComprasRectificacionPopupTest {
         if (!valor) throw new AssertionError(nombre);
         controles++;System.out.println("OK " + nombre);
     }
+    private static void probarTokenAdjuntos() throws Exception {
+        String revision = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+        Contexto c = new Contexto(new HashMap<String,Object>());
+        Method emitir = RequerimientoCompraGuardadoToken.class.getDeclaredMethod("emitirRectificacionAdjuntos",
+                javax.portlet.PortletRequest.class, Integer.TYPE, String.class);
+        Method consumir = RequerimientoCompraGuardadoToken.class.getDeclaredMethod("consumirRectificacionAdjuntos",
+                ActionRequest.class, String.class, Integer.TYPE, String.class);
+        emitir.setAccessible(true);
+        consumir.setAccessible(true);
+        String token = (String)emitir.invoke(null, c.proxy(RenderRequest.class), Integer.valueOf(128), revision);
+        ActionRequest post = (ActionRequest)c.proxy(ActionRequest.class);
+        exigirRechazoToken(consumir, post, token, 129, revision, "otro requerimiento");
+        exigirRechazoToken(consumir, post, token, 128, revision.substring(1) + "a", "otra revision");
+        consumir.invoke(null, post, token, Integer.valueOf(128), revision);
+        exigirRechazoToken(consumir, post, token, 128, revision, "reenvio consumido");
+    }
+
+    private static void exigirRechazoToken(Method consumir, ActionRequest post, String token, int id,
+            String revision, String caso) throws Exception {
+        try {
+            consumir.invoke(null, post, token, Integer.valueOf(id), revision);
+        } catch (java.lang.reflect.InvocationTargetException fallo) {
+            if (!(fallo.getCause() instanceof ValidacionCompraException)) throw fallo;
+            comprobar(true, "token de adjuntos rechazado por " + caso);
+            return;
+        }
+        throw new AssertionError("Se acepto el token de adjuntos para " + caso);
+    }
+
     public static void main(String[] args) throws Exception {
         System.setSecurityManager(new SecurityManager() {
             public void checkPermission(Permission p) { }
             public void checkConnect(String host, int port) { throw new SecurityException("Prueba sin red"); }
         });
-        for (String op : new String[]{"ADJUDICACION","PRODUCTOS","RP","EMPRESA"}) {
+        probarTokenAdjuntos();
+        for (String op : new String[]{"ADJUDICACION","PRODUCTOS","RP","EMPRESA","ADJUNTOS"}) {
             Contexto c=new Contexto(new HashMap<String,Object>());
             c.registrar(op,"revision");
             comprobar("revision".equals(c.recibo(op).get("estado")),op+" devuelve revision correlacionada");

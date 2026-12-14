@@ -30,6 +30,21 @@ if (fechaNacimientoAfil == null) {
 
 String obsGrpFliar = null;
 
+String nroCredencialAvalian = "";
+
+if (afiliado != null && afiliado.getCuil_titular() != null && !afiliado.getCuil_titular().trim().isEmpty()) {
+    try {
+        String credencial = BusquedaAfiliadoServiceUtil.getCredencialAvalian(afiliado.getCuil_titular(), afiliado.getInte());
+
+        if (credencial != null && !credencial.isEmpty()) {
+            nroCredencialAvalian = credencial;
+        }
+
+    } catch (Exception e) {
+        nroCredencialAvalian = "No disponible";
+    }
+}
+
 /* if(afiliado != null) {
 	obsGrpFliar = EditarAfiliadoServiceUtil.getObservacionesGrupoFliar(afiliado.getCuil_titular(), afiliado.getInte());
 } */
@@ -95,7 +110,18 @@ if (afiliado != null && afiliado.getCuil_titular() != null && !"".equals(afiliad
 
 <fieldset class="block-labels"><legend><liferay-ui:message
 	key="datos-afiliado" /></legend>
-<table class="lfr-table">
+<table class="lfr-table" style="width: 100%;">
+
+	 <% if (afiliado != null) { %>
+        <tr>
+            <td colspan="11" style="text-align: right; padding: 5px 15px 10px 0;">
+                <span style="color: #008B65; font-weight: bold; font-size: 14px;">
+                    Credencial Avalian: <%= nroCredencialAvalian %>
+                </span>
+            </td>
+        </tr>
+    <% } %>
+    
 	<%if (afiliado != null && afiliado.getBaja_fecha() != null){ %>
 	<tr>
 		<td>

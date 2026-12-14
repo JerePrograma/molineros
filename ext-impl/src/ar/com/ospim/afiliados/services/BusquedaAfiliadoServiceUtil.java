@@ -190,5 +190,8 @@ public class BusquedaAfiliadoServiceUtil {
 	    return getInstance().buscarCodigoAntecedenteGrupoFamiliar(cuilTitular);
 	}
 	
+	public static String getCredencialAvalian(String cuilTitular, int inte) throws Exception {
+	    return getInstance().getCredencialAvalian(cuilTitular, inte);
+	}
 	
 }

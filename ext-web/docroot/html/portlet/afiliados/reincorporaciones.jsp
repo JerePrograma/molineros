@@ -77,12 +77,14 @@
 								sb.append(afiliado.getInte());
 								sb.append("');");
 							} */
+							
+							/*
 							sb.append("\" onclick=\"javascript:verificaSiEstaVigente('");
 							sb.append(afiliado.getCuil_titular());
 							sb.append("','");
 							sb.append(afiliado.getInte());
 							sb.append("');");
-							
+							*/
 							/* sb.append("\" checked=\"false"); */
 							/* sb.append("\" checked=\"true"); */
 							sb.append("\"/>");

@@ -25,6 +25,10 @@ public class ComprasOrdenPdfTest {
             comprobarPesos(pdf);
             comprobarCamposVacios(pdf, caso);
             String emitida = texto(pdf);
+            if (emitida.indexOf("Lugar de entrega:") < 0 || emitida.indexOf("Observaciones:") >= 0
+                    || emitida.indexOf("FIN_OBSERVACIONES") >= 0) {
+                throw new Exception("Datos de entrega u observaciones generales incorrectos.");
+            }
             String entregaConfirmada = new java.text.SimpleDateFormat("dd/MM/yyyy")
                     .format(orden.getFechaEstimadaEntrega());
             String numeroOrden = new java.text.DecimalFormat("00000000").format(orden.getIdOrdenCompra());
@@ -35,6 +39,10 @@ public class ComprasOrdenPdfTest {
             comprobarFinalesLargos(pdf, caso);
             comprobarIdentidadYFirmas(pdf);
             if (caso == 1) {
+                if (!emitida.contains(orden.getLugarEntrega()) || !emitida.contains("compras@example.invalid")
+                        || !emitida.contains("pedidos@example.invalid")) {
+                    throw new Exception("Falta la direccion o un correo del proveedor en el PDF.");
+                }
                 if (ocurrencias(emitida, "24/48") != 1 || emitida.indexOf("45 dias") < 0
                         || emitida.indexOf("Envio registrado") < 0 || emitida.indexOf("Plazo registrado") < 0) {
                     throw new Exception("El PDF debe distinguir forma de pago, plazo de entrega e indicaciones.");
@@ -193,7 +201,7 @@ public class ComprasOrdenPdfTest {
         if (caso != 3) return;
         String contenido = texto(pdf);
         String[] finales = { "FIN_PROVEEDOR", "FIN_DOMICILIO", "FIN_CONTACTO", "FIN_EMAIL",
-                "FIN_CONDICION", "FIN_PAGO", "FIN_SOLICITANTE", "FIN_ENTREGA", "FIN_OBSERVACIONES" };
+                "FIN_CONDICION", "FIN_PAGO", "FIN_SOLICITANTE", "FIN_ENTREGA", "FIN_DIRECCION" };
         for (int i = 0; i < finales.length; i++) {
             if (contenido.indexOf(finales[i]) < 0) throw new Exception("Texto largo recortado: " + finales[i]);
         }
@@ -299,6 +307,8 @@ public class ComprasOrdenPdfTest {
         o.setCondicion("Condicion registrada"); o.setFormaPago("Forma de pago registrada"); o.setPlazoPago("Plazo registrado");
         o.setEntrega("Entrega registrada en el requerimiento"); o.setSolicitante("Sector solicitante");
         if (caso == 1) {
+            o.setLugarEntrega("Av. de Prueba 123, planta baja");
+            o.setProveedorEmail("compras@example.invalid;pedidos@example.invalid");
             o.setFormaPago("45 dias");
             o.setPlazoEntregaComparativa("24/48");
             o.setEntrega("24/48 - Envio registrado");
@@ -329,6 +339,7 @@ public class ComprasOrdenPdfTest {
             o.setProveedorContacto(largo + "FIN_CONTACTO"); o.setProveedorEmail(largo + "FIN_EMAIL");
             o.setCondicion(largo + "FIN_CONDICION"); o.setFormaPago(largo + "FIN_PAGO");
             o.setSolicitante(largo + "FIN_SOLICITANTE");
+            o.setLugarEntrega("Deposito - entrada por calle de prueba 321 FIN_DIRECCION");
             o.setEntrega(largo + "FIN_ENTREGA"); o.setObservaciones(largo + largo + "FIN_OBSERVACIONES");
         }
         if (caso == 4) {

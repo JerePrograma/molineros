@@ -9,10 +9,12 @@ import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
 import java.math.BigDecimal;
 import java.sql.Connection;
-import java.sql.DriverManager;
+import com.mchange.v2.c3p0.ComboPooledDataSource;
 import java.sql.ResultSet;
 import java.sql.Statement;
 import java.util.Arrays;
+import java.util.Collections;
+import java.util.Map;
 import java.util.List;
 
 /** Fixture aislada de solicitud_cambio_adjudicado_test.sql, con el aplicador de RP simulado en PG. */
@@ -35,10 +37,20 @@ public class ComprasCambioAdjudicadoTransaccionTest {
             public void checkConnect(String host,int puerto,Object contexto) { checkConnect(host,puerto); }
         });
         Class.forName("org.postgresql.Driver");
-        Connection con = DriverManager.getConnection("jdbc:postgresql://127.0.0.1:" + args[1] + "/" + args[0], "postgres", "");
+        ComboPooledDataSource pool = new ComboPooledDataSource();
+        pool.setJdbcUrl("jdbc:postgresql://127.0.0.1:" + args[1] + "/" + args[0]);
+        pool.setUser("postgres");
+        pool.setMinPoolSize(1);
+        pool.setInitialPoolSize(1);
+        pool.setMaxPoolSize(1);
+        Connection con = null;
         try {
+            con = pool.getConnection();
+            exigir("com.mchange.v2.c3p0.impl.NewProxyConnection".equals(con.getClass().getName()),
+                    "La transaccion debe usar el proxy c3p0 del portal");
             con.setAutoCommit(false);
             Transaccion tx = transaccion(con);
+            probarArraysRectificacion(tx, con);
             CambioAdjudicadoCompra c = propuesta("a", "abm_inicial");
             c.setAreaPendiente("Liquidaciones");
             c.setConsecuencia("Pago imputado");
@@ -80,8 +92,39 @@ public class ComprasCambioAdjudicadoTransaccionTest {
                     "Nueva oferta efectiva una vez y segundo renglón omitido explícitamente");
             System.out.println("JAVA_PG_OK pendientes, importes, retoma, idempotencia, rollback, renglones y auditoria");
         } finally {
-            con.close();
+            try {
+                if (con != null) con.close();
+            } finally {
+                pool.close();
+            }
         }
+    }
+
+    private static void probarArraysRectificacion(Transaccion tx, Connection con) throws Exception {
+        RequerimientoCompraDetalle primero = detalle(804, 3, 0);
+        primero.setPrecioUnitarioEstimado(new BigDecimal("1234567890.01"));
+        List<RequerimientoCompraDetalle> filas = Arrays.asList(primero, detalle(702,0,0), detalle(701,2,7));
+        exigir("128|58296|{804,702,701}|{3,NULL,2}".equals(tx.impedimentoPrestacionesCambio(128, 58296, filas)),
+                "La previsualizacion debe conservar orden y omisiones");
+        exigir("128|58296|{}|{}".equals(tx.impedimentoPrestacionesCambio(128, 58296,
+                Collections.<RequerimientoCompraDetalle>emptyList())), "Previsualizacion sin renglones");
+        tx.aplicarCambioAdjudicadoRp(128, 58296, 10, 11, 2624, filas, "fixture");
+        exigir(cantidad(con, "SELECT count(*) FROM compras.fixture_aplicacion WHERE id_requerimiento=128 "
+                + "AND id_rp=58296 AND id_documento=2624 AND ids=ARRAY[804,702,701] AND cantidades=ARRAY[3,NULL,2] "
+                + "AND unitarios=ARRAY[1234567890.01,NULL,7]::numeric[]") == 1, "Aplicacion en RP de los mismos renglones");
+        String motivo = "Ajustar oferta, con 'comillas' y {llaves}";
+        Map<String,String> empresa = tx.iniciarCambioEmpresa(128, 2624, "rev", "ver", "sha", "fixture", motivo,
+                new Integer[]{17,null,5}, new BigDecimal[]{new BigDecimal("42.012300"),null,new BigDecimal("1E+4")});
+        exigir("{17,NULL,5}".equals(empresa.get("ids")) && "{42.012300,NULL,10000}".equals(empresa.get("unitarios"))
+                && motivo.equals(empresa.get("motivo")),
+                "El inicio de cambio de empresa conserva precision, escala y nulos");
+        empresa = tx.iniciarCambioEmpresa(128, 2624, "rev", "ver", "sha", "fixture", "rectificacion",
+                new Integer[0], new BigDecimal[0]);
+        exigir("{}".equals(empresa.get("ids")) && "{}".equals(empresa.get("unitarios")), "Arrays vacios de empresa");
+        empresa = tx.iniciarCambioEmpresa(128, 2624, "rev", "ver", "sha", "fixture", motivo, null, null);
+        exigir(empresa.containsKey("ids") && empresa.get("ids") == null && empresa.containsKey("unitarios")
+                && empresa.get("unitarios") == null, "Arrays SQL nulos de empresa");
+        tx.rollback();
     }
 
     private static Transaccion transaccion(Connection con) throws Exception {

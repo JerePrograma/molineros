@@ -10,6 +10,7 @@ public class RequerimientoCompraOrden {
 
     public static final String MONEDA_PESOS = "ARS";
 
+    private int totalRegistros;
     private int idOrdenCompra;
     private int idRequerimientoCompra;
     private int idReclamoPrestacional;
@@ -22,6 +23,8 @@ public class RequerimientoCompraOrden {
     private Date modiFecha;
     private String modiUsr;
     private int versionEdicion;
+    private String lugarEntrega;
+    private int idPrestadorOrigen;
     private String proveedor;
     private String proveedorCuit;
     private String proveedorDomicilio;
@@ -44,6 +47,9 @@ public class RequerimientoCompraOrden {
     private List<RequerimientoCompraDetalle> detalles =
             new ArrayList<RequerimientoCompraDetalle>();
 
+    public int getTotalRegistros() { return totalRegistros; }
+    public void setTotalRegistros(int totalRegistros) { this.totalRegistros = totalRegistros; }
+
     public int getIdOrdenCompra() { return idOrdenCompra; }
     public void setIdOrdenCompra(int idOrdenCompra) { this.idOrdenCompra = idOrdenCompra; }
 
@@ -61,6 +67,12 @@ public class RequerimientoCompraOrden {
 
     public Date getFechaEmision() { return fechaEmision; }
     public void setFechaEmision(Date fechaEmision) { this.fechaEmision = fechaEmision; }
+
+    public String getLugarEntrega() { return lugarEntrega; }
+    public void setLugarEntrega(String lugarEntrega) { this.lugarEntrega = lugarEntrega; }
+
+    public int getIdPrestadorOrigen() { return idPrestadorOrigen; }
+    public void setIdPrestadorOrigen(int idPrestadorOrigen) { this.idPrestadorOrigen = idPrestadorOrigen; }
 
     public Date getFechaEstimadaEntrega() { return fechaEstimadaEntrega; }
     public void setFechaEstimadaEntrega(Date fechaEstimadaEntrega) { this.fechaEstimadaEntrega = fechaEstimadaEntrega; }

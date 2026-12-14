@@ -18,6 +18,7 @@ import com.liferay.portal.kernel.servlet.SessionErrors;
 import com.liferay.portal.kernel.servlet.SessionMessages;
 import com.liferay.portal.kernel.upload.UploadPortletRequest;
 import com.liferay.portal.kernel.util.ParamUtil;
+import com.liferay.portal.model.User;
 import com.liferay.portal.struts.PortletAction;
 import com.liferay.portal.util.PortalUtil;
 
@@ -89,13 +90,20 @@ public class ImportarFarmaciasAdmifarmAction extends PortletAction {
 
         try {
 
-            int cantidadImportada =ImportarFarmaciasAdmifarmServiceUtil.importarFarmaciasAdmifarm(archivo);
+        	User usuario = PortalUtil.getUser(actionRequest);
 
-            _log.info("Farmacias Admifarm importadas correctamente. " +"Cantidad de registros: " +cantidadImportada);
+            if (usuario == null || usuario.isDefaultUser()) {
+                throw new IllegalStateException(
+                    "No se pudo identificar el usuario que realiza la importación."
+                );
+            }
+
+            String username = usuario.getScreenName();
+            
+            int cantidadImportada =ImportarFarmaciasAdmifarmServiceUtil.importarFarmaciasAdmifarm(archivo, username);
             SessionMessages.add(actionRequest,"farmacias-admifarm-importadas");
 
         } catch (IllegalArgumentException e) {
-            _log.warn("Archivo de Farmacias Admifarm rechazado: " +e.getMessage());
 
             SessionErrors.add(actionRequest,"error-farmacias-admifarm-formato");
 
@@ -110,7 +118,6 @@ public class ImportarFarmaciasAdmifarmAction extends PortletAction {
     }
 
     private void redirigirFarmaciasAdmifarm(String redirect,ActionResponse actionResponse) throws Exception {
-        _log.info("Farmacias Admifarm: " +redirect);
 
         actionResponse.sendRedirect(redirect);
     }

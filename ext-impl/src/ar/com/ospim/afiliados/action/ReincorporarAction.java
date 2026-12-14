@@ -21,6 +21,7 @@ import ar.com.ospim.afiliados.WebKeysAfiliados;
 import ar.com.ospim.afiliados.beans.AfiPlan;
 import ar.com.ospim.afiliados.beans.Afiliado;
 import ar.com.ospim.afiliados.beans.SituacionLaboral;
+import ar.com.ospim.afiliados.services.EditarAfiliadoServiceUtil;
 import ar.com.ospim.afiliados.services.PlanServiceUtil;
 import ar.com.ospim.afiliados.services.ReincorporarServiceUtil;
 import ar.com.ospim.afiliados.services.SituLaboralServiceUtil;
@@ -86,6 +87,34 @@ public class ReincorporarAction extends PortletAction {
 			Afiliado afiTitu = null;
 			if (null != reincorporar && reincorporar.trim().length() > 0) {
 				afiliados = listaAfiliadosReincorporar(reincorporar, idCorrespondencia);
+				
+				// Validar la fecha de reincorporacion
+				if (vigen_fecha == null) {
+				    SessionErrors.add(req, "fecha-reincorporacion-invalida");
+
+				    return mapping.findForward(
+				        "portlet.afiliados.reincorporaciones.result");
+				}
+
+				// Validar vigencia en otro grupo familiar a la fecha de reincorporacion solicitada
+				for (Afiliado afi : afiliados) {
+
+				    boolean vigente =
+				        EditarAfiliadoServiceUtil.estaVigenteEnOtroGrupoFliar(
+				            afi.getCuil_titular(),
+				            String.valueOf(afi.getInte()),
+				            vigen_fecha
+				        );
+
+				    if (vigente) {
+
+				        SessionErrors.add(req, "afiliado-vigente-en-otro-grupo");
+
+				        return mapping.findForward(
+				            "portlet.afiliados.reincorporaciones.result");
+				    }
+				}
+				
 				for (int i = 0; i < afiliados.size(); i++) {
 					int inteTit = afiliados.get(i).getInte();
 					if (inteTit == 0) {

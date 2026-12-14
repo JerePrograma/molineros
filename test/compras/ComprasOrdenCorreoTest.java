@@ -98,12 +98,12 @@ public class ComprasOrdenCorreoTest {
 
     private static class Padron extends NotificarCotizacionPrestadorHelper {
         int consultas;
-        String contacto = "cotizaciones@example.invalid;cotizaciones@example.invalid";
+        String contacto = "compras@example.invalid;compras@example.invalid;otra@example.invalid";
 
         boolean qa;
         protected boolean redireccionQaHabilitada() { return qa; }
 
-        String resolverContactosCotizacion(int prestador) {
+        String resolverContactosOrdenCompra(int prestador) {
             exigir(prestador == 17, "padron del adjudicado");
             consultas++;
             return contacto;
@@ -111,32 +111,32 @@ public class ComprasOrdenCorreoTest {
     }
 
     private static void probarDestinos() throws Exception {
+        exigir("C".equals(ar.com.ospim.global.beans.ContactoElectronico.Tipo.getTipoById("C").getId()),
+                "el contacto C conserva su identidad al leerlo");
         Padron padron = new Padron();
-        String[] destinos = padron.resolverDestinosOrdenCompra(17, "oc@example.invalid");
-        exigir(destinos.length == 1 && destinos[0].equals("oc@example.invalid") && padron.consultas == 0,
-                "buzon especifico preferente");
-        destinos = padron.resolverDestinosOrdenCompra(17, "  ");
-        exigir(destinos.length == 1 && destinos[0].equals("cotizaciones@example.invalid")
-                && padron.consultas == 1, "contactos de cotizacion deduplicados");
-        try {
-            padron.resolverDestinosOrdenCompra(17, "invalido");
-            throw new AssertionError("Se envio a otro buzon pese a un especifico invalido.");
-        } catch (IllegalArgumentException correcto) {
-            exigir(padron.consultas == 1, "sin sustitucion del correo explicito invalido");
-        }
+        String[] destinos = padron.resolverDestinosOrdenCompra(17);
+        exigir(destinos.length == 2 && destinos[0].equals("compras@example.invalid")
+                && destinos[1].equals("otra@example.invalid") && padron.consultas == 1,
+                "contactos de compras multiples y deduplicados");
         padron.contacto = "invalido;<fuera@example.invalid>";
         try {
-            padron.resolverDestinosOrdenCompra(17, null);
-            throw new AssertionError("Acepto direcciones de cotizacion invalidas en produccion.");
+            padron.resolverDestinosOrdenCompra(17);
+            throw new AssertionError("Acepto direcciones de compras invalidas.");
         } catch (IllegalArgumentException correcto) {
             exigir(padron.consultas == 2, "rechazo sin redireccion de produccion");
         }
         padron.contacto = null;
         try {
-            padron.resolverDestinosOrdenCompra(17, null);
-            throw new AssertionError("Acepto un prestador sin destinatarios.");
+            padron.resolverDestinosOrdenCompra(17);
+            throw new AssertionError("Acepto un prestador sin destinatarios C.");
         } catch (IllegalArgumentException correcto) {
-            exigir(padron.consultas == 3, "rechazo con contactos vacios");
+            exigir(padron.consultas == 3, "rechazo con contactos C vacios");
+        }
+        try {
+            padron.resolverDestinosOrdenCompra(0);
+            throw new AssertionError("Acepto un prestador inexistente.");
+        } catch (IllegalArgumentException correcto) {
+            exigir(padron.consultas == 3, "sin consulta para un prestador invalido");
         }
     }
 
@@ -153,10 +153,10 @@ public class ComprasOrdenCorreoTest {
             });
             Padron padron = new Padron();
             padron.qa = true;
-            String[] destinos = padron.resolverDestinosOrdenCompra(17, "oc@example.invalid");
+            String[] destinos = padron.resolverDestinosOrdenCompra(17);
             exigir(destinos.length == 1 && destinos[0].equals("prueba@example.invalid"), "destino exclusivo QA");
             padron.contacto = null;
-            destinos = padron.resolverDestinosOrdenCompra(17, null);
+            destinos = padron.resolverDestinosOrdenCompra(17);
             exigir(destinos.length == 1 && destinos[0].equals("prueba@example.invalid"), "QA sin correo real");
         } finally {
             instancia.set(null, original);

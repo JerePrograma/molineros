@@ -1,13 +1,20 @@
 package ar.com.ospim.compras.requerimientos.action;
 
+import ar.com.ospim.compras.requerimientos.beans.RequerimientoCompraPresupuesto;
+import ar.com.ospim.compras.requerimientos.helper.PresupuestoCompraHelper;
 import ar.com.ospim.compras.requerimientos.helper.CambioEmpresaCompraHelper;
 import ar.com.ospim.compras.requerimientos.helper.CambioEmpresaCompraHelper.Formulario;
 import ar.com.ospim.compras.requerimientos.helper.CambioEmpresaCompraHelper.Propuesta;
 import com.liferay.portal.kernel.log.Log;
 import com.liferay.portal.kernel.log.LogFactoryUtil;
 import com.liferay.portal.kernel.util.ParamUtil;
+import com.liferay.portal.kernel.upload.UploadPortletRequest;
+import com.liferay.portal.service.ServiceContextFactory;
+import com.liferay.portal.util.PortalUtil;
+import com.liferay.portlet.documentlibrary.model.DLFileEntry;
 import com.liferay.portal.theme.ThemeDisplay;
 import com.liferay.portal.util.WebKeys;
+import java.util.List;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.UUID;
@@ -34,6 +41,11 @@ public class RectificarEmpresaAdjudicadaAction extends RequerimientoCompraOrdenA
         try {
             if (!puedeEditar(obtenerUsuario(request))) {
                 throw new IllegalArgumentException("Se requiere el rol ABM de Compras.");
+            }
+            if ("1".equals(ParamUtil.getString(request, "rectificar_cotizaciones"))) {
+                RectificacionCompraPopup.publicar(request, "COTIZACIONES");
+                prepararCotizaciones(request, tema, id);
+                return mapping.findForward("portlet.compras.requerimiento_compra_cambio_empresa");
             }
             RectificacionCompraPopup.publicar(request, "EMPRESA");
             Formulario datos = helperEmpresa().consultar(id, ParamUtil.getInteger(request, "id_solicitud"), tema);
@@ -63,21 +75,61 @@ public class RectificarEmpresaAdjudicadaAction extends RequerimientoCompraOrdenA
         return mapping.findForward("portlet.compras.requerimiento_compra_cambio_empresa");
     }
 
+    private void prepararCotizaciones(RenderRequest request, ThemeDisplay tema, int id) throws Exception {
+        PresupuestoCompraHelper presupuestos = new PresupuestoCompraHelper();
+        String revision = presupuestos.huellaCotizacionesEmpresa(id);
+        List<RequerimientoCompraPresupuesto> ofertas = presupuestos.listarParaRectificarEmpresa(id, tema);
+        int documento = ParamUtil.getInteger(request, "id_requerimiento_presupuesto");
+        RequerimientoCompraPresupuesto seleccionado = null;
+        for (RequerimientoCompraPresupuesto oferta : ofertas) {
+            if (Integer.valueOf(documento).equals(oferta.getIdRequerimientoPresupuesto())) seleccionado = oferta;
+        }
+        request.setAttribute("ofertasEmpresa", ofertas);
+        if (documento != 0 && seleccionado == null) {
+            throw new IllegalArgumentException("La cotización seleccionada ya no está vigente.");
+        }
+        request.setAttribute("ofertaEmpresa", seleccionado);
+        request.setAttribute("revisionCotizacionesEmpresa", revision);
+        request.setAttribute("COMPRAS_SAVE_TOKEN", RequerimientoCompraGuardadoToken.emitirCotizacionEmpresa(request,
+                id, documento, revision));
+    }
+
     public void processAction(ActionMapping mapping, ActionForm form, PortletConfig config,
             ActionRequest request, ActionResponse response) throws Exception {
         int id = ParamUtil.getInteger(request, "id_requerimiento_compra");
         response.setRenderParameter("struts_action", RUTA);
         response.setRenderParameter("id_requerimiento_compra", String.valueOf(id));
         ThemeDisplay tema = (ThemeDisplay) request.getAttribute(WebKeys.THEME_DISPLAY);
+        boolean cotizaciones = "1".equals(ParamUtil.getString(request, "rectificar_cotizaciones"));
+        if (cotizaciones) response.setRenderParameter("rectificar_cotizaciones", "1");
         String resultadoPopup = "revision";
         try {
             if (!"POST".equals(request.getMethod()) || !puedeEditar(obtenerUsuario(request))) {
                 throw new IllegalArgumentException("Se requiere el rol ABM de Compras.");
             }
-            consumirToken(request);
             PortletSession sesion = request.getPortletSession();
             String cmd = ParamUtil.getString(request, "cmd");
-            if ("revisar".equals(cmd)) {
+            if (!cotizaciones) consumirToken(request);
+            if (cotizaciones) {
+                if (!"RECTIFICAR_COTIZACION".equals(cmd) || request.getContentType() == null
+                        || !"multipart/form-data".equalsIgnoreCase(request.getContentType().split(";", 2)[0].trim())) {
+                    throw new IllegalArgumentException("La rectificación de empresa requiere su presupuesto en PDF.");
+                }
+                UploadPortletRequest carga = PortalUtil.getUploadPortletRequest(request);
+                int documento = ParamUtil.getInteger(carga, "id_requerimiento_presupuesto", -1);
+                String revision = ParamUtil.getString(carga, "revision_empresas");
+                if (id != ParamUtil.getInteger(carga, "id_requerimiento_compra", -1) || documento < 0) {
+                    throw new IllegalArgumentException("Vuelva a abrir el formulario de la cotización.");
+                }
+                response.setRenderParameter("id_requerimiento_presupuesto", String.valueOf(documento));
+                RequerimientoCompraGuardadoToken.consumirCotizacionEmpresa(request,
+                        ParamUtil.getString(carga, RequerimientoCompraGuardadoToken.PARAMETRO), id, documento, revision);
+                new PresupuestoCompraHelper().rectificarCotizacionEmpresa(id, documento,
+                        UploadPresupuestosComprasAction.leerEntradasPresupuesto(carga, 1, true).get(0),
+                        ServiceContextFactory.getInstance(DLFileEntry.class.getName(), request), tema, revision);
+                response.setRenderParameter("id_requerimiento_presupuesto", "0");
+                resultadoPopup = "confirmado";
+            } else if ("revisar".equals(cmd)) {
                 Map<String, String> campos = new LinkedHashMap<String, String>();
                 campos.put("motivo", ParamUtil.getString(request, "motivo"));
                 campos.put("documento", ParamUtil.getString(request, "documento"));
@@ -116,7 +168,7 @@ public class RectificarEmpresaAdjudicadaAction extends RequerimientoCompraOrdenA
             LOG.error("No se pudo completar la rectificación de empresa. Compra " + id, e);
             request.setAttribute("errorEmpresa", "No se pudo confirmar el resultado. Consulte el historial del requerimiento.");
         }
-        RectificacionCompraPopup.registrar(request, response, "EMPRESA", resultadoPopup,
+        RectificacionCompraPopup.registrar(request, response, cotizaciones ? "COTIZACIONES" : "EMPRESA", resultadoPopup,
                 (String)request.getAttribute("errorEmpresa"));
     }
 

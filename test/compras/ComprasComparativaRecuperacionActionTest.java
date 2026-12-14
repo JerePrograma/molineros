@@ -2,6 +2,12 @@ import ar.com.ospim.compras.requerimientos.action.RequerimientoCompraComparativa
 import ar.com.ospim.compras.requerimientos.action.RequerimientoCompraGuardadoToken;
 import ar.com.ospim.compras.requerimientos.action.ValidacionCompraException;
 import ar.com.ospim.compras.requerimientos.helper.RequerimientoCompraComparativaHelper;
+import ar.com.ospim.compras.requerimientos.beans.RequerimientoCompraComparativa;
+import ar.com.ospim.compras.requerimientos.beans.RequerimientoCompraComparativaDetalle;
+import ar.com.ospim.compras.requerimientos.helper.PresupuestoCompraHelper.PresupuestoEntrada;
+import com.liferay.portal.kernel.upload.UploadPortletRequest;
+import com.liferay.portal.service.ServiceContext;
+import com.liferay.portal.theme.ThemeDisplay;
 import com.liferay.portal.model.Role;
 import com.liferay.portal.model.User;
 import com.liferay.portal.model.impl.RoleImpl;
@@ -28,6 +34,8 @@ public class ComprasComparativaRecuperacionActionTest {
         datos.instalar();
         autorizacionYActor(); permisos(); tokens(); parametros(); errores(); soloLectura(); permisoDocumentoRecuperado();
         validarEntradaCambioAdjudicado();
+        validarEntradaRectificarCotizacion();
+        rectificarCotizacionMultipart();
         System.out.println("COMPRAS_COMPARATIVA_RECUPERACION_ACTION_OK checks=" + checks);
         System.out.println("Action y token reales; permisos, confirmacion, contexto, actor y errores; sin DB ni UI.");
         ComprasDocumentoRecuperadoCircuitoTest.main(args);
@@ -157,6 +165,109 @@ public class ComprasComparativaRecuperacionActionTest {
         }
     }
 
+    private static void validarEntradaRectificarCotizacion() throws Exception {
+        String[][] casos = {
+            {"rol_view_prueba", "POST", "ABM"},
+            {"rol_autorizar_prueba", "POST", "ABM"},
+            {"rol_cotizar_prueba", "POST", "ABM"},
+            {"rol_abm_prueba", "GET", "formulario"}
+        };
+        for (String[] caso : casos) {
+            final Accion accion = new Accion(new String[] {caso[0]});
+            Peticion p = peticion();
+            p.metodoHttp = caso[1];
+            p.parametros.put("cmd", "RECTIFICAR_COTIZACION");
+            p.parametros.put("id_prestador", "8338");
+            p.atributos.put(com.liferay.portal.util.WebKeys.THEME_DISPLAY, new com.liferay.portal.theme.ThemeDisplay() {
+                public boolean isSignedIn() { return true; }
+                public long getUserId() { return accion.usuario.getUserId(); }
+                public long getCompanyId() { return accion.usuario.getCompanyId(); }
+                public long getScopeGroupId() { return 12L; }
+            });
+            accion.ejecutar(p);
+            String error = (String)p.atributos.get("comparativaError");
+            comprobar("Rectificar cotizacion rechaza " + caso[0] + "/" + caso[1] + " (" + error + ")",
+                    error != null && error.indexOf(caso[2]) >= 0);
+            igual("Conserva el modo de rectificacion", "1", p.render.get("rectificar_cotizaciones"));
+            comprobar("Un rechazo no confirma el guardado", p.atributos.get("comparativaOfertaGuardada") == null);
+        }
+    }
+
+    private static void rectificarCotizacionMultipart() throws Exception {
+        final String revision = "0123456789abcdef0123456789abcdef";
+        final int id = 1405;
+        final int prestador = 8338;
+        final Peticion cuerpo = new Peticion();
+        final Map<String, String> recibidos = new HashMap<String, String>();
+        final Modelo editorPrueba = new Modelo() {
+            public EditorOfertaRp cargarEditorRectificacion(int req, int proveedor, ThemeDisplay tema) throws Exception {
+                igual("ID del editor", Integer.valueOf(id), Integer.valueOf(req));
+                igual("Prestador del editor", Integer.valueOf(prestador), Integer.valueOf(proveedor));
+                RequerimientoCompraComparativa oferta = RequerimientoCompraComparativa.paraMapeo();
+                oferta.setIdRequerimiento(req);
+                oferta.setIdPrestador(proveedor);
+                RequerimientoCompraComparativaDetalle detalle = new RequerimientoCompraComparativaDetalle();
+                detalle.setIdPrestacion(12);
+                oferta.setDetalles(java.util.Collections.singletonList(detalle));
+                java.lang.reflect.Constructor<EditorOfertaRp> constructor = EditorOfertaRp.class.getDeclaredConstructor(
+                        String.class, List.class, RequerimientoCompraComparativa.class);
+                constructor.setAccessible(true);
+                return constructor.newInstance(revision, java.util.Collections.singletonList(oferta), oferta);
+            }
+        };
+        final Accion accion = new Accion(new String[] {"rol_abm_prueba"}) {
+            protected RequerimientoCompraComparativaHelper obtenerHelper() { return editorPrueba; }
+            protected ServiceContext obtenerServicioDocumento(ActionRequest r) { return new ServiceContext(); }
+            protected UploadPortletRequest obtenerCargaDocumento(ActionRequest r) {
+                return (UploadPortletRequest) Proxy.newProxyInstance(getClass().getClassLoader(),
+                        new Class[] {UploadPortletRequest.class}, cuerpo);
+            }
+            protected void rectificarCotizacion(RequerimientoCompraComparativa oferta, PresupuestoEntrada documento,
+                    Map<String,String> entrada, ServiceContext servicio, ThemeDisplay tema) {
+                editorPrueba.guardados++;
+                recibidos.putAll(entrada);
+                comprobar("Corregir importes permite conservar PDF", documento.getArchivo() == null);
+                igual("Prestador del presupuesto", Integer.valueOf(prestador), Integer.valueOf(documento.getIdPrestador()));
+            }
+        };
+        Peticion ruta = peticion();
+        ruta.metodoHttp = "POST";
+        ruta.tipoContenido = "multipart/form-data; boundary=prueba";
+        ruta.parametros.put("cmd", "RECTIFICAR_COTIZACION");
+        ruta.atributos.put(com.liferay.portal.util.WebKeys.THEME_DISPLAY, new ThemeDisplay() {
+            public boolean isSignedIn() { return true; }
+            public long getUserId() { return accion.usuario.getUserId(); }
+            public long getCompanyId() { return accion.usuario.getCompanyId(); }
+            public long getScopeGroupId() { return 12L; }
+            public User getUser() { return accion.usuario; }
+        });
+        Method emision = RequerimientoCompraGuardadoToken.class.getDeclaredMethod("emitirRectificacionCotizacion",
+                PortletRequest.class, Integer.TYPE, Integer.TYPE, String.class);
+        emision.setAccessible(true);
+        cuerpo.parametros.put(RequerimientoCompraGuardadoToken.PARAMETRO, (String)emision.invoke(null, ruta.proxy(),
+                Integer.valueOf(id), Integer.valueOf(prestador), revision));
+        cuerpo.parametros.put("id_requerimiento_compra", "1406");
+        cuerpo.parametros.put("id_prestador", String.valueOf(prestador));
+        cuerpo.parametros.put("comparativa_huella_documental", revision);
+        cuerpo.parametros.put("estado_8338_12", "COTIZADO");
+        cuerpo.parametros.put("cantidad_8338_12", "2");
+        cuerpo.parametros.put("importe_8338_12", "145,60");
+        accion.ejecutar(ruta);
+        comprobar("Rechaza otro requerimiento en el cuerpo multipart",
+                ruta.atributos.get("comparativaError") != null && recibidos.isEmpty());
+        ruta.atributos.remove("comparativaError");
+        cuerpo.parametros.put("id_requerimiento_compra", String.valueOf(id));
+        accion.ejecutar(ruta);
+        comprobar("El POST confirmado llega una vez al guardado", editorPrueba.guardados == 1 && ruta.atributos.get("comparativaError") == null);
+        igual("Conserva el estado del renglon", "COTIZADO", recibidos.get("estado_8338_12"));
+        igual("Conserva la cantidad", "2", recibidos.get("cantidad_8338_12"));
+        igual("Conserva el importe", "145,60", recibidos.get("importe_8338_12"));
+        igual("Conserva la revision vista", revision, recibidos.get("revision_oferta"));
+        accion.ejecutar(ruta);
+        comprobar("Reenviar la rectificacion no repite el guardado",
+                editorPrueba.guardados == 1 && ruta.atributos.get("comparativaError") != null);
+    }
+
     private static void permisoDocumentoRecuperado() throws Exception {
         String[][] roles = {{"rol_view_prueba"}, {"rol_cotizar_prueba"}, {"rol_autorizar_prueba"}};
         for (int i = 0; i < roles.length; i++) {
@@ -245,6 +356,7 @@ public class ComprasComparativaRecuperacionActionTest {
     static class Peticion implements InvocationHandler {
         boolean sesionDisponible = true;
         String metodoHttp;
+        String tipoContenido;
         final Map<String, String> parametros = new HashMap<String, String>();
         final Map<String, String> render = new HashMap<String, String>();
         final Map<String, Object> atributos = new HashMap<String, Object>();
@@ -254,6 +366,7 @@ public class ComprasComparativaRecuperacionActionTest {
         public Object invoke(Object proxy, Method metodo, Object[] args) {
             String nombre = metodo.getName(); Map<String, Object> store = proxy instanceof PortletSession ? sesion : atributos;
             if ("getMethod".equals(nombre)) return metodoHttp;
+            if ("getContentType".equals(nombre)) return tipoContenido;
             if ("getPortletSession".equals(nombre)) return sesionDisponible ? session : null;
             if ("getAttribute".equals(nombre)) return store.get(args[0]);
             if ("setAttribute".equals(nombre)) { store.put((String) args[0], args[1]); return null; }

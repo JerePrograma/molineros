@@ -112,6 +112,9 @@ int idRpCabecera =
                 ? relacionReclamoCabecera
                         .getIdReclamoPrestacionalInt()
                 : 0;
+Integer idOcCabecera = req.getIdOrdenCompra();
+boolean mostrarIdOcCabecera = idOcCabecera != null && idOcCabecera.intValue() > 0 && req.isOrdenCompra();
+int columnasIdentificadores = mostrarIdRpCabecera && mostrarIdOcCabecera ? 4 : 2;
 %>
 
 <style type="text/css">
@@ -205,7 +208,7 @@ int idRpCabecera =
 
     /*
      * ==========================================================
-     * ID RP
+     * ID RP / ID OC
      * ==========================================================
      *
      * Se mantiene como columnas reales de la tabla.
@@ -277,8 +280,7 @@ int idRpCabecera =
     }
 
     /*
-     * Las dos últimas columnas pertenecen al bloque Id RP.
-     * En la segunda fila quedan simplemente vacías.
+     * Espacio reservado para el bloque sin identificadores.
      */
     .compras-cabecera-requerimiento
     .compras-celda-rp-vacia {
@@ -317,7 +319,7 @@ int idRpCabecera =
          * ======================================================
          * PRIMERA FILA
          *
-         * 8 columnas:
+         * 8 columnas (10 cuando se muestran RP y OC):
          *
          * 1 - ID label
          * 2 - ID control
@@ -325,8 +327,8 @@ int idRpCabecera =
          * 4 - Estado control
          * 5 - Sector label
          * 6 - Sector control
-         * 7 - Id RP label
-         * 8 - Id RP valor
+         * 7-8 - Id RP o Id OC
+         * 9-10 - Id OC cuando ya se muestra Id RP
          * ======================================================
          --%>
 
@@ -483,13 +485,19 @@ int idRpCabecera =
 
                 </td>
 
-            <% } else { %>
+            <% } else if (!mostrarIdOcCabecera) { %>
 
                 <td colspan="2"
                     class="compras-celda-control compras-celda-control-final compras-celda-rp-vacia">
                     &nbsp;
                 </td>
 
+            <% } %>
+            <% if (mostrarIdOcCabecera) { %>
+                <td class="compras-celda-label compras-celda-label-rp"><strong>Id OC:</strong></td>
+                <td class="compras-celda-control compras-celda-control-final compras-celda-rp">
+                    <span class="compras-nro-rp"><%= idOcCabecera %></span>
+                </td>
             <% } %>
 
         </tr>
@@ -647,11 +655,10 @@ int idRpCabecera =
 
 
             <%--
-             * Espacio correspondiente a las dos columnas
-             * utilizadas por Id RP en la primera fila.
+             * Espacio correspondiente a los identificadores de la primera fila.
              --%>
 
-            <td colspan="2"
+            <td colspan="<%= columnasIdentificadores %>"
                 class="compras-celda-control compras-celda-control-final compras-celda-situacion-medica">
 
                 <input type="button"
@@ -690,7 +697,7 @@ int idRpCabecera =
                 <% } %>
             </td>
 
-            <td colspan="6">
+            <td colspan="<%= 4 + columnasIdentificadores %>">
                 <% if (req.isAnulado()
                         && !WebKeysCompras.isEmpty(req.getMotivoBaja())) { %>
                     <span style="color: red; font-size: 16px;">Anulado: <%= HtmlUtil.escape(req.getMotivoBajaVisible()) %></span>

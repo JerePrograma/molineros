@@ -229,7 +229,7 @@ public class RequerimientoCompraOrdenSeguimientoServiceImpl {
         }
 
         public RequerimientoCompraOrden obtenerOrden(int idRequerimiento) throws Exception {
-            PreparedStatement stmt = con.prepareCall("{call compras.orden_fecha_entrega(?)}");
+            PreparedStatement stmt = con.prepareCall("{call compras.orden_datos_entrega(?)}");
             try {
                 stmt.setInt(1, idRequerimiento);
                 ResultSet rs = stmt.executeQuery();
@@ -239,6 +239,7 @@ public class RequerimientoCompraOrdenSeguimientoServiceImpl {
                     orden.setIdOrdenCompra(rs.getInt("id_orden_compra"));
                     orden.setIdRequerimientoCompra(rs.getInt("id_requerimiento"));
                     orden.setFechaEstimadaEntrega(rs.getDate("fecha_estimada_entrega"));
+                    orden.setLugarEntrega(rs.getString("lugar_entrega"));
                     orden.setVersionEdicion(rs.getInt("version_edicion"));
                     return orden;
                 } finally { rs.close(); }
@@ -252,6 +253,20 @@ public class RequerimientoCompraOrdenSeguimientoServiceImpl {
         public int actualizarDescripcionOrden(int idOrden, int idDetalle, String descripcion,
                 String usuario) throws Exception {
             return RequerimientoCompraOrdenServiceImpl.actualizarDescripcionOrden(con, idOrden, idDetalle, descripcion, usuario);
+        }
+
+        public int actualizarDatosEntrega(RequerimientoCompraOrden orden, java.util.Date fecha,
+                String lugar, String usuario) throws Exception {
+            PreparedStatement stmt = con.prepareCall("{call compras.actualizar_orden_entrega(?,?,?,?,?,?)}");
+            try {
+                stmt.setDate(1, fecha == null ? null : new java.sql.Date(fecha.getTime()));
+                stmt.setString(2, lugar);
+                stmt.setString(3, usuario);
+                stmt.setInt(4, orden.getIdOrdenCompra());
+                stmt.setInt(5, orden.getIdRequerimientoCompra());
+                stmt.setInt(6, orden.getVersionEdicion());
+                return FuncionesComprasJdbc.leerFilasAfectadas(stmt);
+            } finally { stmt.close(); }
         }
 
         public int actualizarFechaEntrega(RequerimientoCompraOrden orden, java.util.Date fecha,

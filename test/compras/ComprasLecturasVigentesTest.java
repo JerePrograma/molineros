@@ -20,6 +20,7 @@ public class ComprasLecturasVigentesTest {
     private static boolean ausente;
     private static boolean vacio;
     private static boolean reabierta;
+    private static Integer idOrdenCompra;
     private static String lastSql;
     private static final Map<Integer,Object> binds = new HashMap<Integer,Object>();
 
@@ -29,6 +30,7 @@ public class ComprasLecturasVigentesTest {
         Connection con = connection();
         RequerimientoCompra r = service.getCabeceraRequerimiento(con, 41);
         eq("master affiliate name", nombre, r.getAfiliadoNombre());
+        eq("cabecera sin orden vigente", null, r.getIdOrdenCompra());
         check(!r.puedeAdministrarPresupuestos(), "empresa en cotizacion sin baja previa");
         reabierta = true;
         r = service.getCabeceraRequerimiento(con, 41);
@@ -38,8 +40,10 @@ public class ComprasLecturasVigentesTest {
         check(!r.puedeAdministrarPresupuestos(), "un requerimiento inactivo no admite readjudicar");
         eq("requested requirement", Integer.valueOf(41), binds.get(Integer.valueOf(1)));
         nombre = "Nombre corregido";
+        idOrdenCompra = Integer.valueOf(83);
         r = service.getCabeceraRequerimiento(con, 41);
         eq("master edit visible on next read", nombre, r.getAfiliadoNombre());
+        eq("cabecera distingue numero de OC e ID del requerimiento", idOrdenCompra, r.getIdOrdenCompra());
         vacio = true;
         r = service.getCabeceraRequerimiento(con, 41);
         eq("empty master overrides old snapshot", null, r.getAfiliadoNombre());
@@ -69,7 +73,9 @@ public class ComprasLecturasVigentesTest {
                 if ("prepareStatement".equals(m.getName())) {
                     final String sql = ((String)a[0]).toLowerCase(); lastSql = sql;
                     final boolean detail = "select * from compras.consulta_detalle_requerimiento(?)".equals(sql);
-                    check(detail || "select r.*, compras.empresa_reabierta_por_orden(r.id) as empresa_reabierta_oc from compras.consulta_requerimiento(?) r".equals(sql), "canonical reader");
+                    String cabecera = "select r.*, (select oc.id_orden_compra from compras.orden_fecha_entrega(r.id) oc) as id_orden_compra, "
+                            + "compras.empresa_reabierta_por_orden(r.id) as empresa_reabierta_oc from compras.consulta_requerimiento(?) r";
+                    check(detail || cabecera.equals(sql), "canonical reader");
                     binds.clear();
                     return Proxy.newProxyInstance(PreparedStatement.class.getClassLoader(), new Class[] {PreparedStatement.class}, new InvocationHandler() {
                         public Object invoke(Object p, Method m, Object[] a) throws Throwable {
@@ -96,6 +102,7 @@ public class ComprasLecturasVigentesTest {
                     if ("sector_descripcion".equals(key)) last="RRHH";
                     if ("id".equals(key)) last=Integer.valueOf(detail?17:41);
                     if ("id_requerimiento".equals(key)) last=Integer.valueOf(41);
+                    if ("id_orden_compra".equals(key)) last=idOrdenCompra;
                     if ("id_estado".equals(key)) last=Integer.valueOf(2);
                     if ("afiliado_cuil_titular".equals(key)) last="20000000001";
                     if ("afiliado_int".equals(key)) last=Integer.valueOf(0);

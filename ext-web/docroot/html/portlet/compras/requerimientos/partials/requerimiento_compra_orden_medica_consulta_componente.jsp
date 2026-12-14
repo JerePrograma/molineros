@@ -52,6 +52,8 @@ reemplazarOrdenURL.setParameter("struts_action", "/compras/ver_requerimiento");
 reemplazarOrdenURL.setParameter("cmd", "reemplazar_orden_medica");
 reemplazarOrdenURL.setParameter("id_requerimiento_compra", String.valueOf(req.getIdRequerimientoCompra()));
 
+int idCompraAdjuntos = req.getIdRequerimientoCompra();
+boolean rectificarAdjuntos = false;
 SimpleDateFormat formatoFechaOrdenMedicaCompraVista =
         new SimpleDateFormat("dd/MM/yyyy");
 %>
@@ -67,6 +69,7 @@ SimpleDateFormat formatoFechaOrdenMedicaCompraVista =
             </div>
         <% } %>
 
+        <div id="<portlet:namespace />rectificacionRegion_adjuntos">
         <% if (errorOrdenMedicaCompraVista != null) { %>
 
             <div class="portlet-msg-error">
@@ -81,162 +84,12 @@ SimpleDateFormat formatoFechaOrdenMedicaCompraVista =
 
         <% } else { %>
 
-            <table class="lfr-table compras-resumen-requerimiento">
+            <%@ include file="/html/portlet/compras/requerimientos/partials/requerimiento_compra_adjuntos_tabla.jspf" %>
 
-                <thead>
-                    <tr>
-                        <th>Documento</th>
-                        <th>Fecha del adjunto</th>
-                        <th>Nombre original</th>
-                        <th>Acción</th>
-                    </tr>
-                </thead>
+        <% } %>
+        </div>
 
-                <tbody>
-
-                    <%
-                    for (int i = 0;
-                            i < ordenesMedicasCompraVista.size();
-                            i++) {
-
-                        RequerimientoCompraPresupuesto ordenMedicaCompraVista =
-                                ordenesMedicasCompraVista.get(i);
-
-                        if (ordenMedicaCompraVista == null) {
-                            continue;
-                        }
-
-                        String fechaOrdenMedicaCompraVista = "";
-
-                        if (ordenMedicaCompraVista.getFechaDocumento() != null) {
-
-                            fechaOrdenMedicaCompraVista =
-                                    formatoFechaOrdenMedicaCompraVista.format(
-                                            ordenMedicaCompraVista
-                                                    .getFechaDocumento()
-                                    );
-                        }
-
-                        String urlOrdenMedicaCompraVista = "";
-
-                        Long dlFileEntryIdOrdenMedica =
-                                ordenMedicaCompraVista.getDlFileEntryId();
-
-                        if (dlFileEntryIdOrdenMedica != null
-                                && dlFileEntryIdOrdenMedica.longValue() > 0L) {
-
-                            PortletURL descargarOrdenMedicaCompraURL =
-                                    renderResponse.createActionURL();
-
-                            descargarOrdenMedicaCompraURL.setWindowState(
-                                    LiferayWindowState.EXCLUSIVE
-                            );
-
-                            descargarOrdenMedicaCompraURL.setParameter(
-                                    "struts_action",
-                                    "/compras/descargar_orden_medica"
-                            );
-
-                            descargarOrdenMedicaCompraURL.setParameter(
-                                    "strip",
-                                    "false"
-                            );
-
-                            descargarOrdenMedicaCompraURL.setParameter(
-                                    "visualizar",
-                                    "true"
-                            );
-
-                            descargarOrdenMedicaCompraURL.setParameter(
-                                    "id_requerimiento_compra",
-                                    String.valueOf(
-                                            req.getIdRequerimientoCompra()
-                                    )
-                            );
-
-                            descargarOrdenMedicaCompraURL.setParameter(
-                                    "dl_file_entry_id",
-                                    String.valueOf(
-                                            dlFileEntryIdOrdenMedica.longValue()
-                                    )
-                            );
-
-                            urlOrdenMedicaCompraVista =
-                                    descargarOrdenMedicaCompraURL.toString();
-                        }
-                    %>
-
-                        <tr>
-
-                            <td>
-                                Adjunto
-                            </td>
-
-                            <td>
-                                <%= HtmlUtil.escape(
-                                        fechaOrdenMedicaCompraVista
-                                ) %>
-                            </td>
-
-                            <td>
-                                <%= HtmlUtil.escape(
-                                        ordenMedicaCompraVista
-                                                .getNombreOriginal()
-                                ) %>
-                            </td>
-
-                            <td>
-
-                                <% if (!WebKeysCompras.isEmpty(
-                                        urlOrdenMedicaCompraVista
-                                )) { %>
-
-                                    <a href="<%= HtmlUtil.escape(
-                                            urlOrdenMedicaCompraVista
-                                    ) %>"
-                                       target="_blank"
-                                       title="Ver adjunto"
-                                       onclick="return <portlet:namespace />verOrdenMedicaCompra(this.href);">
-
-                                        <img
-                                                src="<%= themeDisplay.getPathThemeImages() %>/common/view.png"
-                                                alt="Ver adjunto"
-                                                title="Ver adjunto"
-                                                style="border:0;" />
-
-                                    </a>
-
-                                <% } else { %>
-
-                                    No disponible
-
-                                <% } %>
-
-                                <% if (puedeReemplazarOrden && dlFileEntryIdOrdenMedica != null
-                                        && dlFileEntryIdOrdenMedica.longValue() > 0 && ordenMedicaCompraVista.getIdRequerimientoPresupuesto() != null) { %>
-                                    <a href="#<portlet:namespace />reemplazoOrden" title="Reemplazar archivo"
-                                       aria-controls="<portlet:namespace />reemplazoOrden" aria-expanded="false"
-                                       data-orden="<%= ordenMedicaCompraVista.getIdRequerimientoPresupuesto() %>"
-                                       data-dl="<%= dlFileEntryIdOrdenMedica %>"
-                                       data-nombre="<%= HtmlUtil.escape(ordenMedicaCompraVista.getNombreOriginal()) %>"
-                                       onclick="return <portlet:namespace />editarArchivoOrden(this);">
-                                        <img src="<%= themeDisplay.getPathThemeImages() %>/common/edit.png"
-                                             alt="Reemplazar archivo" style="border:0;" />
-                                    </a>
-                                <% } %>
-                            </td>
-
-                        </tr>
-
-                    <%
-                    }
-                    %>
-
-                </tbody>
-
-            </table>
-
-            <% if (puedeReemplazarOrden) { %>
+        <% if (puedeReemplazarOrden) { %>
                 <form id="<portlet:namespace />reemplazoOrden" style="display:none"
                       method="post" enctype="multipart/form-data"
                       action="<%= HtmlUtil.escape(reemplazarOrdenURL.toString()) %>"
@@ -274,8 +127,6 @@ SimpleDateFormat formatoFechaOrdenMedicaCompraVista =
                         </table>
                     </fieldset>
                 </form>
-            <% } %>
-
         <% } %>
 
     </fieldset>

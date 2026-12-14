@@ -71,7 +71,7 @@ public class RequerimientoCompraOrdenPdfHelper {
         DecimalFormat importes = new DecimalFormat("#,##0.00",
                 new DecimalFormatSymbols(new Locale("es", "AR")));
         Map<String, Object> parametros = new HashMap<String, Object>();
-        parametros.put("LOGO", getClass().getClassLoader().getResource("jasper/logo_negro.jpg"));
+        parametros.put("LOGO", getClass().getClassLoader().getResource("jasper/afiliaciones/logo_ospim.jpg"));
         parametros.put("NUMERO", paraAutorizacion ? "PENDIENTE DE EMISION"
                 : new DecimalFormat("00000000").format(orden.getIdOrdenCompra()));
         parametros.put("ESTADO", paraAutorizacion ? "PARA AUTORIZAR - SIN EMITIR" : "EMITIDA");
@@ -127,7 +127,7 @@ public class RequerimientoCompraOrdenPdfHelper {
         parametros.put("PROVEEDOR_CUIT", texto(orden.getProveedorCuit()));
         parametros.put("PROVEEDOR_CONTACTO", texto(orden.getProveedorContacto()));
         parametros.put("PROVEEDOR_TELEFONO", texto(orden.getProveedorTelefono()));
-        parametros.put("PROVEEDOR_EMAIL", texto(orden.getProveedorEmail()));
+        parametros.put("PROVEEDOR_EMAIL", texto(orden.getProveedorEmail()).replaceAll(";\\s*", ";\n"));
         parametros.put("PROVEEDOR_DOMICILIO", texto(orden.getProveedorDomicilio()));
         String formaPago = texto(orden.getFormaPago());
         String plazoPago = texto(orden.getPlazoPago());
@@ -162,7 +162,7 @@ public class RequerimientoCompraOrdenPdfHelper {
                 : orden.getFechaEstimadaEntrega() == null ? ""
                         : fechas.format(orden.getFechaEstimadaEntrega()));
         parametros.put("ENTREGA_TEXTO", texto(orden.getIndicacionesEntrega()));
-        parametros.put("OBSERVACIONES_TEXTO", texto(orden.getObservaciones()));
+        parametros.put("LUGAR_ENTREGA", texto(orden.getLugarEntrega()));
         List<Map<String, Object>> filas = new ArrayList<Map<String, Object>>();
         BigDecimal subtotal = BigDecimal.ZERO;
         boolean subtotalInformado = true;

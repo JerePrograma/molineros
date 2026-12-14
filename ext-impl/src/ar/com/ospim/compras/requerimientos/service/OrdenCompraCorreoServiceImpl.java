@@ -1,6 +1,5 @@
 package ar.com.ospim.compras.requerimientos.service;
 
-import ar.com.ospim.liquidaciones.services.PrestadorServiceUtil;
 import ar.com.ospim.util.ConnectionHelper;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
@@ -39,13 +38,6 @@ public class OrdenCompraCorreoServiceImpl {
                     return resultado;
                 } finally { rs.close(); }
             } finally { consulta.close(); }
-        } finally { con.close(); }
-    }
-
-    public String obtenerEmailOrdenCompra(int idPrestador) throws Exception {
-        Connection con = abrirConexion();
-        try {
-            return PrestadorServiceUtil.obtenerEmailOrdenCompra(con, idPrestador);
         } finally { con.close(); }
     }
 

@@ -100,7 +100,9 @@ public class ComprasAfiliadoReferenciasSqlTest {
             String n=m.getName();if("prepareCall".equals(n))throw new SQLException("No se admiten funciones SQL de lectura/escritura en esta prueba");
             if("prepareStatement".equals(n)){
                 String llamada=(String)a[0];
-                boolean conReapertura=llamada.equals("SELECT r.*, compras.empresa_reabierta_por_orden(r.id) AS empresa_reabierta_oc "
+                boolean conReapertura=llamada.equals("SELECT r.*, "
+                        + "(SELECT oc.id_orden_compra FROM compras.orden_fecha_entrega(r.id) oc) AS id_orden_compra, "
+                        + "compras.empresa_reabierta_por_orden(r.id) AS empresa_reabierta_oc "
                         + "FROM compras.consulta_requerimiento(?) r");
                 String sql=FuncionesComprasFixture.cuerpo(conReapertura ? "SELECT * FROM compras.consulta_requerimiento(?)" : llamada);
                 if (sql.contains("compras.consulta_cabeceras()"))

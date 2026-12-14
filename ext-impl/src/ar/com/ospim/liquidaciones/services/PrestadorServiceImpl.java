@@ -16,6 +16,7 @@ import ar.com.ospim.global.beans.ContactoElectronico;
 import ar.com.ospim.global.beans.Telefono;
 import ar.com.ospim.liquidaciones.ImposibleBorrarPrestadorException;
 import ar.com.ospim.prestadores.exception.DuplicatePrestadorIdException;
+import ar.com.ospim.prestadores.exception.FaltaContactoOrdenCompraException;
 import ar.com.ospim.liquidaciones.beans.EspecialidadPrestador;
 import ar.com.ospim.liquidaciones.beans.MatriculaPrestador;
 import ar.com.ospim.liquidaciones.beans.Prestador;
@@ -181,36 +182,6 @@ public class PrestadorServiceImpl {
 		return listaPrestadores;
 	}
 
-	public String obtenerEmailOrdenCompra(Connection con, int idPrestador) throws SQLException {
-		PreparedStatement stmt = con.prepareStatement("SELECT email_orden_compra FROM public.prestador "
-				+ "WHERE id_prestador = ? AND baja_fecha IS NULL");
-		try {
-			stmt.setInt(1, idPrestador);
-			ResultSet rs = stmt.executeQuery();
-			if (!rs.next()) throw new SQLException("El prestador adjudicado ya no se encuentra activo.");
-			return rs.getString(1);
-		} finally {
-			stmt.close();
-		}
-	}
-
-	private void guardarEmailOrdenCompra(Connection con, int idPrestador, Prestador prestador) throws SQLException {
-		if (!prestador.cambioEmailOrdenCompra()) return;
-		PreparedStatement stmt = con.prepareStatement("UPDATE public.prestador SET email_orden_compra = ? "
-				+ "WHERE id_prestador = ? AND (baja_fecha IS NULL OR baja_fecha > LOCALTIMESTAMP) "
-				+ "AND email_orden_compra IS NOT DISTINCT FROM ?");
-		try {
-			stmt.setString(1, prestador.getEmailOrdenCompra());
-			stmt.setInt(2, idPrestador);
-			stmt.setString(3, prestador.getEmailOrdenCompraOriginal());
-			if (stmt.executeUpdate() != 1) {
-				throw new SQLException("El prestador o su correo de Orden de Compra cambiaron. Vuelva a consultarlo.");
-			}
-		} finally {
-			stmt.close();
-		}
-	}
-
 	public Prestador getPrestador(int id) {
 		Connection con = null;
 		PreparedStatement stmt = null;
@@ -219,15 +190,13 @@ public class PrestadorServiceImpl {
 		int idPrest = 0;
 		
 		try {
-			String sql = "SELECT datos.*, p.email_orden_compra FROM buscar_prestador_by_id(?) datos "
-					+ "JOIN public.prestador p ON p.id_prestador = datos.prs__id_prestador";
+			String sql = "SELECT * FROM buscar_prestador_by_id(?)";
 			con = ConnectionHelper.getConnection();
 			stmt = con.prepareStatement(sql);
 			stmt.setInt(1, id);
 			ResultSet rs = stmt.executeQuery();
 			while (rs.next()) {
 				pr = Prestador.getMapping(rs, "prs__");
-				pr.cargarEmailOrdenCompra(rs.getString("email_orden_compra"));
 				pr.setCbu(rs.getString("prs__cbu"));
 			}
 		} catch (Exception e) {
@@ -389,6 +358,11 @@ public class PrestadorServiceImpl {
 	}
 
 	public int insertar(Prestador prestador, String screenName) throws SystemException, DuplicatePrestadorIdException {
+		return insertar(prestador, screenName, null);
+	}
+
+	public int insertar(Prestador prestador, String screenName, Boolean solicitarCotizacion)
+			throws SystemException, DuplicatePrestadorIdException {
 		
 		Connection con = null;
 		CallableStatement stmt = null, stmt2 = null, stmt3 = null, stmt4 = null, stmt5 = null, stmt6 = null, stmt7 = null;
@@ -577,10 +551,14 @@ public class PrestadorServiceImpl {
 				if(pla.getContactosElectronicos()!=null && pla.getContactosElectronicos().size()>0){
 					for (Iterator<ContactoElectronicoPrestador> iterator3 = pla.getContactosElectronicos().iterator(); iterator3.hasNext();) {
 						ContactoElectronico ce = iterator3.next();
+						if (ce.getTipo() == ContactoElectronico.Tipo.COMPRAS
+								&& (ce.getEstado() != ContactoElectronico.ESTADOS.NUEVO || ce.getBajaFecha() != null
+								|| pla.getEstado() == PrestadorLugarAtencion.ESTADOS.BAJA || pla.getBajaFecha() != null)) continue;
+
 	
 						stmt6 = con.prepareCall(sql6.toString());
 						stmt6.setInt(1, idPrestador);
-						if(pla.getId_domicilio() > 0){ // indirecto
+						if (ce.getTipo() == ContactoElectronico.Tipo.COMPRAS || pla.getId_domicilio() > 0) {
 							stmt6.setInt(2, idDomicilio);
 						}else{
 							stmt6.setNull(2, Types.INTEGER); // son Conactos Elect. del prestador pero no del Lugar de Atencion Indirecto
@@ -616,7 +594,7 @@ public class PrestadorServiceImpl {
 				}
 			}	
 			
-			guardarEmailOrdenCompra(con, idPrestador, prestador);
+			guardarCotizacion(con, idPrestador, solicitarCotizacion, screenName);
 			con.commit();
 		} catch (SQLException e) {
 			_log.error("Error al insertar prestador y sus componentes", e);
@@ -765,6 +743,11 @@ public class PrestadorServiceImpl {
 	}
 	
 	public int actualizar(Prestador prestador, String screenName) throws SystemException, DuplicatePrestadorIdException {
+		return actualizar(prestador, screenName, null);
+	}
+
+	public int actualizar(Prestador prestador, String screenName, Boolean solicitarCotizacion)
+			throws SystemException, DuplicatePrestadorIdException {
 		
 		Connection con = null;
 		CallableStatement stmt = null, stmt2 = null, stmt3 = null, stmt4 = null, stmt5 = null, stmt6 = null, stmt7 = null;
@@ -1060,7 +1043,7 @@ public class PrestadorServiceImpl {
 							}else if(ce.getEstado() != null && ce.getEstado().equals(ContactoElectronico.ESTADOS.NUEVO)){
 								stmt6 = con.prepareCall(sql6.toString());
 								stmt6.setInt(1, idPrestador);
-								if(pla.getFactura().equalsIgnoreCase("DIRECTO")){
+								if (ce.getTipo() == ContactoElectronico.Tipo.COMPRAS || pla.getFactura().equalsIgnoreCase("DIRECTO")) {
 									stmt6.setInt(2, idDomicilio);
 								}else{
 									stmt6.setNull(2, Types.INTEGER);
@@ -1128,7 +1111,7 @@ public class PrestadorServiceImpl {
 						
 				}
 			}	
-			guardarEmailOrdenCompra(con, idPrestador, prestador);
+			guardarCotizacion(con, idPrestador, solicitarCotizacion, screenName);
 			con.commit();
 		} catch (SQLException e) {
 			_log.error("Error al actualizar prestador y sus componentes", e);
@@ -1236,42 +1219,80 @@ public class PrestadorServiceImpl {
 		return listaPrestadores;
 	}
 
-	public int actualizarSolicitarCotizacionPrestador(int idPrestador, boolean solicitarCotizacion, String screenName) 
-	        		throws SystemException {
-
-	    Connection con = null;
-	    CallableStatement stmt = null;
-
-	    try {
-
-	        String sql = "{call autorizaciones.actualizar_solicitar_cotizacion_prestador(?,?,?)}";
-
-	        con = ConnectionHelper.getConnection();
-
-	        stmt = con.prepareCall(sql);
-
-	        stmt.setInt(1, idPrestador);
-	        stmt.setBoolean(2, solicitarCotizacion);
-	        stmt.setString(3, screenName);
-
-	        ResultSet rs = stmt.executeQuery();
-
-	        if (rs.next()) {
-	            return rs.getInt(1);
-	        }
-
-	        return 0;
-
-	    } catch (Exception e) {
-
-	        throw new SystemException(e);
-
-	    } finally {
-
-	        ConnectionHelper.cerrar(stmt, con);
-	    }
+	public int actualizarSolicitarCotizacionPrestador(int idPrestador, boolean solicitarCotizacion, String screenName)
+			throws SystemException {
+		Connection con = null;
+		try {
+			con = ConnectionHelper.getConnection();
+			con.setAutoCommit(false);
+			guardarCotizacion(con, idPrestador, Boolean.valueOf(solicitarCotizacion), screenName);
+			con.commit();
+			return 1;
+		} catch (SQLException e) {
+			if (con != null) {
+				try { con.rollback(); } catch (SQLException fallo) { e.setNextException(fallo); }
+			}
+			throw new SystemException(e);
+		} finally {
+			ConnectionHelper.cerrar(null, con);
+		}
 	}
-	
+
+	private void guardarCotizacion(Connection con, int idPrestador, Boolean solicitado, String usuario)
+			throws SQLException, FaltaContactoOrdenCompraException {
+		PreparedStatement actual = con.prepareStatement(
+				"SELECT solicitar_cotizacion FROM public.prestador WHERE id_prestador = ? FOR UPDATE");
+		boolean habilitar;
+		try {
+			actual.setInt(1, idPrestador);
+			ResultSet rs = actual.executeQuery();
+			try {
+				if (!rs.next()) throw new SQLException("No se encontro el prestador.");
+				habilitar = solicitado == null ? rs.getBoolean(1) : solicitado.booleanValue();
+			} finally { rs.close(); }
+		} finally { actual.close(); }
+
+		if (habilitar && !tieneContactoOrdenCompra(con, idPrestador)) {
+			con.rollback();
+			throw new FaltaContactoOrdenCompraException();
+		}
+		if (solicitado == null) return;
+		CallableStatement stmt = con.prepareCall("{call autorizaciones.actualizar_solicitar_cotizacion_prestador(?,?,?)}");
+		try {
+			stmt.setInt(1, idPrestador);
+			stmt.setBoolean(2, habilitar);
+			stmt.setString(3, usuario);
+			ResultSet rs = stmt.executeQuery();
+			try {
+				if (!rs.next() || rs.getInt(1) != 1) throw new SQLException("No se pudo guardar Solicitar cotizacion.");
+			} finally { rs.close(); }
+		} finally { stmt.close(); }
+	}
+
+	private boolean tieneContactoOrdenCompra(Connection con, int idPrestador) throws SQLException {
+		PreparedStatement stmt = con.prepareStatement(
+				"SELECT ce.contacto FROM public.prestad_contacto_e pc "
+				+ "JOIN public.prestad_lugar_atencion la USING (id_prestador, id_domicilio) "
+				+ "JOIN public.contacto_e ce ON ce.id_contacto_e = pc.id_contacto_e "
+				+ "WHERE pc.id_prestador = ? AND ce.tipo_contacto_e = ? "
+				+ "AND ce.baja_fecha IS NULL AND la.baja_fecha IS NULL "
+				+ "AND (la.vigen_desde IS NULL OR la.vigen_desde <= LOCALTIMESTAMP) "
+				+ "AND (pc.vigen_desde IS NULL OR pc.vigen_desde <= LOCALTIMESTAMP) "
+				+ "AND (ce.vigen_desde IS NULL OR ce.vigen_desde <= LOCALTIMESTAMP)");
+		try {
+			stmt.setInt(1, idPrestador);
+			stmt.setString(2, ContactoElectronico.Tipo.COMPRAS.getId());
+			ResultSet rs = stmt.executeQuery();
+			try {
+				while (rs.next()) {
+					String correo = rs.getString(1);
+					if (correo != null && ContactoElectronicoPrestador.emailOrdenCompraValido(correo.trim())) return true;
+				}
+				return false;
+			} finally { rs.close(); }
+		} finally { stmt.close(); }
+	}
+
 	public void actualizarRubrosPrestador(int idPrestador, List<Integer> rubros, String screenName) throws SystemException {
 
 	    Connection con = null;

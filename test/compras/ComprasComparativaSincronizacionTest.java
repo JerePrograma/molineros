@@ -92,6 +92,7 @@ public class ComprasComparativaSincronizacionTest {
         configuracion.cargarConfiguracionPrueba();
         configuracion.configuracion.put("COMPRAS_ROLES", "VIEW=VIEW_COMPRAS;ABM=ABM_COMPRAS;COTIZAR=COTIZAR_COMPRAS;AUTORIZAR=AUTORIZAR_COMPRAS;ANULAR=ANULAR_COMPRAS");
         configuracion.instalar();
+        probarCotizacionesRectificadas();
         Fixture normal = fixture(2, 3, false);
         byte[] correcto = generar(normal);
         byte[] erroneo = generar(fixture(2, 3, true));
@@ -158,9 +159,30 @@ public class ComprasComparativaSincronizacionTest {
         rechazarComparacion(correcto, new byte[] {1, 2, 3}, "PDF_NUEVO_INVALIDO");
         rechazarComparacion(null, correcto, "PDF_ANTERIOR_NULO");
         rechazarComparacion(correcto, pdfVacio(), "PDF_SIN_TEXTO");
+        probarRectificacionEnArchivo(erroneo, correcto);
         probarActualizacion(erroneo, correcto, otraMetadata);
         probarImpresionSoloLectura(erroneo, vigente);
         System.out.println("COMPARATIVA_SINCRONIZACION_OK pruebas=" + pruebas);
+    }
+
+    private static void probarCotizacionesRectificadas() throws Exception {
+        Fixture f = fixture(2, 3, false);
+        f.requerimiento.setEstado(44);
+        RequerimientoCompraComparativaHelper helper = new RequerimientoCompraComparativaHelper();
+        f.comparativas.get(0).getDetalles().get(1).setImporteUnitario(new BigDecimal("87654.32"));
+        for (RequerimientoCompraComparativa oferta : f.comparativas) helper.calcular(oferta);
+        f.comparativas.get(2).setIdComparativa(0);
+        PdfServlet servlet = new PdfServlet();
+        byte[] rectificado = servlet.crearPdfComparativa(f.requerimiento, f.comparativas, true);
+        String visible = texto(rectificado).replaceAll("\\s+", "");
+        verificar(visible.indexOf("87.654,32") >= 0 && visible.indexOf("6.003.744,00") >= 0
+                && visible.indexOf("Sintranscribir") >= 0 && visible.indexOf("Proveedoradjudicado") >= 0,
+                "La comparativa rectificada debe mostrar la oferta corregida del ganador y la transcripcion faltante.");
+        boolean rechazo = false;
+        try { servlet.crearPdfComparativa(f.requerimiento, f.comparativas, false); }
+        catch (RequerimientoCompraComparativaHelper.SinComparativaGuardadaException esperado) { rechazo = true; }
+        verificar(rechazo, "Se acepto una oferta faltante para el PDF de autorizacion.");
+        aprobado("RECTIFICACION_PDF_COTIZACIONES_Y_RECHAZO_AUTORIZACION_INCOMPLETA");
     }
 
     private static byte[] probarPaginacionA4(String ruta, Fixture fixture, int items,
@@ -337,6 +359,48 @@ public class ComprasComparativaSincronizacionTest {
         catch (Exception expected) { rechazado = true; }
         verificar(rechazado, "Acepto " + caso);
         aprobado(caso);
+    }
+
+    private static void probarRectificacionEnArchivo(byte[] anterior, byte[] corregido) throws Exception {
+        ClassLoader loader = PortalClassLoaderUtil.getClassLoader();
+        PortalClassLoaderUtil.setClassLoader(ComprasComparativaSincronizacionTest.class.getClassLoader());
+        BibliotecaFake fake = new BibliotecaFake(anterior);
+        Object archivo = reemplazarServicio(DLFileEntryLocalServiceUtil.class, proxy(DLFileEntryLocalService.class, fake));
+        Object carpeta = reemplazarServicio(DLFolderLocalServiceUtil.class, proxy(DLFolderLocalService.class, fake));
+        Object contenido = reemplazarServicio(DLLocalServiceUtil.class, proxy(DLLocalService.class, fake));
+        Object bloqueo = reemplazarServicio(com.liferay.portlet.documentlibrary.service.DLFileEntryServiceUtil.class,
+                proxy(com.liferay.portlet.documentlibrary.service.DLFileEntryService.class, fake));
+        try {
+            ar.com.ospim.compras.requerimientos.helper.RectificacionComparativaRpHelper operacion =
+                    new ar.com.ospim.compras.requerimientos.helper.RectificacionComparativaRpHelper();
+            ServiceContext ctx = new ServiceContext();
+            ctx.setCompanyId(ID_COMPANIA); ctx.setScopeGroupId(ID_GRUPO); ctx.setUserId(ID_USUARIO);
+            PermissionChecker checker = (PermissionChecker) proxy(PermissionChecker.class, fake.permiso);
+            Method archivar = operacion.getClass().getDeclaredMethod("archivar", Integer.TYPE, Integer.TYPE, byte[].class,
+                    ServiceContext.class, PermissionChecker.class);
+            archivar.setAccessible(true);
+            archivar.invoke(operacion, 1376, 68180, corregido, ctx, checker);
+            verificar(Arrays.equals(corregido, fake.contenido) && fake.descripcion.startsWith("Rectificacion de cotizaciones | "),
+                    "La rectificacion debe reemplazar y marcar el documento canonico del RP.");
+            operacion.compensar();
+            verificar(Arrays.equals(anterior, fake.contenido) && "Comparativa de prueba".equals(fake.descripcion),
+                    "Al revertir debe recuperarse tanto el contenido como la descripcion anterior.");
+            aprobado("RP_RECTIFICACION_Y_COMPENSACION");
+            archivar.invoke(operacion, 1376, 68180, corregido, ctx, checker);
+            fake.descripcion = "Cambio de un tercero";
+            int antes = fake.actualizaciones;
+            boolean rechazo = false;
+            try { operacion.compensar(); } catch (IllegalStateException esperado) { rechazo = true; }
+            verificar(rechazo && fake.actualizaciones == antes && "Cambio de un tercero".equals(fake.descripcion),
+                    "La compensacion piso una version posterior del archivo.");
+            aprobado("RP_COMPENSACION_RESPETA_OTRA_VERSION");
+        } finally {
+            reemplazarServicio(com.liferay.portlet.documentlibrary.service.DLFileEntryServiceUtil.class, bloqueo);
+            reemplazarServicio(DLFileEntryLocalServiceUtil.class, archivo);
+            reemplazarServicio(DLFolderLocalServiceUtil.class, carpeta);
+            reemplazarServicio(DLLocalServiceUtil.class, contenido);
+            PortalClassLoaderUtil.setClassLoader(loader);
+        }
     }
 
     private static void probarActualizacion(byte[] anterior, byte[] nuevo, byte[] mismaMetadata) throws Exception {
@@ -537,6 +601,21 @@ public class ComprasComparativaSincronizacionTest {
             fake.permiteVer = true;
             fake.permiteActualizar = false;
             rectificada[0] = false;
+            fake.descripcion = "Rectificacion de cotizaciones | Req 1376 | RP 68180 | prueba | PDF " + new String(
+                    org.apache.commons.codec.binary.Hex.encodeHex(java.security.MessageDigest.getInstance("SHA-256").digest(guardado)));
+            verificar(Arrays.equals(guardado, imprimir(usuario("VIEW_COMPRAS"), fake)) && fake.actualizaciones == 0,
+                    "El RP debe servir los bytes rectificados sin reemplazarlos por la oferta aplicada.");
+            aprobado("RP_SIRVE_PDF_RECTIFICADO");
+            rectificada[0] = true;
+            verificar(texto(imprimir(abm, fake)).replaceAll("\\s+", "").indexOf("6.003.744,00") >= 0
+                    && Arrays.equals(guardado, lectorArchivo.obtenerPdfComparativa(1376, abm, contextoArchivo,
+                            checkerArchivo, false, true)) && fake.actualizaciones == 0,
+                    "Tras cambiar la adjudicacion debe mostrarse la grilla vigente y preservarse el PDF del RP.");
+            rectificada[0] = false;
+            aprobado("RP_RECTIFICACION_Y_CAMBIO_POSTERIOR_DE_ADJUDICACION");
+            fake.descripcion += "-alterado";
+            rechazarImpresion(abm, fake, "RP_RECTIFICACION_SELLO_ALTERADO");
+            fake.descripcion = "Comparativa de prueba";
             probarDescargaRp(fake, false);
             RequerimientoCompraReclamoPrestacional vinculoInicial = relacion[0];
             cambiarRpDuranteLectura[0] = true;
@@ -760,6 +839,7 @@ public class ComprasComparativaSincronizacionTest {
         private int altas;
         private int lecturas;
         private double version = 1D;
+        private String descripcion = "Comparativa de prueba";
         private String ultimoNombre;
         private String ultimoTitulo;
         private final List<String> permisos = new ArrayList<String>();
@@ -779,7 +859,7 @@ public class ComprasComparativaSincronizacionTest {
                     if ("getUserId".equals(nombre)) return Long.valueOf(ID_USUARIO);
                     if ("getName".equals(nombre)) return NOMBRE;
                     if ("getTitle".equals(nombre)) return identidadAlterada ? TITULO + "-alterado" : TITULO;
-                    if ("getDescription".equals(nombre)) return "Comparativa de prueba";
+                    if ("getDescription".equals(nombre)) return descripcion;
                     if ("getExtraSettings".equals(nombre)) return "";
                     if ("getUuid".equals(nombre)) return "uuid-comparativa-prueba";
                     if ("getSize".equals(nombre)) return Integer.valueOf(contenido.length);
@@ -816,6 +896,13 @@ public class ComprasComparativaSincronizacionTest {
 
         public Object invoke(Object obj, Method method, Object[] args) throws Throwable {
             String nombre = method.getName();
+            if ("lockFileEntry".equals(nombre)) {
+                final String propietario = (String) args[2];
+                com.liferay.lock.model.Lock lock = new com.liferay.lock.model.Lock("bloqueo-prueba", "DLFileEntry",
+                        NOMBRE, ID_USUARIO, propietario, false, 0L);
+                return lock;
+            }
+            if ("unlockFileEntry".equals(nombre)) return null;
             if ("getFolder".equals(nombre)) return carpeta;
             if ("getFileEntryByTitle".equals(nombre)) {
                 verificar(((Long) args[0]).longValue() == ID_CARPETA, "Busco otra carpeta.");
@@ -837,6 +924,7 @@ public class ComprasComparativaSincronizacionTest {
                 for (int i = 0; i < args.length; i++) if (args[i] instanceof byte[]) recibido = (byte[]) args[i];
                 verificar(recibido != null, "No uso la API de bytes indicada para el fixture.");
                 contenido = recibido;
+                descripcion = (String) args[6];
                 version += 0.1D;
                 actualizaciones++;
                 if (alterarIdentidad) identidadAlterada = true;

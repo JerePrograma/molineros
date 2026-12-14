@@ -13,6 +13,7 @@ import java.util.List;
 public class RequerimientoCompra {
 
     private Integer id;
+    private Integer idOrdenCompra;
     private int totalRegistros;
 
     private Date altaFecha;
@@ -119,6 +120,14 @@ public class RequerimientoCompra {
 
     public void setIdRequerimientoCompra(int idRequerimientoCompra) {
         this.id = idRequerimientoCompra > 0 ? Integer.valueOf(idRequerimientoCompra) : null;
+    }
+
+    public Integer getIdOrdenCompra() {
+        return idOrdenCompra;
+    }
+
+    public void setIdOrdenCompra(Integer idOrdenCompra) {
+        this.idOrdenCompra = idOrdenCompra;
     }
 
     public Date getAltaFecha() {

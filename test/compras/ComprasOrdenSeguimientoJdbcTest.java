@@ -46,11 +46,13 @@ public class ComprasOrdenSeguimientoJdbcTest {
         comprobar("OC historica sin fecha inventada",historica!=null&&historica.getFechaEstimadaEntrega()==null);
         RequerimientoCompraOrden nueva=new RequerimientoCompraOrden();nueva.setIdRequerimientoCompra(54);
         nueva.setFechaEmision(new java.util.Date());nueva.setFechaEstimadaEntrega(new SimpleDateFormat("dd/MM/yyyy").parse("21/11/2026"));
+        nueva.setLugarEntrega("Deposito - entrada 3");
         RequerimientoCompraDetalle detalle=new RequerimientoCompraDetalle(Integer.valueOf(2054));detalle.setIdRequerimiento(Integer.valueOf(54));detalle.setCantidad(Integer.valueOf(1));detalle.setPrecioUnitarioEstimado(new BigDecimal("10.00"));nueva.getDetalles().add(detalle);
         RequerimientoCompraOrdenServiceImpl.Transaccion tx=service.abrirTransaccion();
         try{
             tx.insertar(nueva,54,"fecha_jdbc_fixture");
             RequerimientoCompraOrden leida=tx.obtenerOrden(54);
+            igual("direccion releida al emitir", nueva.getLugarEntrega(), leida.getLugarEntrega());
             comprobar("INSERT OC con fecha",leida!=null&&leida.getIdOrdenCompra()>0);
             igual("fecha estimada roundtrip INSERT SQL/JDBC","21/11/2026",new SimpleDateFormat("dd/MM/yyyy").format(leida.getFechaEstimadaEntrega()));
         }finally{try{tx.rollback();}finally{tx.cerrar();}}
@@ -148,6 +150,28 @@ public class ComprasOrdenSeguimientoJdbcTest {
         igual("resto de campos comerciales preservados", cabeceraPrevia, filas(pool, restoCabecera));
         igual("IDs, calificacion, controles y auditoria de seguimiento conservados", seguimientoPrevio, filas(pool, seguimiento));
         igual("detalle de todas las OC intacto", detallePrevio, filas(pool, detalle));
+        igual("OC anterior sin direccion", null, orden.getLugarEntrega());
+        java.util.Map<String, String> entrada = new java.util.HashMap<String, String>();
+        entrada.put("fecha_estimada_entrega", "");
+        entrada.put("lugar_entrega", "  Deposito <B> & Anexo  ");
+        int v = orden.getVersionEdicion();
+        helper.guardarDatosOrden(req, oc, v, entrada, "editor_oc");
+        orden = ordenes.obtenerPorRequerimiento(req);
+        igual("direccion editada y releida", "Deposito <B> & Anexo", orden.getLugarEntrega());
+        igual("una version por edicion", Integer.valueOf(v + 1), Integer.valueOf(orden.getVersionEdicion()));
+        helper.guardarDatosOrden(req, oc, v + 1, entrada, "editor_oc");
+        helper.guardarFechaEntrega(req, oc, v + 1, "", "editor_oc");
+        igual("guardar solo la fecha conserva direccion", orden.getLugarEntrega(), ordenes.obtenerPorRequerimiento(req).getLugarEntrega());
+        entrada.put("lugar_entrega", new String(new char[501]).replace('\0', 'X'));
+        try {
+            helper.guardarDatosOrden(req, oc, v + 1, entrada, "editor_oc");
+            throw new AssertionError("Se acepto una direccion de 501 caracteres.");
+        } catch (IllegalArgumentException esperado) {
+            igual("direccion conservada tras rechazo", orden.getLugarEntrega(), ordenes.obtenerPorRequerimiento(req).getLugarEntrega());
+        }
+        entrada.put("lugar_entrega", "");
+        helper.guardarDatosOrden(req, oc, v + 1, entrada, "editor_oc");
+        igual("direccion borrada", null, ordenes.obtenerPorRequerimiento(req).getLugarEntrega());
     }
 
     private static void ejecutarSql(ComboPooledDataSource pool, String sql) throws Exception {

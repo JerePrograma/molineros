@@ -8,6 +8,7 @@ import ar.com.ospim.compras.requerimientos.beans.SectorNomencladorCompra;
 import ar.com.ospim.compras.requerimientos.beans.TipoPrestacionCompra;
 import java.util.List;
 import java.util.Map;
+import ar.com.ospim.compras.requerimientos.beans.RequerimientoCompraComparativa;
 import ar.com.ospim.compras.requerimientos.beans.RequerimientoCompraDetalle;
 import ar.com.ospim.compras.requerimientos.beans.RequerimientoCompraPresupuesto;
 import ar.com.ospim.compras.requerimientos.documentos.DocumentoComprasCreado;
@@ -505,6 +506,15 @@ public class EditarRequerimientoCompraServiceUtil {
 
         public List<RequerimientoCompraDetalle> listarBajasManuales(int id, int idDetalle) throws Exception {
             return delegate.listarBajasManuales(id, idDetalle);
+        }
+
+        public List<RequerimientoCompraComparativa> listarPrestadoresRectificacionCotizacion(
+                int id, String enviado, String cotizado) throws Exception {
+            return delegate.listarPrestadoresRectificacionCotizacion(id, enviado, cotizado);
+        }
+
+        public List<RequerimientoCompraDetalle> listarOmitidosRectificacionCotizaciones(int id, int ganador) throws Exception {
+            return delegate.listarOmitidosRectificacionCotizaciones(id, ganador);
         }
 
         public List<RequerimientoCompraDetalle> listarOmitidosOfertados(int id, int ganador) throws Exception {

@@ -30,7 +30,7 @@ public class CambioAdjudicadoCompraHelper {
         if (id<=0 || tema==null || !tema.isSignedIn() || tema.getUser()==null || tema.getScopeGroupId()<=0
                 || tema.getUserId()!=tema.getUser().getUserId() || tema.getCompanyId()!=tema.getUser().getCompanyId()
                 || !EditarRequerimientoCompraHelper.puedeRepararExpediente(tema.getUser())) {
-            throw new IllegalArgumentException("Se requiere ABM de Compras para rectificar productos.");
+            throw new IllegalArgumentException("Se requiere ABM de Compras para rectificar art\u00edculos/prestaciones.");
         }
     }
 

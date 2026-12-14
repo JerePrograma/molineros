@@ -45,6 +45,7 @@ public class BuscarFarmaciasAdmifarmAction extends PortletAction {
             RenderRequest renderRequest,
             RenderResponse renderResponse) throws Exception {
 
+        String tipoFarmacia = ParamUtil.getString(renderRequest, "tipoFarmaciaAdmifarm", "");
         String codigo = ParamUtil.getString(renderRequest, "codigoAdmifarm", "");
         String cuit = ParamUtil.getString(renderRequest, "cuitAdmifarm", "");
         String nombre = ParamUtil.getString(renderRequest, "nombreAdmifarm", "");
@@ -54,7 +55,8 @@ public class BuscarFarmaciasAdmifarmAction extends PortletAction {
 
         pagina = Math.max(1, pagina);
 
-        boolean soloUbicaciones ="1".equals(ParamUtil.getString(renderRequest, "soloUbicacionesAdmifarm", ""));
+        boolean soloUbicaciones = "1".equals(ParamUtil.getString(renderRequest,"soloUbicacionesAdmifarm", ""));
+        boolean tipoFarmaciaValido ="501".equals(tipoFarmacia) || "526".equals(tipoFarmacia);
 
         List<Object[]> farmacias = Collections.emptyList();
         List<Object[]> ubicaciones = Collections.emptyList();
@@ -63,51 +65,58 @@ public class BuscarFarmaciasAdmifarmAction extends PortletAction {
         int totalPaginas = 0;
 
         boolean errorBusqueda = false;
-        
-        try {
-            ubicaciones =BuscarFarmaciasAdmifarmServiceUtil.listarUbicaciones();
-        } catch (Exception e) {
-            _log.error("Error consultando ubicaciones Admifarm", e);
+        boolean busquedaEjecutada = false;
 
-            errorBusqueda = true;
-        }
+        if (tipoFarmaciaValido) {
 
-        if (!soloUbicaciones && !errorBusqueda) {
             try {
-
-                farmacias = BuscarFarmaciasAdmifarmServiceUtil.buscar(
-                        codigo,
-                        cuit,
-                        nombre,
-                        provincia,
-                        localidad,
-                        pagina,
-                        REGISTROS_POR_PAGINA
-                    );
-                
-                if (!farmacias.isEmpty()) {
-
-                    totalRegistros = ((Number) farmacias.get(0)[9]).intValue();
-
-                    totalPaginas = (totalRegistros + REGISTROS_POR_PAGINA - 1) / REGISTROS_POR_PAGINA;
-                }
+                ubicaciones = BuscarFarmaciasAdmifarmServiceUtil.listarUbicaciones(tipoFarmacia);
 
             } catch (Exception e) {
-
-                _log.error("Error buscando Farmacias Admifarm", e);
+                _log.error("Error consultando ubicaciones Admifarm. Tipo: "+ tipoFarmacia, e);
 
                 errorBusqueda = true;
-                farmacias = Collections.emptyList();
+            }
+
+            if (!soloUbicaciones && !errorBusqueda) {
+
+                busquedaEjecutada = true;
+
+                try {
+
+                    farmacias =
+                            BuscarFarmaciasAdmifarmServiceUtil.buscar(
+                                    tipoFarmacia,
+                                    codigo,
+                                    cuit,
+                                    nombre,
+                                    provincia,
+                                    localidad,
+                                    pagina,
+                                    REGISTROS_POR_PAGINA);
+
+                    if (!farmacias.isEmpty()) {
+                        totalRegistros =((Number) farmacias.get(0)[9]).intValue();
+                        totalPaginas =(totalRegistros + REGISTROS_POR_PAGINA - 1)/ REGISTROS_POR_PAGINA;
+                    }
+
+                } catch (Exception e) {
+
+                    _log.error("Error buscando Farmacias Admifarm. Tipo: "+ tipoFarmacia, e);
+
+                    errorBusqueda = true;
+                    farmacias = Collections.emptyList();
+                }
             }
         }
 
-        renderRequest.setAttribute("farmaciasAdmifarmResultado",farmacias);
-        renderRequest.setAttribute("ubicacionesFarmaciasAdmifarm",ubicaciones);
-        renderRequest.setAttribute("paginaFarmaciasAdmifarm",Integer.valueOf(pagina));
+        renderRequest.setAttribute("farmaciasAdmifarmResultado", farmacias);
+        renderRequest.setAttribute("ubicacionesFarmaciasAdmifarm", ubicaciones);
+        renderRequest.setAttribute("paginaFarmaciasAdmifarm", Integer.valueOf(pagina));
         renderRequest.setAttribute("totalRegistrosFarmaciasAdmifarm",Integer.valueOf(totalRegistros));
         renderRequest.setAttribute("totalPaginasFarmaciasAdmifarm",Integer.valueOf(totalPaginas));
         renderRequest.setAttribute("errorBusquedaFarmaciasAdmifarm",Boolean.valueOf(errorBusqueda));
-        renderRequest.setAttribute("busquedaEjecutadaFarmaciasAdmifarm",Boolean.valueOf(!soloUbicaciones));
+        renderRequest.setAttribute("busquedaEjecutadaFarmaciasAdmifarm",Boolean.valueOf(busquedaEjecutada));
 
         return mapping.findForward(getForward(renderRequest, FORWARD));
     }

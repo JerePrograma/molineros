@@ -78,8 +78,7 @@ public class OrdenCompraCorreoHelper {
 
     String[] resolverDestinatarios(int prestador) throws Exception {
         if (prestador <= 0) throw new IllegalArgumentException("La OC carece de un prestador adjudicado.");
-        String especifico = OrdenCompraCorreoServiceUtil.obtenerEmailOrdenCompra(prestador);
-        return new NotificarCotizacionPrestadorHelper().resolverDestinosOrdenCompra(prestador, especifico);
+        return new NotificarCotizacionPrestadorHelper().resolverDestinosOrdenCompra(prestador);
     }
 
     boolean reservar(int idRequerimiento, int idOrden, int version, int prestador,

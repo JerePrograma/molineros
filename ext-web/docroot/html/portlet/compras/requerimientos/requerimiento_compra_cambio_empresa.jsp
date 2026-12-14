@@ -26,13 +26,16 @@ String errorEmpresa = (String) renderRequest.getAttribute("errorEmpresa");
 Map<String,String> resultadoEmpresa = (Map<String,String>) renderRequest.getAttribute("resultadoEmpresa");
 String tokenEmpresa = (String) renderRequest.getAttribute("COMPRAS_SAVE_TOKEN");
 %>
-<% request.setAttribute("compras.rectificacion.operacion", "EMPRESA"); %>
+<% boolean rectificarOfertasEmpresa = "1".equals(ParamUtil.getString(renderRequest, "rectificar_cotizaciones"));
+request.setAttribute("compras.rectificacion.operacion", rectificarOfertasEmpresa ? "COTIZACIONES" : "EMPRESA"); %>
 <%@ include file="/html/portlet/compras/requerimientos/partials/requerimiento_compra_rectificacion_cabecera.jspf" %>
-<% if (!rectificacionPopup) { %><h3>Rectificar empresa adjudicada - Requerimiento <%= idEmpresaReq %></h3><% } %>
+<% if (!rectificacionPopup && !rectificarOfertasEmpresa) { %><h3>Rectificar empresa adjudicada - Requerimiento <%= idEmpresaReq %></h3><% } %>
 <% if (errorEmpresa != null) { %>
     <div class="portlet-msg-error"><%= compraEmpresaDato(errorEmpresa) %></div>
 <% }
-if (resultadoEmpresa != null) { %>
+if (rectificarOfertasEmpresa) { %>
+<%@ include file="/html/portlet/compras/requerimientos/partials/requerimiento_compra_rectificar_cotizacion_empresa.jspf" %>
+<% } else if (resultadoEmpresa != null) { %>
     <div class="portlet-msg-info">Solicitud <%= compraEmpresaDato(resultadoEmpresa.get("id_solicitud")) %>.
     <% if ("PENDIENTE".equals(resultadoEmpresa.get("situacion"))) { %>
         Pendiente de <%= compraEmpresaDato(resultadoEmpresa.get("area")) %>.

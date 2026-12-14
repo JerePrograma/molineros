@@ -10,7 +10,8 @@
     String nombreAdmifarm = ParamUtil.getString(renderRequest, "nombreAdmifarm", "");
     String provinciaAdmifarm = ParamUtil.getString(renderRequest, "provinciaAdmifarm", "");
     String localidadAdmifarm = ParamUtil.getString(renderRequest, "localidadAdmifarm", "");
-
+    String tipoFarmaciaAdmifarm = ParamUtil.getString(renderRequest, "tipoFarmaciaAdmifarm", "");
+    
     List<Object[]> farmaciasAdmifarm = (List<Object[]>) renderRequest.getAttribute("farmaciasAdmifarmResultado");
 
     if (farmaciasAdmifarm == null) {
@@ -45,7 +46,96 @@
         <tr>
             <td colspan="12">&nbsp;</td>
         </tr>
+		
+		<tr>
+		    <td>
+		        <label for="<portlet:namespace />tipoFarmaciaAdmifarm">
+		            Tipo Farmacia:
+		            <span style="color:red;">*</span>
+		        </label>
+		    </td>
+		
+		    <td>
+		        <select
+		            id="<portlet:namespace />tipoFarmaciaAdmifarm"
+		            style="width:200px;"
+		            onchange="<portlet:namespace />cambiarTipoFarmaciaAdmifarm();">
+		
+		            <option value="">
+		                Seleccione Tipo Farmacia
+		            </option>
+		
+		            <option value="501"
+		                <%= "501".equals(tipoFarmaciaAdmifarm) ? "selected=\"selected\"" : "" %>>
+		                501 - Monotributo
+		            </option>
+		
+		            <option value="526"
+		                <%= "526".equals(tipoFarmaciaAdmifarm) ? "selected=\"selected\"" : "" %>>
+		                526 - Ospim General
+		            </option>
+		
+		        </select>
+		    </td>
+		</tr>
+		
+		<tr>
+            <td colspan="12">&nbsp;</td>
+        </tr>
+        
+		<tr>
 
+            <td>
+                <label>
+                    Provincia:
+                </label>
+            </td>
+
+            <td>
+
+                <select
+                    id="<portlet:namespace />provinciaAdmifarm"
+                    style="width:150px;"
+                    onchange="<portlet:namespace />filtrarLocalidadesAdmifarm('');">
+
+                    <option value="">
+                        Seleccione Provincia
+                    </option>
+
+                </select>
+
+            </td>
+
+            <td colspan="12">&nbsp;</td>
+            <td colspan="12">&nbsp;</td>
+
+            <td>
+                <label>
+                    Localidad:
+                </label>
+            </td>
+
+            <td>
+
+                <select
+                    id="<portlet:namespace />localidadAdmifarm"
+                    style="width:250px;">
+
+                    <option value="">
+                        Seleccione una localidad
+                    </option>
+
+                </select>
+
+            </td>
+
+        </tr>
+        
+         <tr>
+            <td colspan="12">&nbsp;</td>
+            <td colspan="12">&nbsp;</td>
+        </tr>
+        
         <tr>
             <td>
                 <label>
@@ -96,60 +186,6 @@
             </td>
 
         </tr>
-
-        <tr>
-            <td colspan="12">&nbsp;</td>
-            <td colspan="12">&nbsp;</td>
-        </tr>
-
-        <tr>
-
-            <td>
-                <label>
-                    Provincia:
-                </label>
-            </td>
-
-            <td>
-
-                <select
-                    id="<portlet:namespace />provinciaAdmifarm"
-                    style="width:150px;"
-                    onchange="<portlet:namespace />filtrarLocalidadesAdmifarm('');">
-
-                    <option value="">
-                        Seleccione Provincia
-                    </option>
-
-                </select>
-
-            </td>
-
-            <td colspan="12">&nbsp;</td>
-            <td colspan="12">&nbsp;</td>
-
-            <td>
-                <label>
-                    Localidad:
-                </label>
-            </td>
-
-            <td>
-
-                <select
-                    id="<portlet:namespace />localidadAdmifarm"
-                    style="width:250px;">
-
-                    <option value="">
-                        Seleccione una localidad
-                    </option>
-
-                </select>
-
-            </td>
-
-        </tr>
-
     </table>
 
 </fieldset>
@@ -445,6 +481,17 @@ function <portlet:namespace />cargarUbicacionesAdmifarm() {
 
 function <portlet:namespace />buscarFarmaciasAdmifarm(pagina,soloUbicaciones) {
 
+	var tipoFarmacia = jQuery("#<portlet:namespace />tipoFarmaciaAdmifarm").val();
+
+	if (tipoFarmacia != "501" && tipoFarmacia != "526") {
+
+	    if (soloUbicaciones !== true) {
+	        alert("Debe seleccionar un Tipo de Farmacia.");
+	    }
+
+	    return;
+	}
+	
     var codigo = jQuery("#<portlet:namespace />codigoAdmifarm").val();
     var cuit = jQuery("#<portlet:namespace />cuitAdmifarm").val();
     var nombre = jQuery("#<portlet:namespace />nombreAdmifarm").val();
@@ -452,6 +499,8 @@ function <portlet:namespace />buscarFarmaciasAdmifarm(pagina,soloUbicaciones) {
     var localidad = jQuery("#<portlet:namespace />localidadAdmifarm").val();
     
     var url = '<%= urlBusquedaAdmifarm %>';
+    
+    url += "&<portlet:namespace />tipoFarmaciaAdmifarm="+ encodeURIComponent(tipoFarmacia);
 
     url += "&<portlet:namespace />codigoAdmifarm=" + encodeURIComponent(codigo);
     url += "&<portlet:namespace />cuitAdmifarm=" + encodeURIComponent(cuit);
@@ -461,10 +510,35 @@ function <portlet:namespace />buscarFarmaciasAdmifarm(pagina,soloUbicaciones) {
     url += "&<portlet:namespace />paginaAdmifarm=" + encodeURIComponent(pagina);
 
     if (soloUbicaciones === true) {
+
         url += "&<portlet:namespace />soloUbicacionesAdmifarm=1";
+
+        jQuery.get(url, function(response) {
+
+            if (jQuery("#<portlet:namespace />tipoFarmaciaAdmifarm").val() != tipoFarmacia) {
+                return;
+            }
+
+            //elimina scripts antes de procesar el HTML
+            var htmlLimpio = response.replace(/<script\b[^>]*>[\s\S]*?<\/script\s*>/gi,"");
+            var respuesta = jQuery("<div></div>").html(htmlLimpio);
+            var ubicaciones = respuesta.find("#<portlet:namespace />catalogoUbicacionesAdmifarm");
+
+            if (ubicaciones.length > 0) {
+
+                jQuery("#<portlet:namespace />catalogoUbicacionesAdmifarm").html(ubicaciones.html());
+
+                <portlet:namespace />cargarUbicacionesAdmifarm();
+            }
+
+        });
+
+        return;
     }
 
-    jQuery("#<portlet:namespace />buscandoAdmifarm").show();
+    if (soloUbicaciones !== true) {
+        jQuery("#<portlet:namespace />buscandoAdmifarm").show();
+    }
 
     jQuery("#<portlet:namespace />contenedorResultadosAdmifarm").load(
         url + " #<portlet:namespace />fragmentoResultadosAdmifarm",
@@ -498,11 +572,41 @@ jQuery(function() {
 
     });
 
-    <% if (!busquedaEjecutadaAdmifarm) { %>
-        <portlet:namespace />buscarFarmaciasAdmifarm(1,true);
-    <% } %>
+    <% if (!busquedaEjecutadaAdmifarm && ("501".equals(tipoFarmaciaAdmifarm) || "526".equals(tipoFarmaciaAdmifarm))) { %>
+   		<portlet:namespace />buscarFarmaciasAdmifarm(1, true);
+	<% } %>
 
 });
+
+function <portlet:namespace />cambiarTipoFarmaciaAdmifarm() {
+
+    var tipoFarmacia = jQuery("#<portlet:namespace />tipoFarmaciaAdmifarm").val();
+
+    jQuery("#<portlet:namespace />codigoAdmifarm").val("");
+    jQuery("#<portlet:namespace />cuitAdmifarm").val("");
+    jQuery("#<portlet:namespace />nombreAdmifarm").val("");
+
+    jQuery("#<portlet:namespace />provinciaAdmifarm")
+        .empty()
+        .append(
+            jQuery("<option></option>")
+                .val("")
+                .text("Seleccione Provincia")
+        );
+
+    jQuery("#<portlet:namespace />localidadAdmifarm")
+        .empty()
+        .append(
+            jQuery("<option></option>")
+                .val("")
+                .text("Seleccione una localidad")
+        );
+
+    if (tipoFarmacia == "501" || tipoFarmacia == "526") {
+
+        <portlet:namespace />buscarFarmaciasAdmifarm(1, true);
+    }
+}
 
 </script>
 

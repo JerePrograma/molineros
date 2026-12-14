@@ -508,7 +508,7 @@ public class ComprasDocumentosPermisoAltaTest {
             context.setUserId(USER);
             entry = (DLFileEntry) proxy(DLFileEntry.class, this);
             folder = (DLFolder) model(DLFolder.class, new Object[][] {
-                {"getFolderId", Long.valueOf(FOLDER)}, {"getGroupId", Long.valueOf(GROUP)},
+                {"getFolderId", Long.valueOf(FOLDER)}, {"getGroupId", Long.valueOf(GROUP)}, {"getUserId", Long.valueOf(USER)},
                 {"getCompanyId", Long.valueOf(COMPANY)}, {"getName", "Compras"}
             });
             checker = (PermissionChecker) proxy(PermissionChecker.class, this);

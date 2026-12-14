@@ -36,7 +36,10 @@ import java.util.HashMap;
  * No contiene validaciones funcionales ni reglas de negocio.
  */
 public class BusquedaRequerimientoCompraServiceImpl {
-    private static final String CONSULTA_CABECERA = "SELECT r.*, compras.empresa_reabierta_por_orden(r.id) AS empresa_reabierta_oc "
+    private static final String COLUMNAS_REQUERIMIENTO = "SELECT r.*, "
+            + "(SELECT oc.id_orden_compra FROM compras.orden_fecha_entrega(r.id) oc) AS id_orden_compra";
+    private static final String CONSULTA_CABECERA = COLUMNAS_REQUERIMIENTO
+            + ", compras.empresa_reabierta_por_orden(r.id) AS empresa_reabierta_oc "
             + "FROM compras.consulta_requerimiento(?) r";
 
     public List<RequerimientoCompra> buscarRequerimientos(
@@ -55,7 +58,8 @@ public class BusquedaRequerimientoCompraServiceImpl {
 
         try {
             con = ConnectionHelper.getConnection();
-            stmt = con.prepareStatement("SELECT * FROM compras.consulta_requerimientos_iniciales(?, ?, ?)");
+            stmt = con.prepareStatement(COLUMNAS_REQUERIMIENTO
+                    + " FROM compras.consulta_requerimientos_iniciales(?, ?, ?) r");
             String estadosIds = ConfiguracionComprasHelper.leerObligatoria(ConfiguracionComprasHelper.CONFIG_ESTADOS_IDS, con);
             int estadoAnulado = ConfiguracionComprasHelper.resolverEstado("ANULADO", estadosIds);
             int porPagina = ConfiguracionComprasHelper.resolverLimite("REQUERIMIENTOS_POR_PAGINA",
@@ -93,8 +97,8 @@ public class BusquedaRequerimientoCompraServiceImpl {
         List<RequerimientoCompra> resultado = new ArrayList<RequerimientoCompra>();
         try {
             con = ConnectionHelper.getConnection();
-            stmt = con.prepareStatement("SELECT * FROM compras.consulta_requerimientos_paginados("
-                    + "?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)");
+            stmt = con.prepareStatement(COLUMNAS_REQUERIMIENTO + " FROM compras.consulta_requerimientos_paginados("
+                    + "?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) r");
             String estadosIds = ConfiguracionComprasHelper.leerObligatoria(ConfiguracionComprasHelper.CONFIG_ESTADOS_IDS, con);
             int estadoAnulado = ConfiguracionComprasHelper.resolverEstado("ANULADO", estadosIds);
             setParametrosBusqueda(stmt, filtro, filtro.getIdEstado());
@@ -1058,6 +1062,7 @@ public class BusquedaRequerimientoCompraServiceImpl {
         RequerimientoCompra r = RequerimientoCompra.paraMapeo();
 
         r.setId(getInteger(rs, "id"));
+        r.setIdOrdenCompra(getInteger(rs, "id_orden_compra"));
         r.setAltaFecha(rs.getTimestamp("alta_fecha"));
         r.setAltaUsr(getString(rs, "alta_usr"));
         r.setModiFecha(rs.getTimestamp("modi_fecha"));

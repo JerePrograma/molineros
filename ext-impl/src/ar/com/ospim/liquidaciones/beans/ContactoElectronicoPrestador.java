@@ -14,6 +14,18 @@ public class ContactoElectronicoPrestador extends ContactoElectronico {
 	
 	private String propio ; // D = LugarAt Directo, I = LugarAt Indirecto, P = Propio (sin asociar a LugarAt)
 
+	public static boolean emailOrdenCompraValido(String email) {
+		if (email == null || email.trim().length() == 0) return false;
+		if (email.length() > 254 || !email.matches("^[^@\\s,;<>]+@[^@\\s,;<>]+\\.[^@\\s,;<>]+$")) return false;
+		try {
+			javax.mail.internet.InternetAddress direccion = new javax.mail.internet.InternetAddress(email, true);
+			direccion.validate();
+			return email.equals(direccion.getAddress());
+		} catch (javax.mail.internet.AddressException invalido) {
+			return false;
+		}
+	}
+
 	public String getPropio() {
 		return propio;
 	}

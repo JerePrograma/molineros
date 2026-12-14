@@ -8,10 +8,6 @@ public class OrdenCompraCorreoServiceUtil {
         return servicio.consultar(idRequerimiento, idOrden);
     }
 
-    public static String obtenerEmailOrdenCompra(int idPrestador) throws Exception {
-        return servicio.obtenerEmailOrdenCompra(idPrestador);
-    }
-
     public static boolean reservar(int idRequerimiento, int idOrden, int version, int idPrestador,
             String token, String usuario) throws Exception {
         return servicio.reservar(idRequerimiento, idOrden, version, idPrestador, token, usuario);

@@ -112,6 +112,29 @@ Efectos secundarios:
         margin-right: 0;
     }
 
+    .compras-menu-rectificar {
+        position: relative;
+        display: inline-block;
+    }
+
+    .compras-menu-rectificar .compras-opciones-rectificar {
+        position: absolute;
+        z-index: 10;
+        top: 100%;
+        left: 0;
+        padding: 4px;
+        border: 1px solid #aaa;
+        background: #fff;
+        text-align: left;
+    }
+
+    .compras-opciones-rectificar input[type="button"] {
+        display: block;
+        width: 100%;
+        text-align: left;
+        white-space: nowrap;
+    }
+
     .compras-formulario-requerimiento
     .compras-seccion-detalle
     > .compras-detalle-editor {

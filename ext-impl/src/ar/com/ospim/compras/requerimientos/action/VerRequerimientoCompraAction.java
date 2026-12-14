@@ -50,6 +50,9 @@ import javax.portlet.RenderResponse;
 
 public class VerRequerimientoCompraAction extends PortletAction {
 
+    private static final String VISTA_ADJUNTOS = "/portlet/compras/requerimientos/requerimiento_compra_rectificar_adjuntos.jsp";
+    private static final String VISTA_VINCULO_RP = "/portlet/compras/requerimientos/requerimiento_compra_vinculo_rp.jsp";
+
     private static final Log _log =
             LogFactoryUtil.getLog(
                     VerRequerimientoCompraAction.class
@@ -88,6 +91,10 @@ public class VerRequerimientoCompraAction extends PortletAction {
                 );
             }
 
+            if ("RECTIFICAR_ADJUNTO".equals(ParamUtil.getString(actionRequest, "cmd"))) {
+                procesarAdjunto(actionRequest, actionResponse, idRequerimientoCompra, user);
+                return;
+            }
             if ("revisar_vinculo_rp".equals(ParamUtil.getString(actionRequest, "cmd"))
                     || "corregir_vinculo_rp".equals(ParamUtil.getString(actionRequest, "cmd"))) {
                 procesarCorreccionVinculo(actionRequest, actionResponse, idRequerimientoCompra, user);
@@ -174,6 +181,82 @@ public class VerRequerimientoCompraAction extends PortletAction {
         response.setRenderParameter("consultar_aviso", "true");
     }
 
+    protected DocumentoLibraryComprasHelper gestorAdjuntos(ActionRequest request) throws Exception {
+        return DocumentoLibraryComprasHelper.crear(request);
+    }
+
+    private ThemeDisplay validarPermisoAdjuntos(User usuario, Object contexto) {
+        ThemeDisplay tema = (ThemeDisplay)contexto;
+        if (tema == null || !tema.isSignedIn() || usuario == null || usuario.getUserId() != tema.getUserId()
+                || usuario.getCompanyId() != tema.getCompanyId() || !EditarRequerimientoCompraHelper.puedeRepararExpediente(usuario)) {
+            throw new IllegalArgumentException("Se requiere el permiso ABM de Compras para rectificar adjuntos.");
+        }
+        return tema;
+    }
+
+    private void procesarAdjunto(ActionRequest request, ActionResponse response, int id, User usuario) throws Exception {
+        String resultado = "error";
+        String mensaje;
+        try {
+            ThemeDisplay tema = validarPermisoAdjuntos(usuario, request.getAttribute(WebKeys.THEME_DISPLAY));
+            String tipo = request.getContentType();
+            if (!"POST".equals(request.getMethod()) || tipo == null
+                    || !"multipart/form-data".equalsIgnoreCase(tipo.split(";", 2)[0].trim())) {
+                throw new IllegalArgumentException("Utilice el formulario de rectificación de adjuntos.");
+            }
+            UploadPortletRequest upload = PortalUtil.getUploadPortletRequest(request);
+            if (ParamUtil.getInteger(upload, "id_requerimiento_compra") != id || !RectificacionCompraPopup.esPopup(request)) {
+                throw new IllegalArgumentException("El formulario no corresponde al requerimiento abierto.");
+            }
+            String revision = ParamUtil.getString(upload, "revision_adjuntos");
+            RequerimientoCompraGuardadoToken.consumirRectificacionAdjuntos(request,
+                    ParamUtil.getString(upload, RequerimientoCompraGuardadoToken.PARAMETRO), id, revision);
+            String operacion = ParamUtil.getString(upload, "operacion_adjunto");
+            gestorAdjuntos(request).rectificarAdjunto(id, operacion, ParamUtil.getInteger(upload, "id_adjunto"),
+                    revision, upload, tema);
+            resultado = "confirmado";
+            mensaje = "RETIRAR".equals(operacion) ? "Se retiró el adjunto seleccionado."
+                    : ("REEMPLAZAR".equals(operacion) ? "Se reemplazó el adjunto seleccionado." : "Se agregó el adjunto.");
+        } catch (ValidacionCompraException e) {
+            mensaje = e.getMessage();
+        } catch (IllegalArgumentException e) {
+            mensaje = e.getMessage();
+        } catch (com.liferay.portal.security.auth.PrincipalException e) {
+            mensaje = "No posee permisos para administrar este documento en el sitio.";
+        } catch (Exception e) {
+            resultado = "incierto";
+            mensaje = "No se pudo confirmar la rectificación. Consulte los adjuntos antes de repetir.";
+            _log.error("No se pudo confirmar la rectificacion de adjuntos. compra=" + id, e);
+        }
+        response.setRenderParameter("id_requerimiento_compra", String.valueOf(id));
+        response.setRenderParameter("struts_action", "/compras/ver_requerimiento");
+        response.setRenderParameter("rectificar_adjuntos", "1");
+        RectificacionCompraPopup.registrar(request, response, "ADJUNTOS", resultado, mensaje);
+    }
+
+    private void prepararAdjuntos(RenderRequest request, RequerimientoCompra requerimiento, User usuario) {
+        try {
+            ThemeDisplay tema = validarPermisoAdjuntos(usuario, request.getAttribute(WebKeys.THEME_DISPLAY));
+            int id = requerimiento.getIdRequerimientoCompra();
+            RectificacionCompraPopup.publicar(request, "ADJUNTOS");
+            Map<?,?> recibo = (Map<?,?>)request.getAttribute("compras.rectificacion.recibo");
+            if (recibo != null && !"confirmado".equals(recibo.get("estado"))) {
+                request.setAttribute("errorRectificarAdjuntos", recibo.get("mensaje"));
+            }
+            List<RequerimientoCompraPresupuesto> adjuntos = DocumentoLibraryComprasHelper.listarAdjuntosRectificacion(id, tema);
+            String revision = DocumentoLibraryComprasHelper.revisionAdjuntos(adjuntos);
+            request.setAttribute(WebKeysCompras.REQUERIMIENTO_COMPRA_EN_VIEW, requerimiento);
+            request.setAttribute("adjuntosRectificacion", adjuntos);
+            request.setAttribute("revisionAdjuntos", revision);
+            request.setAttribute("tokenAdjuntos", RequerimientoCompraGuardadoToken.emitirRectificacionAdjuntos(request, id, revision));
+        } catch (IllegalArgumentException error) {
+            request.setAttribute("errorRectificarAdjuntos", error.getMessage());
+        } catch (Exception error) {
+            _log.error("No se pudieron consultar los adjuntos. compra=" + requerimiento.getIdRequerimientoCompra(), error);
+            request.setAttribute("errorRectificarAdjuntos", "No se pudieron consultar los adjuntos del requerimiento.");
+        }
+    }
+
     private void reemplazarOrdenMedica(ActionRequest request, ActionResponse response, int id) {
         String mensaje;
         boolean guardado = false;
@@ -247,12 +330,16 @@ public class VerRequerimientoCompraAction extends PortletAction {
                 );
             }
 
+            if ("1".equals(ParamUtil.getString(renderRequest, "rectificar_adjuntos"))) {
+                prepararAdjuntos(renderRequest, requerimiento, user);
+                return new ActionForward(VISTA_ADJUNTOS);
+            }
             if (RectificacionCompraPopup.esPopup(renderRequest)) {
                 RectificacionCompraPopup.publicar(renderRequest, "RP");
                 cargarRelacionReclamoPrestacional(renderRequest, requerimiento);
                 renderRequest.setAttribute(WebKeysCompras.REQUERIMIENTO_COMPRA_EN_VIEW, requerimiento);
                 prepararCorreccionVinculo(renderRequest, idRequerimientoCompra);
-                return new ActionForward("/html/portlet/compras/requerimientos/requerimiento_compra_vinculo_rp.jsp");
+                return new ActionForward(VISTA_VINCULO_RP);
             }
 
             if (requerimiento.isActivo() && (WebKeysCompras.esParaAutorizar(requerimiento.getEstado())
@@ -457,8 +544,12 @@ public class VerRequerimientoCompraAction extends PortletAction {
             );
         }
 
+        if ("1".equals(ParamUtil.getString(renderRequest, "rectificar_adjuntos"))) {
+            renderRequest.setAttribute("errorRectificarAdjuntos", "No se pudo consultar el requerimiento.");
+            return new ActionForward(VISTA_ADJUNTOS);
+        }
         if (RectificacionCompraPopup.esPopup(renderRequest)) {
-            return new ActionForward("/html/portlet/compras/requerimientos/requerimiento_compra_vinculo_rp.jsp");
+            return new ActionForward(VISTA_VINCULO_RP);
         }
         return mapping.findForward(
                 WebKeysCompras.FORWARD_COMPRAS_VER_REQUERIMIENTO
@@ -590,7 +681,9 @@ public class VerRequerimientoCompraAction extends PortletAction {
         response.setRenderParameter("vinculo_revisado", "false");
         response.setRenderParameter("operacion_vinculo", ParamUtil.getString(request, "operacion_vinculo"));
         response.setRenderParameter("rp_nuevo", ParamUtil.getString(request, "rp_nuevo"));
-        response.setRenderParameter("motivo_vinculo", ParamUtil.getString(request, "motivo_vinculo"));
+        String motivo = ParamUtil.getString(request, "motivo_vinculo");
+        response.setRenderParameter("motivo_vinculo", motivo);
+        String errorMotivo = null;
         String resultadoPopup = "revision";
         String mensajePopup = null;
         try {
@@ -600,9 +693,15 @@ public class VerRequerimientoCompraAction extends PortletAction {
             int nuevo = nuevoRpCorreccion(request);
             if ("corregir_vinculo_rp".equals(ParamUtil.getString(request, "cmd"))) {
                 if (!"SI".equals(ParamUtil.getString(request, "confirmar_vinculo"))) throw new IllegalArgumentException("Confirme la correccion revisada.");
+                String revision = ParamUtil.getString(request, "revision_vinculo");
+                RequerimientoCompraReclamoPrestacionalHelper.validarRevisionCorreccionVinculo(id, nuevo, revision);
+                errorMotivo = RequerimientoCompraReclamoPrestacionalHelper.errorMotivoCorreccion(motivo);
+                if (errorMotivo != null) {
+                    response.setRenderParameter("motivo_vinculo_invalido", "true");
+                    throw new IllegalArgumentException(errorMotivo);
+                }
                 RequerimientoCompraGuardadoToken.consumir(request, ParamUtil.getString(request, RequerimientoCompraGuardadoToken.PARAMETRO));
-                reclamoHelper.corregirVinculo(id, nuevo, ParamUtil.getString(request, "revision_vinculo"),
-                        ParamUtil.getString(request, "motivo_vinculo"), (ThemeDisplay)request.getAttribute(WebKeys.THEME_DISPLAY));
+                reclamoHelper.corregirVinculo(id, nuevo, revision, motivo, (ThemeDisplay)request.getAttribute(WebKeys.THEME_DISPLAY));
                 resultadoPopup = "confirmado";
                 if (!RectificacionCompraPopup.esPopup(request)) {
                     response.setRenderParameter("revisar_vinculo_rp", "false");
@@ -611,12 +710,21 @@ public class VerRequerimientoCompraAction extends PortletAction {
             } else {
                 response.setRenderParameter("vinculo_revisado", "true");
             }
+        } catch (IllegalArgumentException error) {
+            resultadoPopup = "error";
+            mensajePopup = error.getMessage();
+        } catch (ValidacionCompraException error) {
+            resultadoPopup = "error";
+            mensajePopup = error.getMessage();
         } catch (Exception error) {
-            if (!RectificacionCompraPopup.esPopup(request)) throw error;
-            resultadoPopup = error instanceof IllegalArgumentException ? "error" : "incierto";
-            mensajePopup = error instanceof IllegalArgumentException ? error.getMessage()
-                    : "No se pudo confirmar la correccion. Consulte el estado antes de repetirla.";
+            resultadoPopup = "incierto";
+            mensajePopup = "No se pudo confirmar la correcci\u00f3n. Consulte el estado antes de repetirla.";
             _log.error("No se pudo completar la correccion del vinculo de RP. Requerimiento=" + id, error);
+        }
+        if (!RectificacionCompraPopup.esPopup(request) && mensajePopup != null && errorMotivo == null) {
+            String recibo = java.util.UUID.randomUUID().toString();
+            SessionErrors.add(request, "compras.vinculo." + id + "." + recibo, mensajePopup);
+            response.setRenderParameter("error_vinculo_rp", recibo);
         }
         RectificacionCompraPopup.registrar(request, response, "RP", resultadoPopup, mensajePopup);
     }
@@ -626,10 +734,31 @@ public class VerRequerimientoCompraAction extends PortletAction {
             throw new IllegalArgumentException("Se requiere ABM de Compras para corregir el vinculo de RP.");
         }
         request.setAttribute("compras.revisarVinculoRp", Boolean.TRUE);
+        String recibo = ParamUtil.getString(request, "error_vinculo_rp");
+        if (!RectificacionCompraPopup.esPopup(request) && recibo.length()>0) {
+            request.setAttribute("compras.errorVinculoRp", SessionErrors.get(request, "compras.vinculo." + id + "." + recibo));
+        }
+        String motivo = ParamUtil.getString(request, "motivo_vinculo");
+        if (ParamUtil.getBoolean(request, "motivo_vinculo_invalido")) {
+            request.setAttribute("compras.errorMotivoVinculo", RequerimientoCompraReclamoPrestacionalHelper.errorMotivoCorreccion(motivo));
+        }
         if (ParamUtil.getBoolean(request, "vinculo_revisado")) {
-            request.setAttribute("compras.correccionVinculoRp", reclamoHelper.revisarCorreccionVinculo(id, nuevoRpCorreccion(request),
-                    (ThemeDisplay)request.getAttribute(WebKeys.THEME_DISPLAY)));
-            RequerimientoCompraGuardadoToken.publicar(request);
+            try {
+                int nuevo = nuevoRpCorreccion(request);
+                Map<String,String> vista = reclamoHelper.revisarCorreccionVinculo(id, nuevo, (ThemeDisplay)request.getAttribute(WebKeys.THEME_DISPLAY));
+                if (vista.get("impedimento") == null) {
+                    RequerimientoCompraReclamoPrestacionalHelper.validarRevisionCorreccionVinculo(id, nuevo, vista.get("revision"));
+                    String errorMotivo = RequerimientoCompraReclamoPrestacionalHelper.errorMotivoCorreccion(motivo);
+                    if (errorMotivo != null) {
+                        request.setAttribute("compras.errorMotivoVinculo", errorMotivo);
+                        return;
+                    }
+                    RequerimientoCompraGuardadoToken.publicar(request);
+                }
+                request.setAttribute("compras.correccionVinculoRp", vista);
+            } catch (IllegalArgumentException error) {
+                request.setAttribute("compras.errorVinculoRp", error.getMessage());
+            }
         }
     }
 

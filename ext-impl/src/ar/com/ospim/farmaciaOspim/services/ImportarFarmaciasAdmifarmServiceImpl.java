@@ -39,7 +39,12 @@ public class ImportarFarmaciasAdmifarmServiceImpl {
         "provincia", "region", "cuit", "telefonos"
     };
 
-    public int importarFarmaciasAdmifarm(File archivo) throws Exception {
+    public int importarFarmaciasAdmifarm(File archivo, String username) throws Exception {
+    	
+    	if (username == null || username.trim().length() == 0) {
+    	    throw new IllegalArgumentException("No se pudo identificar el usuario que realiza la importación.");
+    	}
+    	
         if (archivo == null || !archivo.exists() || archivo.length() == 0) {
             throw new IllegalArgumentException("El archivo está vacío o no existe.");
         }
@@ -54,7 +59,7 @@ public class ImportarFarmaciasAdmifarmServiceImpl {
             con = ConnectionHelper.getConnection();
             con.setAutoCommit(false);
 
-            int idImportacion = insertarImportacion(con, registros.size());
+            int idImportacion = insertarImportacion(con, registros.size(), username);
             limpiarFarmaciasAdmifarm(con);
             insertarRegistros(con, idImportacion, registros);
             con.commit();
@@ -83,6 +88,7 @@ public class ImportarFarmaciasAdmifarmServiceImpl {
     }
 
     public List<Object[]> getImportacionesFarmaciasAdmifarm() throws Exception {
+
         List<Object[]> importaciones = new ArrayList<Object[]>();
         Connection con = null;
         PreparedStatement stmt = null;
@@ -90,21 +96,29 @@ public class ImportarFarmaciasAdmifarmServiceImpl {
 
         try {
             con = ConnectionHelper.getConnection();
-            String sql = "SELECT * FROM farmacia.buscar_importaciones_farmacias_admifarm()";
+
+            String sql = "SELECT * FROM farmacia.buscar_importaciones_farmacias_admifarm_ospim_general()";
+
             stmt = con.prepareStatement(sql);
             rs = stmt.executeQuery();
 
             while (rs.next()) {
-                Object[] fila = new Object[3];
+                Object[] fila = new Object[4];
+
                 fila[0] = Integer.valueOf(rs.getInt("id_importacion"));
-                fila[1] = rs.getTimestamp("fecha_importacion");
+                fila[1] = rs.getTimestamp("alta_fecha");
                 fila[2] = Integer.valueOf(rs.getInt("cantidad_registros"));
+                fila[3] = rs.getString("alta_usr");
+
                 importaciones.add(fila);
             }
+
             return importaciones;
+
         } catch (SQLException e) {
             log.error("Error consultando importaciones de Farmacias Admifarm", e);
             throw e;
+
         } finally {
             cerrarResultSet(rs);
             ConnectionHelper.cerrar(stmt);
@@ -264,18 +278,27 @@ public class ImportarFarmaciasAdmifarmServiceImpl {
         }
     }
 
-    private int insertarImportacion(Connection con, int cantidadRegistros) throws SQLException {
+    private int insertarImportacion(Connection con, int cantidadRegistros,
+            String username) throws SQLException {
+
         CallableStatement stmt = null;
+
         try {
-            String sql = "{? = call farmacia.insertar_farmacias_admifarm_cabecera(?)}";
+            String sql = "{? = call farmacia.insertar_farmacias_admifarm_ospim_general_cabecera(?, ?)}";
+
             stmt = con.prepareCall(sql);
             stmt.registerOutParameter(1, Types.INTEGER);
             stmt.setInt(2, cantidadRegistros);
+            stmt.setString(3, username);
+
             stmt.execute();
+
             return stmt.getInt(1);
+
         } catch (SQLException e) {
             log.error("Error creando la cabecera de importación de Farmacias Admifarm", e);
             throw e;
+
         } finally {
             ConnectionHelper.cerrar(stmt);
         }
@@ -284,7 +307,7 @@ public class ImportarFarmaciasAdmifarmServiceImpl {
     private void limpiarFarmaciasAdmifarm(Connection con) throws SQLException {
         CallableStatement stmt = null;
         try {
-            String sql = "{call farmacia.limpiar_farmacias_admifarm()}";
+            String sql = "{call farmacia.limpiar_farmacias_admifarm_ospim_general()}";
             stmt = con.prepareCall(sql);
             stmt.execute();
         } catch (SQLException e) {
@@ -299,7 +322,7 @@ public class ImportarFarmaciasAdmifarmServiceImpl {
                                   List<RegistroFarmaciaAdmifarm> registros) throws SQLException {
         CallableStatement stmt = null;
         try {
-            String sql = "{call farmacia.insertar_farmacia_admifarm(?, ?, ?, ?, ?, ?, ?, ?, ?, ?)}";
+            String sql = "{call farmacia.insertar_farmacia_admifarm_ospim_general(?, ?, ?, ?, ?, ?, ?, ?, ?, ?)}";
             stmt = con.prepareCall(sql);
 
             for (RegistroFarmaciaAdmifarm registro : registros) {

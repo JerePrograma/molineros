@@ -456,7 +456,11 @@ public class ComprasDocumentoRecuperadoCircuitoTest implements InvocationHandler
                     asociacionPendiente.setTitulo((String)parametros.get(12));
                     reemplazoPendiente = true;
                 }
-                if(!relacion && !edicion && !cotejo && !orden && !correo && !reparar && !admisibles && !insertar && !sustituir) throw new AssertionError(sql);
+                // Estos expedientes historicos no tienen una version adjudicada en la tabla de ofertas.
+                final boolean ofertaAplicada = "SELECT compras.oferta_aplicada(?, ?)".equals(sql);
+                if (ofertaAplicada && (!Integer.valueOf(id).equals(parametros.get(1))
+                        || !Integer.valueOf(GANADOR).equals(parametros.get(2)))) throw new AssertionError(sql);
+                if(!ofertaAplicada && !relacion && !edicion && !cotejo && !orden && !correo && !reparar && !admisibles && !insertar && !sustituir) throw new AssertionError(sql);
                 return proxy(ResultSet.class,new InvocationHandler(){
                     boolean primera=true;
                     public Object invoke(Object o,Method m,Object[] a){
@@ -467,7 +471,7 @@ public class ComprasDocumentoRecuperadoCircuitoTest implements InvocationHandler
                                     && ConfiguracionComprasHelper.getSucursalComprobanteInicialRP().equals(parametros.get(3))
                                     && !oc && !aviso && req.isReclamoRP()
                                     && originales.size()==1;
-                            boolean hay=primera && (relacion || cotejo || edicion || reparar || insertar || sustituir || permitido || (orden && oc) || (correo && aviso));
+                            boolean hay=primera && (ofertaAplicada || relacion || cotejo || edicion || reparar || insertar || sustituir || permitido || (orden && oc) || (correo && aviso));
                             primera=false;return Boolean.valueOf(hay);
                         }
                         if ("getBoolean".equals(n) && edicion) {
@@ -477,6 +481,7 @@ public class ComprasDocumentoRecuperadoCircuitoTest implements InvocationHandler
                         if("getInt".equals(n) && admisibles) return Integer.valueOf(prestadorAdmisible);
                         if("getString".equals(n) && admisibles) return "Proveedor sintetico";
                         if("getInt".equals(n) && (insertar || sustituir)) return Integer.valueOf(777);
+                        if ("getString".equals(n) && ofertaAplicada) return null;
                         if("getString".equals(n))return relacion ? WebKeysCompras.VINCULO_RECLAMO_VINCULADO : "ENVIANDO";
                         if("getInt".equals(n) && reparar) return Integer.valueOf(adjudicacionPendiente ? 1 : 0);
                         if("getInt".equals(n))return Integer.valueOf(cotejo ? (difiere ? 0 : presupuesto) : rp);

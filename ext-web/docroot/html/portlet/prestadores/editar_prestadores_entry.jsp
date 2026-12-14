@@ -1,3 +1,4 @@
+<%@ page import="com.liferay.portal.kernel.servlet.SessionErrors" %>
 <%@ include file="/html/portlet/prestadores/init.jsp"%>
 <portlet:defineObjects />
 <liferay-theme:defineObjects />
@@ -16,6 +17,10 @@ if(tabValue == null || StringUtils.checkEmpty(tabValue)){
 }
 if(tabValue == null || StringUtils.checkEmpty(tabValue)){
 	tabValue = "datos";
+}
+
+if (SessionErrors.contains(renderRequest, "error-prestador-orden-compra")) {
+	tabValue = "lugar_atencion";
 }
 
 String tabNames="Datos,plan-prest,lugar-at," ;
@@ -42,7 +47,7 @@ portletURL.setParameter("prestador_id", String.valueOf(idPrestAux));
 <liferay-ui:error key="error-prestador-contacto" message="falta-prestador-contactoe" />	
 <liferay-ui:error key="error-prestador-contacto-facturacion" message="falta-contacto-facturacion" />
 <liferay-ui:error key="error-prestador-cbu" message="falta-prestador-cbu" />	
-<liferay-ui:error key="error-prestador-email-orden-compra" message="Verifique el correo de Orden de Compra y su permiso para editarlo." />
+<liferay-ui:error key="error-prestador-orden-compra" message="Para solicitar cotizaciones, cargue un correo de tipo ORDEN DE COMPRA en Contactos electrónicos de un lugar de atención vigente." />
 <liferay-ui:error key="error-prestador-contacto-email" message="falta-prestador-contacto-email"/>
 
 <portlet:renderURL windowState="<%= WindowState.MAXIMIZED.toString() %>" var="volver">

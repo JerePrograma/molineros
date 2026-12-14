@@ -17,7 +17,6 @@ import ar.com.ospim.global.services.EmpresaServiceUtil;
 import ar.com.ospim.liquidaciones.beans.Prestador;
 import ar.com.ospim.liquidaciones.beans.PrestadorLugarAtencion;
 import ar.com.ospim.liquidaciones.beans.TelefonoPrestador;
-import ar.com.ospim.liquidaciones.beans.ContactoElectronicoPrestador;
 import ar.com.ospim.compras.requerimientos.beans.RequerimientoCompraDetalle;
 import ar.com.ospim.compras.requerimientos.helper.ConciliacionOrdenExterna;
 import ar.com.ospim.compras.requerimientos.beans.RequerimientoCompraOrden;
@@ -69,6 +68,7 @@ public class RequerimientoCompraOrdenServiceImpl {
             if (prestador != null && prestador.getId_prestador() != origen.getIdPrestador().intValue()) {
                 throw new IllegalArgumentException("El prestador consultado no coincide con la cotizacion de origen.");
             }
+            orden.setIdPrestadorOrigen(origen.getIdPrestador().intValue());
             completarPrestador(orden, prestador);
         }
     }
@@ -274,7 +274,6 @@ public class RequerimientoCompraOrdenServiceImpl {
                     }
                     if (lugar.getBajaFecha() == null) {
                         lugar.setTelefonos(buscarTelefonosPrestador(con, idPrestador, lugar.getId_domicilio()));
-                        lugar.setContactosElectronicos(buscarContactosPrestador(con, idPrestador, lugar.getId_domicilio()));
                     }
                 }
                 prestador.setLugaresAtencion(lugares);
@@ -318,27 +317,6 @@ public class RequerimientoCompraOrdenServiceImpl {
                     telefonos.add(TelefonoPrestador.getMapping(rs));
                 }
                 return telefonos;
-            } finally {
-                rs.close();
-            }
-        } finally {
-            stmt.close();
-        }
-    }
-
-    private List<ContactoElectronicoPrestador> buscarContactosPrestador(Connection con,
-            int idPrestador, int idDomicilio) throws SQLException {
-        CallableStatement stmt = con.prepareCall("{call buscar_contactos_prestador(?,?)}");
-        try {
-            stmt.setInt(1, idPrestador);
-            stmt.setInt(2, idDomicilio);
-            ResultSet rs = stmt.executeQuery();
-            try {
-                List<ContactoElectronicoPrestador> contactos = new ArrayList<ContactoElectronicoPrestador>();
-                while (rs.next()) {
-                    contactos.add(ContactoElectronicoPrestador.getMapping(rs));
-                }
-                return contactos;
             } finally {
                 rs.close();
             }
@@ -424,10 +402,8 @@ public class RequerimientoCompraOrdenServiceImpl {
         }
         Set<String> domicilios = new LinkedHashSet<String>();
         Set<String> telefonos = new LinkedHashSet<String>();
-        Set<String> correos = new LinkedHashSet<String>();
         agregar(domicilios, direccionCompleta(prestador.getDomicilio()));
         agregarTelefonos(telefonos, prestador.getTelefonos());
-        agregarCorreos(correos, prestador.getContactosElectronicos());
         List<PrestadorLugarAtencion> lugares = prestador.getLugaresAtencion();
         if (lugares != null) {
             for (PrestadorLugarAtencion lugar : lugares) {
@@ -439,21 +415,13 @@ public class RequerimientoCompraOrdenServiceImpl {
                             agregar(telefonos, telefono(telefono));
                         }
                     }
-                    if (lugar.getContactosElectronicos() != null) {
-                        for (ContactoElectronico contacto : lugar.getContactosElectronicos()) {
-                            if (contacto != null && contacto.getBajaFecha() == null
-                                    && ContactoElectronico.Tipo.EMAIL.equals(contacto.getTipo())) {
-                                agregar(correos, contacto.getContacto());
-                            }
-                        }
-                    }
                 }
             }
         }
         if (normalizar(prestador.getContacto()) != null) {
             orden.setProveedorContacto(prestador.getContacto().trim());
         }
-        aplicarContactosProveedor(orden, domicilios, telefonos, correos);
+        aplicarContactosProveedor(orden, domicilios, telefonos);
     }
 
     private void completarEmpresa(RequerimientoCompraOrden orden, Empresa empresa) {
@@ -491,19 +459,17 @@ public class RequerimientoCompraOrdenServiceImpl {
         if (!personas.isEmpty()) {
             orden.setProveedorContacto(listar(personas));
         }
-        aplicarContactosProveedor(orden, domicilios, telefonos, correos);
+        if (!correos.isEmpty()) orden.setProveedorEmail(listar(correos));
+        aplicarContactosProveedor(orden, domicilios, telefonos);
     }
 
     private void aplicarContactosProveedor(RequerimientoCompraOrden orden, Set<String> domicilios,
-            Set<String> telefonos, Set<String> correos) {
+            Set<String> telefonos) {
         if (!domicilios.isEmpty()) {
             orden.setProveedorDomicilio(listar(domicilios));
         }
         if (!telefonos.isEmpty()) {
             orden.setProveedorTelefono(listar(telefonos));
-        }
-        if (!correos.isEmpty()) {
-            orden.setProveedorEmail(listar(correos));
         }
     }
 
@@ -511,17 +477,6 @@ public class RequerimientoCompraOrdenServiceImpl {
         if (telefonos != null) {
             for (Telefono telefono : telefonos) {
                 agregar(destino, telefono(telefono));
-            }
-        }
-    }
-
-    private void agregarCorreos(Set<String> destino, List<ContactoElectronico> contactos) {
-        if (contactos != null) {
-            for (ContactoElectronico contacto : contactos) {
-                if (contacto != null && contacto.getBajaFecha() == null
-                        && ContactoElectronico.Tipo.EMAIL.equals(contacto.getTipo())) {
-                    agregar(destino, contacto.getContacto());
-                }
             }
         }
     }
@@ -602,23 +557,27 @@ public class RequerimientoCompraOrdenServiceImpl {
         PreparedStatement stmt = null;
         try {
             con = ConnectionHelper.getConnection();
-            stmt = con.prepareCall(idReclamoPrestacional == null
-                    ? "{call compras.buscar_ordenes_emitidas(?,?,?,?,?,?,?)}"
-                    : "{call compras.buscar_ordenes_emitidas(?,?,?,?,?,?,?,?)}");
+            String funcion = idReclamoPrestacional == null
+                    ? "compras.buscar_ordenes_emitidas(?,?,?,?,?,NULL::integer,0)"
+                    : "compras.buscar_ordenes_emitidas(?,?,?,?,?,NULL::integer,0,?)";
+            stmt = con.prepareStatement("SELECT o.*, COUNT(*) OVER () AS total_registros FROM "
+                    + funcion + " o ORDER BY o.alta_fecha DESC, o.id_orden_compra DESC LIMIT ? OFFSET ?");
             stmt.setInt(1, estadoOrdenCompra);
             stmt.setObject(2, idOrdenCompra, Types.INTEGER);
             stmt.setDate(3, fechaAltaDesde == null ? null : new java.sql.Date(fechaAltaDesde.getTime()));
             stmt.setDate(4, fechaAltaHasta == null ? null : new java.sql.Date(fechaAltaHasta.getTime()));
             stmt.setObject(5, idSector, Types.INTEGER);
-            stmt.setInt(6, cantidad);
-            stmt.setInt(7, inicio);
+            int parametro = 6;
             if (idReclamoPrestacional != null) {
-                stmt.setInt(8, idReclamoPrestacional.intValue());
+                stmt.setInt(parametro++, idReclamoPrestacional.intValue());
             }
+            stmt.setInt(parametro++, cantidad);
+            stmt.setInt(parametro, inicio);
             ResultSet rs = stmt.executeQuery();
             try {
                 while (rs.next()) {
                     RequerimientoCompraOrden orden = new RequerimientoCompraOrden();
+                    orden.setTotalRegistros(rs.getInt("total_registros"));
                     orden.setIdOrdenCompra(rs.getInt("id_orden_compra"));
                     orden.setIdRequerimientoCompra(rs.getInt("id_requerimiento"));
                     orden.setAltaFecha(rs.getTimestamp("alta_fecha"));
@@ -765,11 +724,14 @@ public class RequerimientoCompraOrdenServiceImpl {
 
     private RequerimientoCompraOrden obtenerPorRequerimiento(Connection con,
             int idRequerimiento) throws Exception {
-        PreparedStatement stmt = con.prepareCall("{call compras.orden_por_requerimiento(?,?)}");
+        PreparedStatement stmt = con.prepareStatement(
+                "SELECT o.*, e.lugar_entrega FROM compras.orden_por_requerimiento(?,?) o "
+                + "JOIN compras.orden_datos_entrega(?) e USING (id_orden_compra)");
         RequerimientoCompraOrden orden = null;
         try {
             stmt.setInt(1, idRequerimiento);
             stmt.setInt(2, RequerimientoCompraPresupuesto.TIPO_DOCUMENTO_PRESUPUESTO);
+            stmt.setInt(3, idRequerimiento);
             ResultSet rs = stmt.executeQuery();
             try {
                 if (rs.next()) {
@@ -782,6 +744,7 @@ public class RequerimientoCompraOrdenServiceImpl {
                     orden.setModiUsr(rs.getString("modi_usr"));
                     orden.setVersionEdicion(rs.getInt("version_edicion"));
                     orden.setFechaEmision(rs.getDate("fecha_emision"));
+                    orden.setLugarEntrega(rs.getString("lugar_entrega"));
                     orden.setFechaEstimadaEntrega(rs.getDate("fecha_estimada_entrega"));
                     if (rs.getInt("tipo_documento") == RequerimientoCompraPresupuesto.TIPO_DOCUMENTO_COTIZACION_EMPRESA) {
                         boolean identificada = normalizar(rs.getString("empresa_cuit")) != null
@@ -1350,7 +1313,7 @@ public class RequerimientoCompraOrdenServiceImpl {
 
     private void guardarCabecera(Connection con, RequerimientoCompraOrden orden,
             int idPresupuesto, String usuario) throws Exception {
-        PreparedStatement stmt = con.prepareCall("{call compras.insertar_orden_cabecera(?,?,?,?,?,?,?,?,?,?,?,?)}");
+        PreparedStatement stmt = con.prepareCall("{call compras.insertar_orden_cabecera(?,?,?,?,?,?,?,?,?,?,?,?,?)}");
         try {
             stmt.setInt(1, orden.getIdRequerimientoCompra());
             stmt.setInt(2, idPresupuesto);
@@ -1366,6 +1329,7 @@ public class RequerimientoCompraOrdenServiceImpl {
             stmt.setBigDecimal(11, orden.getIibb());
             stmt.setDate(12, orden.getFechaEstimadaEntrega() == null ? null
                     : new java.sql.Date(orden.getFechaEstimadaEntrega().getTime()));
+            stmt.setString(13, orden.getLugarEntrega());
             ResultSet rs = stmt.executeQuery();
             try {
                 if (!rs.next()) {

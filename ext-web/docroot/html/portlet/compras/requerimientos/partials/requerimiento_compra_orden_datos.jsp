@@ -8,11 +8,16 @@ boolean editarDatosOrden = ordenNueva || ordenPuedeActualizar;
 String liquidacionesVinculadas = ordenSeguimiento.getLiquidacionesVisibles();
 String ordenesPagoVinculadas = ordenSeguimiento.getOrdenesPagoVisibles();
 %>
+<div><img src="<%= request.getContextPath() %>/html/portlet/compras/images/logo_ospim.jpg" alt="OSPIM" width="151" /></div>
 <table class="lfr-table compras-orden-cabecera"><tr>
 <td><label for="<portlet:namespace />ocRequerimiento">C&oacute;digo requerimiento</label>
 <input id="<portlet:namespace />ocRequerimiento" class="compras-orden-req" type="text" readonly="readonly" value="<%= ordenCompra.getIdRequerimientoCompra() %>" /></td>
 <td><label for="<portlet:namespace />ocReclamo">ID Reclamo Prestacional</label>
 <input id="<portlet:namespace />ocReclamo" class="compras-orden-rp" type="text" readonly="readonly" value="<%= ordenCompra.getIdReclamoPrestacional() > 0 ? String.valueOf(ordenCompra.getIdReclamoPrestacional()) : "" %>" /></td>
+<% if (!ordenNueva && ordenCompra.getIdOrdenCompra() > 0) { %>
+<td><label for="<portlet:namespace />ocIdOrdenCompra">Id OC</label>
+<input id="<portlet:namespace />ocIdOrdenCompra" type="text" readonly="readonly" value="<%= ordenCompra.getIdOrdenCompra() %>" /></td>
+<% } %>
 <td><label for="<portlet:namespace />segIdLiquidacion">ID Liquidaci&oacute;n</label>
 <input id="<portlet:namespace />segIdLiquidacion" type="text" readonly="readonly" <%= ordenContabilidadDiferida ? "placeholder=\"Pendiente\" aria-describedby=\"" + renderResponse.getNamespace() + "contabilidadOrdenCompra\"" : "" %> title="<%= ordenCompraTexto(liquidacionesVinculadas) %>" value="<%= ordenCompraTexto(liquidacionesVinculadas) %>" /></td>
 <td><label for="<portlet:namespace />segIdOrdenPago">ID Orden de Pago</label>
@@ -21,7 +26,9 @@ String ordenesPagoVinculadas = ordenSeguimiento.getOrdenesPagoVisibles();
 <fieldset class="block-labels compras-orden-panel">
 <legend><%= ordenNueva ? "Alta de Orden de Compra" : "Orden de Compra" %></legend>
 <table class="lfr-table" width="100%"><tr>
-<td><label>N&uacute;mero OC:</label></td><td><input type="text" size="20" readonly="readonly" value="<%= ordenNueva ? "Se asigna al guardar" : String.valueOf(ordenCompra.getIdOrdenCompra()) %>" /></td>
+<% if (ordenNueva) { %>
+<td><label>N&uacute;mero OC:</label></td><td><input type="text" size="20" readonly="readonly" value="Se asigna al guardar" /></td>
+<% } %>
 <td><label>Fecha Alta OC:</label></td><td><input type="text" size="12" readonly="readonly" value="<%= ordenNueva && ordenCompra.getFechaEmision() != null ? new SimpleDateFormat("dd/MM/yyyy").format(ordenCompra.getFechaEmision()) : ordenCompraTexto(ordenCompra.getAltaFechaAsString()) %>" /></td>
 <td><label>Sector:</label></td><td><input type="text" size="40" readonly="readonly" value="<%= ordenCompraTexto(ordenRequerimiento.getSectorDescripcionVisible()) %>" /></td>
 </tr>
@@ -48,9 +55,6 @@ String ordenesPagoVinculadas = ordenSeguimiento.getOrdenesPagoVisibles();
 <% } %>
 <% if (ordenCompraTexto(ordenCompra.getIndicacionesEntrega()).length() > 0) { %>
 <tr><th align="left">Indicaciones de entrega</th><td colspan="3"><%= ordenCompraTexto(ordenCompra.getIndicacionesEntrega()) %></td></tr>
-<% } %>
-<% if (ordenCompraTexto(ordenCompra.getObservaciones()).length() > 0) { %>
-<tr><th align="left">Observaciones</th><td colspan="3"><%= ordenCompraTexto(ordenCompra.getObservaciones()) %></td></tr>
 <% } %>
 </table></fieldset>
 <% if (ordenNueva) { %>
@@ -121,7 +125,11 @@ jQuery(function() {
 <% } else { %>
 <input type="text" id="<portlet:namespace />fecha_estimada_entrega" size="15" readonly="readonly" value="<%= fechaGuardada %>" />
 <% } %>
-</td></tr></table>
+</td></tr>
+<tr><td><label for="<portlet:namespace />lugar_entrega">Lugar de entrega:</label></td>
+<td><input type="text" id="<portlet:namespace />lugar_entrega" name="<portlet:namespace />lugar_entrega"
+    size="60" maxlength="500" <%= editarDatosOrden ? "" : "readonly=\"readonly\"" %>
+    value="<%= ordenCompraValor(ordenEntrada, "lugar_entrega", ordenCompra.getLugarEntrega()) %>" /></td></tr></table>
 <% if (ordenNueva) { %>
 <input type="hidden" name="<portlet:namespace />iva" value="<%= ordenCompra.getIva().toPlainString() %>" />
 <input type="hidden" name="<portlet:namespace />iibb" value="<%= ordenCompra.getIibb().toPlainString() %>" />

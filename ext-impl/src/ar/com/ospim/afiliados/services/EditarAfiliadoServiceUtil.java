@@ -875,4 +875,12 @@ public class EditarAfiliadoServiceUtil {
         );
     }
 	
+    public static boolean estaVigenteEnOtroGrupoFliar(
+            String cuil, String inte, Date vigenFecha)
+            throws SystemException {
+
+        return EditarAfiliadoServiceImpl.estaVigenteEnOtroGrupoFliar(
+                cuil, inte, vigenFecha);
+    }
+    
 }

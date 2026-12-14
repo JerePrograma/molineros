@@ -11,6 +11,21 @@ if (afiliado == null) {
 }
 String preCarga=(String)session.getAttribute("pre_carga");
 
+String nroCredencialAvalian = "";
+
+if (afiliado != null && afiliado.getCuil_titular() != null && !afiliado.getCuil_titular().trim().isEmpty()) {
+    try {
+        String credencial = BusquedaAfiliadoServiceUtil.getCredencialAvalian(afiliado.getCuil_titular(), afiliado.getInte());
+
+        if (credencial != null && !credencial.isEmpty()) {
+            nroCredencialAvalian = credencial;
+        }
+
+    } catch (Exception e) {
+        nroCredencialAvalian = "No disponible";
+    }
+}
+
 List<Telefono> tels = new ArrayList<Telefono>();
 Telefono telCel = null;
 Telefono telFijo = null;
@@ -209,7 +224,18 @@ SimpleDateFormat sdf = new SimpleDateFormat("dd/MM/yyyy");
 		<liferay-ui:message key="datos-afiliado" />
 	</legend>
 	</br>
-	<table class="lfr-table">
+	<table class="lfr-table" style="width: 100%;">
+	
+		<% if (afiliado != null) { %>
+		    <tr>
+		        <td colspan="8" style="text-align: right; padding: 5px 15px 10px 0;">
+		            <span style="color: #008B65; font-weight: bold; font-size: 14px;">
+		                Credencial Avalian: <%= nroCredencialAvalian %>
+		            </span>
+		        </td>
+		    </tr>
+		<% } %>
+
 		<tr>
 			<td><label><liferay-ui:message key="cuil-titular" /></label></td>
 			<td><input id="<portlet:namespace />cuil_titular"

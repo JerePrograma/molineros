@@ -70,7 +70,7 @@ public class ComprasOrdenConsultaTest {
         igual("domicilio fallback titular", Integer.valueOf(0), Integer.valueOf(servicio.inteDomicilio));
         igual("contacto prestador desde padron", "Contacto padron", orden.getProveedorContacto());
         igual("telefono prestador excluye bajas y nulos", "54 11 44443333 Int. 7", orden.getProveedorTelefono());
-        igual("email prestador excluye bajas y nulos", "prestador@example.invalid", orden.getProveedorEmail());
+        igual("prestador de origen para consultar Compras", Integer.valueOf(30), Integer.valueOf(orden.getIdPrestadorOrigen()));
         contiene("domicilio prestador desde padron", orden.getProveedorDomicilio(), "Moron Buenos Aires");
         servicio.afiliado.setNombre("Nombre vigente"); servicio.afiliado.setEmail("propio@example.invalid");
         servicio.completarDatosConsulta(orden, r);
@@ -117,7 +117,7 @@ public class ComprasOrdenConsultaTest {
         RequerimientoCompraOrden orden = orden(r);
         servicio.completarDatosConsulta(orden, r);
         igual("telefono lugares sin nombre ni duplicados", "54 011 55540000 Int. 9", orden.getProveedorTelefono());
-        igual("correo lugares sin nombre ni duplicados", "cobros@example.invalid", orden.getProveedorEmail());
+        igual("el mail general del lugar no se usa para OC", null, orden.getProveedorEmail());
         igual("contacto prestador separado", "Persona de contacto", orden.getProveedorContacto());
         contiene("domicilio conserva etiqueta", orden.getProveedorDomicilio(), "Proveedor de prueba: Domicilio de prueba 10");
     }

@@ -266,6 +266,8 @@ public class ViewComprasAction extends PortletAction {
         request.setAttribute("comprasOrdenesEmitidas", new ArrayList<RequerimientoCompraOrden>());
         request.setAttribute("comprasOrdenesPagina", Integer.valueOf(1));
         request.setAttribute("comprasOrdenesHaySiguiente", Boolean.FALSE);
+        request.setAttribute("comprasOrdenesTotal", Integer.valueOf(0));
+        request.setAttribute("comprasOrdenesTotalPaginas", Integer.valueOf(0));
         try {
             Integer idOrden = getEnteroOrdenes(request, "id_orden_compra", "Numero OC", false);
             Integer idRp = getEnteroOrdenes(request, "id_reclamo_prestacional", "Numero RP", false);
@@ -284,20 +286,20 @@ public class ViewComprasAction extends PortletAction {
             }
             List<RequerimientoCompraOrden> ordenes = RequerimientoCompraOrdenServiceUtil.buscarEmitidas(
                     idOrden, desde, hasta, idSector, ConfiguracionComprasHelper.getEstadoOrdenCompra(),
-                    (int) inicio, porPagina + 1, idRp);
+                    (int) inicio, porPagina, idRp);
             if (pagina > 1 && ordenes.isEmpty()) {
                 pagina = 1;
                 ordenes = RequerimientoCompraOrdenServiceUtil.buscarEmitidas(
                         idOrden, desde, hasta, idSector, ConfiguracionComprasHelper.getEstadoOrdenCompra(),
-                        0, porPagina + 1, idRp);
+                        0, porPagina, idRp);
             }
-            boolean haySiguiente = ordenes.size() > porPagina;
-            if (haySiguiente) {
-                ordenes.remove(ordenes.size() - 1);
-            }
+            int total = ordenes.isEmpty() ? 0 : ordenes.get(0).getTotalRegistros();
+            int totalPaginas = total == 0 ? 0 : 1 + (total - 1) / porPagina;
+            request.setAttribute("comprasOrdenesTotal", Integer.valueOf(total));
+            request.setAttribute("comprasOrdenesTotalPaginas", Integer.valueOf(totalPaginas));
             request.setAttribute("comprasOrdenesEmitidas", ordenes);
             request.setAttribute("comprasOrdenesPagina", Integer.valueOf(pagina));
-            request.setAttribute("comprasOrdenesHaySiguiente", Boolean.valueOf(haySiguiente));
+            request.setAttribute("comprasOrdenesHaySiguiente", Boolean.valueOf(pagina < totalPaginas));
         } catch (IllegalArgumentException e) {
             request.setAttribute("comprasOrdenesError", e.getMessage());
         } catch (Exception e) {

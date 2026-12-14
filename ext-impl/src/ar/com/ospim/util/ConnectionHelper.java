@@ -351,7 +351,7 @@ public class ConnectionHelper implements Serializable {
 		try {
 			Class.forName("org.postgresql.Driver");
 			return DriverManager.getConnection(
-					"jdbc:postgresql://10.1.1.28:5432/devmolineros",
+					"jdbc:postgresql://12.1.1.28:5432/devmolineros",
 					"postgres", "barracud4");
 		} catch (SQLException e) {
 			e.printStackTrace();

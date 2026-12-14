@@ -7349,6 +7349,10 @@
 		    <forward name="portlet.farmaciaospim.view" path="portlet.farmaciaospim.view"/>
 		</action>
 
+		<action path="/farmaciaospim/farmacias_monotributo" type="ar.com.ospim.farmaciaOspim.action.ImportarFarmaciasMonotributoAction">
+		    <forward name="portlet.farmaciaospim.view" path="portlet.farmaciaospim.view"/>
+		</action>
+		
  </action-mappings>
   
 </struts-config>

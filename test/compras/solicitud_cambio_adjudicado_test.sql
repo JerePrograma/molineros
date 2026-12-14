@@ -109,6 +109,15 @@ BEGIN
     RETURN 1;
 END;
 $$;
+-- Estas dos fronteras devuelven los parametros recibidos por PostgreSQL para verificar su binding JDBC.
+CREATE FUNCTION compras.impedimento_prestaciones_cambio(integer,integer,integer[],integer[])
+RETURNS text LANGUAGE sql STABLE AS $$
+    SELECT $1::text || '|' || $2::text || '|' || $3::text || '|' || $4::text;
+$$;
+CREATE FUNCTION compras.iniciar_cambio_empresa(integer,integer,varchar,varchar,varchar,varchar,varchar,integer[],numeric[])
+RETURNS TABLE(ids integer[],unitarios numeric[],motivo varchar) LANGUAGE sql STABLE AS $$
+    SELECT $8,$9,$7;
+$$;
 CREATE FUNCTION compras.fixture_fallo_finalizacion() RETURNS trigger LANGUAGE plpgsql AS $$
 BEGIN
     IF NEW.usuario_resolucion = 'abm_falla' THEN

@@ -46,10 +46,17 @@ public class RequerimientoCompraComparativaServiceImpl {
 
     public List<RequerimientoCompraDetalle> listarOmitidosOfertados(Connection con, int idRequerimiento, int ganador)
             throws Exception {
+        return listarOmitidos(con, idRequerimiento, ganador, false);
+    }
+
+    List<RequerimientoCompraDetalle> listarOmitidos(Connection con, int idRequerimiento, int ganador,
+            boolean incluirSinOferta) throws Exception {
         List<RequerimientoCompraDetalle> detalles = new ArrayList<RequerimientoCompraDetalle>();
         PreparedStatement stmt = null;
         try {
-            stmt = con.prepareStatement("SELECT * FROM compras.listar_omitidos_ofertados_comparativa(?, ?)");
+            stmt = con.prepareStatement(incluirSinOferta
+                    ? "SELECT * FROM compras.listar_omitidos_rectificacion_cotizaciones(?, ?)"
+                    : "SELECT * FROM compras.listar_omitidos_ofertados_comparativa(?, ?)");
             stmt.setInt(1, idRequerimiento);
             stmt.setInt(2, ganador);
             ResultSet rs = stmt.executeQuery();

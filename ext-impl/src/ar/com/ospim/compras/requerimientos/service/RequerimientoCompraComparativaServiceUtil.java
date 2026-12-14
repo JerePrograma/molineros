@@ -19,6 +19,11 @@ public class RequerimientoCompraComparativaServiceUtil {
         return service.listar(idRequerimiento, idPrestador);
     }
 
+    public static List<RequerimientoCompraDetalle> listarOmitidosRectificacionCotizaciones(
+            java.sql.Connection con, int id, int ganador) throws Exception {
+        return service.listarOmitidos(con, id, ganador, true);
+    }
+
     public static List<RequerimientoCompraDetalle> listarOmitidosOfertados(java.sql.Connection con, int id, int ganador)
             throws Exception {
         return service.listarOmitidosOfertados(con, id, ganador);

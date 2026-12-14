@@ -140,8 +140,11 @@ public class RequerimientoCompraOrdenSeguimientoHelper {
             Date original = orden.getFechaEstimadaEntrega();
             Date confirmada = RequerimientoCompraOrdenHelper.fechaEstimadaEntrega(fecha, original);
             boolean cambioFecha = !java.util.Objects.equals(original, confirmada);
-            if (cambioFecha || !cambios.isEmpty()) {
-                if (tx.actualizarFechaEntrega(orden, confirmada, auditoria) != 1) throw conflictoOrden();
+            String anterior = texto(orden.getLugarEntrega(), 500, false, "Lugar de entrega");
+            String lugar = entrada.containsKey("lugar_entrega")
+                    ? texto(entrada.get("lugar_entrega"), 500, false, "Lugar de entrega") : anterior;
+            if (cambioFecha || !anterior.equals(lugar) || !cambios.isEmpty()) {
+                if (tx.actualizarDatosEntrega(orden, confirmada, lugar, auditoria) != 1) throw conflictoOrden();
                 for (Map.Entry<Integer, String> cambio : cambios.entrySet()) {
                     if (tx.actualizarDescripcionOrden(idOrden, cambio.getKey().intValue(),
                             cambio.getValue(), auditoria) != 1) {

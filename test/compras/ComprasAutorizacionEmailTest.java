@@ -74,11 +74,14 @@ public class ComprasAutorizacionEmailTest {
             probarClaveVacia();
             probarEnvio();
             probarConfiguracion();
+            probarDestinatariosPorSector();
             probarLimite();
             probarContexto();
             probarRelacion();
             probarFallos();
             probarPresupuestos();
+            probarFaltantesDeOtrosOferentes();
+            probarPresupuestoVersionAdjudicada();
             probarPedidoExterno();
             probarEstadoCopiaActual();
             probarRecuperacion();
@@ -294,6 +297,42 @@ public class ComprasAutorizacionEmailTest {
         aprobado("REDIRECCION_QA_RESPETADA_SIN_FALLBACK");
     }
 
+    private static void probarDestinatariosPorSector() throws Exception {
+        String otros = "COMPRAS_EMAIL_AUTORIZACION_OTROS_SECTORES";
+        String listaOtros = "primero@example.invalid;segundo@example.invalid";
+        String[] sectores = {" farmacia ", "Prestaciones  M\u00e9dicas", "Odontolog\u00eda", "Otros", "Legales"};
+        for (int i = 0; i < sectores.length; i++) {
+            Fixture f = new Fixture();
+            f.requerimiento.setSectorDescripcion(sectores[i]);
+            f.configuracion.put(DESTINO, "habitual@example.invalid");
+            f.configuracion.put(otros, listaOtros);
+            f.enviarAAutorizar(ID, "usuario-prueba", contexto());
+            String[] esperados = i < 2 ? new String[] {"habitual@example.invalid"} : listaOtros.split(";");
+            verificar(f.envios == 1 && Arrays.equals(f.destinos, esperados), "Lista exclusiva de " + sectores[i]);
+        }
+        Fixture f = new Fixture();
+        f.requerimiento.setSectorDescripcion("Odontologia");
+        rechazoPreparacion(f, contexto(), "Solicite a Sistemas revisar los destinatarios configurados en " + otros + ".");
+        verificar(f.envios == 0 && f.reservas == 0, "Sin lista propia conserva RP sin reservar ni enviar.");
+        f.configuracion.put(REDIRECCION, "true");
+        f.configuracion.put(QA, "prueba@example.invalid");
+        f.enviarAAutorizar(ID, "usuario-prueba", contexto());
+        verificar(Arrays.equals(f.destinos, new String[] {"prueba@example.invalid"}), "QA reemplaza la lista sectorial.");
+
+        f = new Fixture();
+        f.requerimiento.setSectorDescripcion("Legales");
+        f.requerimiento.setEstado(6);
+        f.estadoPersistido = 6;
+        f.configuracion.put(otros, listaOtros);
+        f.reintentarNotificacion(ID, "usuario-prueba", contexto());
+        verificar(f.cambios == 0 && Arrays.equals(f.destinos, listaOtros.split(";")), "El reintento usa su lista.");
+
+        f = new Fixture();
+        f.requerimiento.setSectorDescripcion(" ");
+        rechazoPreparacion(f, contexto(), "Falta identificar el sector del requerimiento para enviar el aviso.");
+        aprobado("DESTINATARIOS_POR_SECTOR_EN_ENVIO_REINTENTO_Y_QA");
+    }
+
     private static void probarLimite() throws Exception {
         String[] invalidos = {"invalido", "1.5", "0", "-1"};
         for (int i = 0; i < invalidos.length; i++) {
@@ -404,6 +443,97 @@ public class ComprasAutorizacionEmailTest {
         verificar(f.envios == 1, "SMTP se intento una vez despues del estado confirmado.");
         verificar(registro.getMessage().indexOf("detalle interno") < 0, "El texto del log identifica la incidencia sin incorporar el mensaje de la causa.");
         aprobado("FALLO_SMTP_LOGUEADO_CON_RETORNO_NORMAL_Y_ESTADO_CONFIRMADO");
+    }
+
+    private static void probarFaltantesDeOtrosOferentes() throws Exception {
+        Fixture f = new Fixture();
+        RequerimientoCompraDetalle adjudicado = f.requerimiento.getDetalles().get(0);
+        adjudicado.setIdPrestador(Integer.valueOf(2624));
+        adjudicado.setIdPrestacion(Integer.valueOf(105));
+        RequerimientoCompraComparativa otra = f.cotizaciones.get(1);
+        otra.setPrestador("Prestador alternativo");
+        RequerimientoCompraComparativaDetalle renglon = new RequerimientoCompraComparativaDetalle();
+        renglon.setIdDetalle(501);
+        renglon.setIdPrestacion(adjudicado.getIdPrestacion().intValue());
+        renglon.setCantidad(Integer.valueOf(2));
+        renglon.setImporteUnitario(new java.math.BigDecimal("150"));
+        otra.getDetalles().add(renglon);
+        RequerimientoCompraComparativa invitado = RequerimientoCompraComparativa.paraMapeo();
+        invitado.setIdRequerimiento(ID);
+        invitado.setIdPrestador(99332);
+        invitado.setPrestador("Solo invitado");
+        f.cotizaciones.add(invitado);
+        RequerimientoCompraPresupuesto pdfGanador = f.presupuestos.get(0);
+        f.presupuestos.remove(1);
+
+        rechazoPreparacion(f, contexto(), null);
+        String mensaje = f.getAdvertenciaNotificacion();
+        verificar(mensaje.indexOf("Prestador alternativo") >= 0 && mensaje.indexOf("92967") >= 0
+                && mensaje.indexOf("99332") < 0 && mensaje.indexOf("Rectificar cotizaciones") >= 0 && mensaje.indexOf("Adjuntar PDF") >= 0,
+                "El aviso identifica al oferente sin original e indica donde cargarlo: " + mensaje);
+        String revision = f.revisarOriginales(f.requerimiento, contexto()).get("Presupuestos");
+        verificar(revision.indexOf("Prestador alternativo") >= 0 && revision.indexOf("Rectificar cotizaciones") >= 0
+                && revision.indexOf("Sistemas") < 0,
+                "La consulta de originales explica el mismo faltante.");
+
+        f.presupuestos.clear();
+        rechazoPreparacion(f, contexto(), null);
+        mensaje = f.getAdvertenciaNotificacion();
+        verificar(mensaje.toLowerCase(Locale.ENGLISH).indexOf("prestador 2624") >= 0 && mensaje.indexOf("92967") >= 0
+                && mensaje.indexOf("99332") < 0,
+                "El aviso incluye en un solo intento al ganador sin nombre y al otro oferente faltante.");
+        f.presupuestos.add(pdfGanador);
+        f.agregarPresupuesto(703L, 92967, "Oferta alternativa.pdf");
+        f.enviarAAutorizar(ID, "usuario-prueba", contexto());
+        boolean adjuntoRecuperado = false;
+        for (AdjuntoOrdenMedica adjunto : f.adjuntosEnviados) {
+            if ("Oferta alternativa.pdf".equals(adjunto.getNombre())
+                    && Arrays.equals(f.documentos.get(Long.valueOf(703L)).contenido, adjunto.getContenido())) {
+                adjuntoRecuperado = true;
+            }
+        }
+        verificar(f.envios == 1 && f.reservas == 1 && f.estadoPersistido == 6 && adjuntoRecuperado
+                && f.requerimiento.getIdPrestadorAdjudicadoInt() == 2624,
+                "Con el PDF del otro oferente se envia una vez sin cambiar el adjudicado.");
+        aprobado("ORIGINALES_DE_OFERENTES_CON_COTIZACION_PERSISTIDA");
+    }
+
+    private static void probarPresupuestoVersionAdjudicada() throws Exception {
+        Fixture f = new Fixture();
+        org.json.JSONObject version = new org.json.JSONObject();
+        int prestador = f.requerimiento.getIdPrestadorAdjudicadoInt();
+        version.put("id_requerimiento", ID).put("id_prestador", prestador).put("aplicada", true);
+        version.put("id_presupuesto", org.json.JSONObject.NULL).put("documento", org.json.JSONObject.NULL)
+                .put("documento_actual", org.json.JSONObject.NULL);
+        f.versionAplicada = version;
+        rechazoPreparacion(f, contexto(), null);
+        String mensaje = f.getAdvertenciaNotificacion();
+        verificar(mensaje.indexOf(String.valueOf(prestador)) >= 0 && mensaje.indexOf("Rectificar cotizaciones") >= 0
+                && mensaje.indexOf("Revisar oferta") >= 0,
+                "Si solo la propuesta posterior tiene PDF, el aviso identifica al prestador y la rectificacion.");
+        String revision = f.revisarOriginales(f.requerimiento, contexto()).get("Presupuestos");
+        verificar(f.preparacionesMime == 0 && revision != null && revision.indexOf("Revisar oferta") >= 0 && mensaje.endsWith(revision),
+                "La consulta de originales presenta la misma indicacion que el envio inicial.");
+
+        org.json.JSONObject original = new org.json.JSONObject();
+        original.put("id_requerimiento_presupuesto", 888).put("id_requerimiento", ID).put("id_prestador", prestador)
+                .put("tipo_documento", 1).put("dl_group_id", 1).put("dl_folder_id", 2)
+                .put("dl_file_entry_id", 3).put("dl_file_uuid", "presupuesto-prueba");
+        version.put("id_presupuesto", 888).put("documento", original);
+        rechazoPreparacion(f, contexto(), null);
+        mensaje = f.getAdvertenciaNotificacion();
+        verificar(mensaje.indexOf("Sistemas") >= 0 && mensaje.indexOf("Rectificar cotizaciones") < 0,
+                "Si desaparecio la asociacion historica corresponde verificarla.");
+        version.put("documento_actual", new org.json.JSONObject(original.toString()).put("dl_file_entry_id", 4));
+        rechazoPreparacion(f, contexto(), null);
+        mensaje = f.getAdvertenciaNotificacion().toLowerCase(Locale.ENGLISH);
+        verificar(mensaje.indexOf("identidad") >= 0 && mensaje.indexOf("sistemas") >= 0,
+                "Una identidad documental diferente exige revisar la evidencia.");
+        version.remove("documento_actual");
+        rechazoPreparacion(f, contexto(), null);
+        verificar(f.getAdvertenciaNotificacion().indexOf("error de persistencia") >= 0,
+                "La respuesta malformada de la consulta conserva su diagnostico tecnico generico.");
+        aprobado("PRESUPUESTO_DE_LA_VERSION_ADJUDICADA");
     }
 
     private static void probarPresupuestos() throws Exception {
@@ -597,7 +727,8 @@ public class ComprasAutorizacionEmailTest {
                 "La consulta valida los dos presupuestos y la orden con los validadores de envio.");
         f.presupuestos.clear();
         resultado = f.revisarOriginales(f.requerimiento, contexto());
-        verificar(resultado.get("Presupuestos").indexOf("Falta el presupuesto") >= 0 && resultado.get(ordenes).endsWith("1."),
+        verificar(resultado.get("Presupuestos").indexOf("2624") >= 0 && resultado.get("Presupuestos").indexOf("92967") >= 0
+                && resultado.get(ordenes).endsWith("1."),
                 "Un presupuesto faltante permite conocer el resultado independiente de la orden.");
         f.ordenesDocumentos.get(0).setNombreOriginal("dato-reservado.pdf");
         f.documentos.get(Long.valueOf(802)).contenido = new byte[] {1, 2, 3};
@@ -1220,7 +1351,14 @@ public class ComprasAutorizacionEmailTest {
             presupuestos.add(p);
             documentos.put(Long.valueOf(id), new DocumentoSimulado(p, pdf("Presupuesto del prestador " + prestador)));
         }
+        org.json.JSONObject versionAplicada;
         protected RequerimientoCompra obtenerRequerimiento(int id) { return requerimiento; }
+        protected List<RequerimientoCompraPresupuesto> obtenerPresupuestos(int id) throws Exception {
+            if (versionAplicada != null) {
+                RequerimientoCompraComparativaHelper.presupuestoAplicado(requerimiento, versionAplicada.toString());
+            }
+            return BusquedaRequerimientoCompraServiceUtil.listarPresupuestos(id);
+        }
         protected String obtenerHuellaPreparacion(int id) { return huella; }
         protected List<Map<String, Object>> obtenerRelacionesRp(int id) { return relacionesRp; }
         protected List<RequerimientoCompraComparativa> obtenerCotizaciones(int id) { return cotizaciones; }

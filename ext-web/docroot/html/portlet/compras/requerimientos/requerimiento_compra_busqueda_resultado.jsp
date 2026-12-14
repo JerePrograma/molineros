@@ -23,6 +23,7 @@ Efectos secundarios:
 <%@ page import="java.util.HashMap" %>
 <%@ page import="java.util.Map" %>
 <%@ page import="ar.com.ospim.compras.requerimientos.helper.ExportarRequerimientosCompraHelper" %>
+<%@ page import="ar.com.ospim.compras.requerimientos.helper.ConfiguracionComprasHelper" %>
 
 
 <%
@@ -61,6 +62,9 @@ String[] titulos = ExportarRequerimientosCompraHelper.titulosListado(mostrarIdRp
 for (int h = 0; h < titulos.length; h++) {
     headerNames.add(titulos[h]);
 }
+if (mostrarIdRpListado) headerNames.add("Id OC");
+int estadoOrdenCompra = mostrarIdRpListado && !requerimientos.isEmpty()
+        ? ConfiguracionComprasHelper.getEstadoOrdenCompra() : 0;
 List<Integer> pendientesRevisionOC = (List<Integer>) renderRequest.getAttribute("compras.pendientesRevisionOC");
 boolean mostrarRevisionOC = pendientesRevisionOC != null && !pendientesRevisionOC.isEmpty();
 if (mostrarRevisionOC) headerNames.add("OC externa");
@@ -98,6 +102,15 @@ for (int i = 0; i < requerimientos.size(); i++) {
     ResultRow row = new ResultRow(req, req.getIdRequerimientoCompraString(), i);
     for (int c = 0; c < valores.length; c++) {
         row.addText(HtmlUtil.escape(valores[c]), verURL);
+    }
+
+    if (mostrarIdRpListado) {
+        Integer idOrdenCompra = req.getIdOrdenCompra();
+        if (req.getEstado() == estadoOrdenCompra && idOrdenCompra != null && idOrdenCompra.intValue() > 0) {
+            row.addText(idOrdenCompra.toString(), verURL);
+        } else {
+            row.addText("");
+        }
     }
 
     if (mostrarRevisionOC) {

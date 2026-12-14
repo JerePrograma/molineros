@@ -40,7 +40,8 @@ if (-not $SqlOnly) {
     $renombre = (Join-Path $repoPath 'docs\sql\compras\20261120_06_orden_compra_entidad.sql').Replace('\', '/')
     $funcionesOrden = (Join-Path $repoPath 'docs\sql\compras\20261120_03_orden_funciones.sql').Replace('\', '/')
     $descripciones = (Join-Path $repoPath 'docs\sql\compras\20261120_11_descripciones_productos_orden.sql').Replace('\', '/')
-    $setup += "\i '$seguimiento'`r`n\i '$renombre'`r`n\i '$funcionesOrden'`r`n\i '$padrones'`r`n\i '$descripciones'`r`n"
+    $lugarEntrega = (Join-Path $repoPath 'docs\sql\compras\20261210_orden_lugar_entrega.sql').Replace('\', '/')
+    $setup += "\i '$seguimiento'`r`n\i '$renombre'`r`n\i '$funcionesOrden'`r`n\i '$padrones'`r`n\i '$descripciones'`r`n\i '$lugarEntrega'`r`n"
     $lecturas = [IO.File]::ReadAllText((Join-Path $repoPath 'docs\sql\compras\20261120_01_busqueda_funciones.sql'), $latinEncoding)
     foreach ($nombre in @('consulta_cabeceras', 'consulta_detalles_vigentes', 'consulta_requerimiento',
             'consulta_detalle_requerimiento', 'consulta_documentos_resueltos', 'consulta_documentos',

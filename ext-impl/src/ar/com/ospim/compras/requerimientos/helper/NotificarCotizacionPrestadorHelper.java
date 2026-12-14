@@ -110,16 +110,11 @@ public class NotificarCotizacionPrestadorHelper {
     }
 
     /** Usa los contactos de OC vigentes y el destino de pruebas configurado para Compras. */
-    public String[] resolverDestinosOrdenCompra(int prestador, String emailOrdenCompra) throws Exception {
+    public String[] resolverDestinosOrdenCompra(int prestador) throws Exception {
         if (prestador <= 0) {
             throw new IllegalArgumentException("La OC carece de un prestador adjudicado.");
         }
-        String contactos = normalizarEmail(emailOrdenCompra);
-        if (contactos == null) {
-            contactos = resolverContactosCotizacion(prestador);
-        } else if (!esDireccionOrdenValida(contactos)) {
-            throw new IllegalArgumentException("El correo de OC del prestador es invalido. Corrijalo en el ABM.");
-        }
+        String contactos = resolverContactosOrdenCompra(prestador);
         boolean redireccion = redireccionQaHabilitada();
         String[] destinos = resolverEmailsDestino(resolverEmailsPrestador(contactos), redireccion);
         List<String> validos = new ArrayList<String>();
@@ -129,7 +124,7 @@ public class NotificarCotizacionPrestadorHelper {
         if (validos.isEmpty()) {
             throw new IllegalArgumentException(redireccion
                     ? "Falta un destinatario valido para la redireccion de Compras."
-                    : "El prestador adjudicado carece de un correo vigente y valido para la OC.");
+                    : "El prestador adjudicado carece de un contacto C - Compras vigente y valido para la OC.");
         }
         return validos.toArray(new String[validos.size()]);
     }
@@ -145,10 +140,12 @@ public class NotificarCotizacionPrestadorHelper {
         }
     }
 
-    String resolverContactosCotizacion(int prestador) throws Exception {
+    String resolverContactosOrdenCompra(int prestador) throws Exception {
         Transaccion tx = abrirTransaccionNotificacion();
         try {
-            return resolverEmailsCrudos(tx, prestador);
+            String tipo = ar.com.ospim.global.beans.ContactoElectronico.Tipo.COMPRAS.getId();
+            return resolverEmailsCrudos(tx, prestador, Collections.singletonList(tipo),
+                    Collections.singletonMap(tipo, Integer.valueOf(1)), tx.getAhora());
         } finally {
             try { tx.rollback(); } finally { tx.cerrar(); }
         }

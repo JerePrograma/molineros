@@ -2212,7 +2212,7 @@ public class DocumentoLibraryComprasHelper
         byte[] guardado = leerContenidoDocumentLibrary(anterior);
         if (versionAnterior != null && (versionAnterior.getFileEntryId() != anterior.getFileEntryId()
                 || !versionAnterior.getUuid().equals(anterior.getUuid()) || versionAnterior.getVersion() != anterior.getVersion()
-                || !versionAnterior.getDescription().equals(anterior.getDescription()) || descripcion == null)) {
+                || !java.util.Objects.equals(versionAnterior.getDescription(), anterior.getDescription()) || descripcion == null)) {
             throw new Exception("La comparativa cambió durante la actualización. Vuelva a abrirla.");
         }
         if (versionAnterior == null && mismoContenidoComparativa(guardado, contenido)) {
@@ -2676,6 +2676,12 @@ public class DocumentoLibraryComprasHelper
                 != ConfiguracionComprasHelper.resolverEstado("PENDIENTE", estados)) {
             throw new IllegalArgumentException("La orden medica solo puede registrarse en un requerimiento PENDIENTE activo.");
         }
+        String receta = validarRecetaAdjunto(tx, idRequerimiento, actual, orden, estados);
+        return insertarAsociacionOrdenMedica(tx, idRequerimiento, orden, documento, receta, usuario);
+    }
+
+    private static String validarRecetaAdjunto(Transaccion tx, int idRequerimiento, RequerimientoCompra actual,
+            OrdenMedicaValidada orden, String estados) throws Exception {
         java.util.Map<String,String> limites = ConfiguracionComprasHelper.parsearPares(
                 "COMPRAS_LIMITES", tx.getConfiguracionCompra("COMPRAS_LIMITES"));
         for (String limite : limites.values()) {
@@ -2698,7 +2704,7 @@ public class DocumentoLibraryComprasHelper
                 throw new IllegalArgumentException("La orden medica ya fue cargada con esa fecha y receta en el requerimiento " + duplicado + ".");
             }
         }
-        return insertarAsociacionOrdenMedica(tx, idRequerimiento, orden, documento, receta, usuario);
+        return receta;
     }
 
     private static int insertarAsociacionOrdenMedica(Transaccion tx, int idRequerimiento,
@@ -2725,6 +2731,137 @@ public class DocumentoLibraryComprasHelper
             throw new IllegalStateException("La orden medica no devolvio una asociacion valida.");
         }
         return id;
+    }
+
+    private static void validarActorAdjuntos(ThemeDisplay tema) {
+        if (tema == null || !tema.isSignedIn() || tema.getUser() == null || tema.getUser().isDefaultUser()
+                || tema.getUserId() <= 0 || tema.getUserId() != tema.getUser().getUserId()
+                || tema.getScopeGroupId() <= 0 || tema.getCompanyId() != tema.getUser().getCompanyId()
+                || tema.getPermissionChecker() == null || tema.getPermissionChecker().getUserId() != tema.getUserId()
+                || !EditarRequerimientoCompraHelper.puedeRepararExpediente(tema.getUser())) {
+            throw new IllegalArgumentException("Se requiere el permiso ABM de Compras para rectificar adjuntos.");
+        }
+    }
+
+    public static List<RequerimientoCompraPresupuesto> listarAdjuntosRectificacion(int id, ThemeDisplay tema)
+            throws Exception {
+        validarActorAdjuntos(tema);
+        Transaccion tx = EditarRequerimientoCompraServiceUtil.abrirTransaccion();
+        try {
+            return adjuntosRectificables(tx, id, tema.getScopeGroupId(), tx.bloquearYObtenerRequerimiento(id));
+        } finally {
+            tx.cerrar();
+        }
+    }
+
+    private static List<RequerimientoCompraPresupuesto> adjuntosRectificables(Transaccion tx, int id, long sitio,
+            RequerimientoCompra actual) throws Exception {
+        if (actual == null || id <= 0 || actual.getIdRequerimientoCompra() != id || !actual.isActivo() || actual.isAnulado()) {
+            throw new IllegalArgumentException("El requerimiento ya no admite rectificar adjuntos.");
+        }
+        List<RequerimientoCompraPresupuesto> visibles = new java.util.ArrayList<RequerimientoCompraPresupuesto>();
+        for (RequerimientoCompraPresupuesto orden : tx.listarOrdenesMedicas(id)) {
+            if (orden.isActivo() && Integer.valueOf(id).equals(orden.getIdRequerimiento()) && Integer.valueOf(RequerimientoCompraPresupuesto.TIPO_DOCUMENTO_ORDEN_MEDICA).equals(orden.getTipoDocumento())
+                    && Long.valueOf(sitio).equals(orden.getDlGroupId())) {
+                visibles.add(orden);
+            }
+        }
+        return visibles;
+    }
+
+    public static String revisionAdjuntos(List<RequerimientoCompraPresupuesto> ordenes) throws Exception {
+        // Una correccion crea otra asociacion. Las identidades vigentes determinan la revision de la ficha.
+        java.util.TreeMap<Integer,String> firmas = new java.util.TreeMap<Integer,String>();
+        for (RequerimientoCompraPresupuesto orden : ordenes) {
+            org.json.JSONArray fila = new org.json.JSONArray();
+            fila.put(orden.getIdRequerimientoPresupuesto()).put(orden.getIdRequerimiento()).put(orden.getDlGroupId())
+                    .put(orden.getDlFileEntryId()).put(orden.getDlFileUuid()).put(orden.getDlFolderId())
+                    .put(orden.getNombrePersistido()).put(orden.getNombreOriginal())
+                    .put(String.valueOf(orden.getFechaDocumento())).put(orden.getNumeroReceta());
+            firmas.put(orden.getIdRequerimientoPresupuesto(), fila.toString());
+        }
+        byte[] bytes = new org.json.JSONArray(firmas.values()).toString().getBytes("UTF-8");
+        return new String(org.apache.commons.codec.binary.Hex.encodeHex(java.security.MessageDigest.getInstance("SHA-256").digest(bytes)));
+    }
+
+    public void rectificarAdjunto(int id, String operacion, int documento, String revision,
+            UploadPortletRequest upload, ThemeDisplay tema) throws Exception {
+        validarActorAdjuntos(tema);
+        if (tema.getUserId() != userId || tema.getScopeGroupId() != groupId || tema.getCompanyId() != serviceContext.getCompanyId()) {
+            throw new IllegalArgumentException("El adjunto no corresponde al sitio actual.");
+        }
+        boolean agregar = "AGREGAR".equals(operacion);
+        boolean retirar = "RETIRAR".equals(operacion);
+        if ((!agregar && !retirar && !"REEMPLAZAR".equals(operacion)) || (agregar ? documento != 0 : documento <= 0)) {
+            throw new IllegalArgumentException("Seleccione una operación y su adjunto.");
+        }
+        Transaccion tx = EditarRequerimientoCompraServiceUtil.abrirTransaccion();
+        DocumentoComprasCreado creado = null;
+        boolean confirmando = false;
+        try {
+            RequerimientoCompra actual = tx.bloquearYObtenerRequerimiento(id);
+            List<RequerimientoCompraPresupuesto> ordenes = adjuntosRectificables(tx, id, groupId, actual);
+            if (!revisionAdjuntos(ordenes).equals(revision)) throw new IllegalArgumentException(
+                    "Los adjuntos cambiaron. Vuelva a abrir el requerimiento antes de guardar.");
+            if (!agregar) {
+                RequerimientoCompraPresupuesto anterior = tx.bloquearDocumento(id, documento);
+                if (anterior == null || !anterior.isActivo() || !Integer.valueOf(RequerimientoCompraPresupuesto.TIPO_DOCUMENTO_ORDEN_MEDICA).equals(anterior.getTipoDocumento())
+                        || !Integer.valueOf(id).equals(anterior.getIdRequerimiento())
+                        || !Long.valueOf(groupId).equals(anterior.getDlGroupId())) {
+                    throw new IllegalArgumentException("Seleccione un adjunto vigente de este requerimiento y sitio.");
+                }
+                try {
+                    DLFileEntry original = obtenerEntradaOrdenMedicaValidada(anterior, id, tema.getCompanyId());
+                    DLFileEntryPermission.check(tema.getPermissionChecker(), original.getFolderId(), original.getName(), ActionKeys.VIEW);
+                } catch (NoSuchFileEntryException faltaOriginal) {
+                    // Solo se retira la asociacion identificada de Compras. El archivo anterior nunca se elimina.
+                    _log.warn("Falta la entrada DL del adjunto a rectificar. compra=" + id + ", adjunto=" + documento);
+                }
+            }
+            String usuario = tema.getUser().getScreenName();
+            if (WebKeysCompras.isEmpty(usuario)) throw new IllegalArgumentException("No se pudo identificar al usuario de auditoría.");
+            if (!retirar) {
+                String fecha = upload.getParameter("fecha_adjunto");
+                if (fecha == null || !fecha.matches("[0-9]{4}-[0-9]{2}-[0-9]{2}")) {
+                    throw new IllegalArgumentException("Ingrese la fecha del adjunto.");
+                }
+                OrdenMedicaValidada orden;
+                try {
+                    orden = validarOrdenMedica(upload, PARAM_ARCHIVO_ORDEN_MEDICA, fecha, upload.getParameter("numero_receta"));
+                } catch (Exception invalido) {
+                    throw new IllegalArgumentException("Revise la fecha y seleccione un PDF, JPG o PNG completo y legible, dentro del tamaño permitido.", invalido);
+                }
+                String receta = validarRecetaAdjunto(tx, id, actual, orden, tx.getConfiguracionCompra("COMPRAS_ESTADOS_IDS"));
+                DLFolder carpeta = obtenerOCrearFolderCompras();
+                com.liferay.portlet.documentlibrary.service.permission.DLFolderPermission.check(
+                        tema.getPermissionChecker(), carpeta, ActionKeys.ADD_DOCUMENT);
+                byte[] bytes = validarOrdenMedicaPreparada(orden);
+                creado = crearOrdenMedica(id, orden);
+                int nuevo = insertarAsociacionOrdenMedica(tx, id, orden, creado, receta, usuario);
+                DLFileEntry vigente = obtenerEntradaOrdenMedicaValidada(tx.bloquearDocumento(id, nuevo), id, tema.getCompanyId());
+                if (vigente.getGroupId() != groupId || !java.util.Arrays.equals(bytes, leerContenidoDocumentLibrary(vigente))) {
+                    throw new IllegalStateException("La copia registrada difiere del archivo seleccionado.");
+                }
+                DLFileEntryPermission.check(tema.getPermissionChecker(), vigente.getFolderId(), vigente.getName(), ActionKeys.VIEW);
+            }
+            if (!agregar && !tx.cambiarBajaDocumento(id, documento, false, false, usuario)) {
+                throw new IllegalArgumentException("El adjunto cambió. Vuelva a consultar la ficha.");
+            }
+            confirmando = true;
+            tx.commit();
+        } catch (Exception fallo) {
+            try {
+                tx.rollback();
+            } catch (Exception rollback) {
+                _log.error("No se pudo confirmar el rollback del adjunto. compra=" + id, rollback);
+                throw new IllegalStateException("Verifique el resultado de la rectificación.", fallo);
+            }
+            if (confirmando) throw new IllegalStateException("El resultado de la rectificación requiere verificación.", fallo);
+            if (creado != null) eliminarDocumento(creado);
+            throw fallo;
+        } finally {
+            tx.cerrar();
+        }
     }
 
     /** Reemplaza una sola orden activa y conserva su asociación anterior para auditoría. */

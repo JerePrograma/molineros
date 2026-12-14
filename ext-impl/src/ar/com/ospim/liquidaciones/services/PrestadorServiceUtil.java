@@ -1,6 +1,5 @@
 package ar.com.ospim.liquidaciones.services;
 
-import java.sql.Connection;
 import java.sql.SQLException;
 import java.util.List;
 
@@ -57,10 +56,6 @@ public class PrestadorServiceUtil {
 	}
 
 	
-	public static String obtenerEmailOrdenCompra(Connection con, int idPrestador) throws SQLException {
-		return getInstance().obtenerEmailOrdenCompra(con, idPrestador);
-	}
-
 	public static Prestador getPrestador(int id) throws Exception {
 		return getInstance().getPrestador(id);
 	}
@@ -69,12 +64,12 @@ public class PrestadorServiceUtil {
 	    return getInstance().getRubrosPrestador(idPrestador);
 	}
 	
-	public static void update(Prestador prestador, User user)
-			throws Exception {
-			
-			//		No hacemos mas EmpresaServiceUtil.update desde prestador
-		
-		getInstance().actualizar(prestador, user.getScreenName());
+	public static void update(Prestador prestador, User user) throws Exception {
+		update(prestador, user, null);
+	}
+
+	public static void update(Prestador prestador, User user, Boolean solicitarCotizacion) throws Exception {
+		getInstance().actualizar(prestador, user.getScreenName(), solicitarCotizacion);
 	}
 
 	public static int actualizarSolicitarCotizacionPrestador(int idPrestador, boolean solicitarCotizacion, User user) 
@@ -103,7 +98,11 @@ public class PrestadorServiceUtil {
 		return getInstance().getMatriculas(id);
 	}
 
-	public static int insertar(Prestador prestador, User user) throws Exception{
+	public static int insertar(Prestador prestador, User user) throws Exception {
+		return insertar(prestador, user, null);
+	}
+
+	public static int insertar(Prestador prestador, User user, Boolean solicitarCotizacion) throws Exception {
 		int idPrestador = 0;
 		Empresa empresa = null;
 		
@@ -131,7 +130,7 @@ public class PrestadorServiceUtil {
 			_log.error(e);
 		}	
 		
-		idPrestador = getInstance().insertar(prestador, user.getScreenName());
+		idPrestador = getInstance().insertar(prestador, user.getScreenName(), solicitarCotizacion);
 		
 		if ( prestador.getTipo().getId()==5) { // Hospitales que son sucursales de una municipalidad
 			Empresa emp= new Empresa(prestador.getCuit(), String.valueOf(idPrestador), prestador.getDescripcion());

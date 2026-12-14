@@ -1,0 +1,164 @@
+            <table class="lfr-table compras-resumen-requerimiento">
+
+                <thead>
+                    <tr>
+                        <th>Documento</th>
+                        <th>Fecha del adjunto</th>
+                        <th>Nombre original</th>
+                        <th>Acción</th>
+                    </tr>
+                </thead>
+
+                <tbody>
+
+                    <%
+                    for (int i = 0;
+                            i < ordenesMedicasCompraVista.size();
+                            i++) {
+
+                        RequerimientoCompraPresupuesto ordenMedicaCompraVista =
+                                ordenesMedicasCompraVista.get(i);
+
+                        if (ordenMedicaCompraVista == null) {
+                            continue;
+                        }
+
+                        String fechaOrdenMedicaCompraVista = "";
+
+                        if (ordenMedicaCompraVista.getFechaDocumento() != null) {
+
+                            fechaOrdenMedicaCompraVista =
+                                    formatoFechaOrdenMedicaCompraVista.format(
+                                            ordenMedicaCompraVista
+                                                    .getFechaDocumento()
+                                    );
+                        }
+
+                        String urlOrdenMedicaCompraVista = "";
+
+                        Long dlFileEntryIdOrdenMedica =
+                                ordenMedicaCompraVista.getDlFileEntryId();
+
+                        if (dlFileEntryIdOrdenMedica != null
+                                && dlFileEntryIdOrdenMedica.longValue() > 0L) {
+
+                            PortletURL descargarOrdenMedicaCompraURL =
+                                    renderResponse.createActionURL();
+
+                            descargarOrdenMedicaCompraURL.setWindowState(
+                                    LiferayWindowState.EXCLUSIVE
+                            );
+
+                            descargarOrdenMedicaCompraURL.setParameter(
+                                    "struts_action",
+                                    "/compras/descargar_orden_medica"
+                            );
+
+                            descargarOrdenMedicaCompraURL.setParameter(
+                                    "strip",
+                                    "false"
+                            );
+
+                            descargarOrdenMedicaCompraURL.setParameter(
+                                    "visualizar",
+                                    "true"
+                            );
+
+                            descargarOrdenMedicaCompraURL.setParameter(
+                                    "id_requerimiento_compra",
+                                    String.valueOf(
+                                            idCompraAdjuntos
+                                    )
+                            );
+
+                            descargarOrdenMedicaCompraURL.setParameter(
+                                    "dl_file_entry_id",
+                                    String.valueOf(
+                                            dlFileEntryIdOrdenMedica.longValue()
+                                    )
+                            );
+
+                            urlOrdenMedicaCompraVista =
+                                    descargarOrdenMedicaCompraURL.toString();
+                        }
+                    %>
+
+                        <tr>
+
+                            <td>
+                                Adjunto
+                            </td>
+
+                            <td>
+                                <%= HtmlUtil.escape(
+                                        fechaOrdenMedicaCompraVista
+                                ) %>
+                            </td>
+
+                            <td>
+                                <%= HtmlUtil.escape(
+                                        ordenMedicaCompraVista
+                                                .getNombreOriginal()
+                                ) %>
+                            </td>
+
+                            <td>
+
+                                <% if (!WebKeysCompras.isEmpty(
+                                        urlOrdenMedicaCompraVista
+                                )) { %>
+
+                                    <a href="<%= HtmlUtil.escape(
+                                            urlOrdenMedicaCompraVista
+                                    ) %>"
+                                       target="_blank"
+                                       title="Ver adjunto"
+                                       onclick="return <portlet:namespace />verOrdenMedicaCompra(this.href);">
+
+                                        <img
+                                                src="<%= themeDisplay.getPathThemeImages() %>/common/view.png"
+                                                alt="Ver adjunto"
+                                                title="Ver adjunto"
+                                                style="border:0;" />
+
+                                    </a>
+
+                                <% } else { %>
+
+                                    No disponible
+
+                                <% } %>
+
+                                <% if (rectificarAdjuntos && ordenMedicaCompraVista.getIdRequerimientoPresupuesto() != null) { %>
+                                    <span class="compras-adjunto-datos"
+                                          data-id="<%= ordenMedicaCompraVista.getIdRequerimientoPresupuesto() %>"
+                                          data-nombre="<%= HtmlUtil.escape(ordenMedicaCompraVista.getNombreOriginal()) %>"
+                                          data-fecha="<%= ordenMedicaCompraVista.getFechaDocumento() == null ? "" : new SimpleDateFormat("yyyy-MM-dd").format(ordenMedicaCompraVista.getFechaDocumento()) %>"
+                                          data-receta="<%= ordenMedicaCompraVista.getNumeroReceta() == null ? "" : HtmlUtil.escape(ordenMedicaCompraVista.getNumeroReceta()) %>">
+                                        <input type="button" class="compras-editar-adjunto" data-accion="REEMPLAZAR" value="Reemplazar" />
+                                        <input type="button" class="compras-editar-adjunto" data-accion="RETIRAR" value="Retirar" />
+                                    </span>
+                                <% } %>
+                                <% if (puedeReemplazarOrden && dlFileEntryIdOrdenMedica != null
+                                        && dlFileEntryIdOrdenMedica.longValue() > 0 && ordenMedicaCompraVista.getIdRequerimientoPresupuesto() != null) { %>
+                                    <a href="#<portlet:namespace />reemplazoOrden" title="Reemplazar archivo"
+                                       aria-controls="<portlet:namespace />reemplazoOrden" aria-expanded="false"
+                                       data-orden="<%= ordenMedicaCompraVista.getIdRequerimientoPresupuesto() %>"
+                                       data-dl="<%= dlFileEntryIdOrdenMedica %>"
+                                       data-nombre="<%= HtmlUtil.escape(ordenMedicaCompraVista.getNombreOriginal()) %>"
+                                       onclick="return <portlet:namespace />editarArchivoOrden(this);">
+                                        <img src="<%= themeDisplay.getPathThemeImages() %>/common/edit.png"
+                                             alt="Reemplazar archivo" style="border:0;" />
+                                    </a>
+                                <% } %>
+                            </td>
+
+                        </tr>
+
+                    <%
+                    }
+                    %>
+
+                </tbody>
+
+            </table>

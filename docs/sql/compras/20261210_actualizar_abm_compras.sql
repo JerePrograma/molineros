@@ -2441,30 +2441,41 @@ DECLARE
     origen autorizaciones.reclamos_prestacionales%ROWTYPE;
     destino autorizaciones.reclamos_prestacionales%ROWTYPE;
     renglones integer;
+    consulta_mismo_rp boolean;
 BEGIN
     SELECT * INTO req FROM compras.requerimiento WHERE id_requerimiento=p_req;
     IF NOT FOUND THEN RAISE EXCEPTION 'No se encontro el requerimiento.'; END IF;
     SELECT * INTO vinculo FROM compras.requerimiento_reclamo_prestacional WHERE id_requerimiento=p_req;
     rp_actual:=coalesce(vinculo.id_reclamo_prestacional,0); rp_nuevo:=coalesce(p_nuevo,0);
+    consulta_mismo_rp:=rp_actual>0 AND rp_actual=rp_nuevo AND req.estado IN (4,5,6,7);
     SELECT * INTO origen FROM autorizaciones.reclamos_prestacionales WHERE id=rp_actual;
     SELECT * INTO destino FROM autorizaciones.reclamos_prestacionales WHERE id=rp_nuevo;
-    IF req.baja_fecha IS NOT NULL OR req.estado NOT IN (1,2,3,4,5,6,7) THEN
+    IF req.baja_fecha IS NOT NULL OR req.estado IS NULL OR req.estado NOT IN (1,2,3,4,5,6,7) THEN
         impedimento:='El requerimiento no esta activo.';
-    ELSIF p_nuevo IS NULL OR p_nuevo<0 OR (rp_actual=rp_nuevo AND (rp_actual=0 OR req.estado NOT IN (1,2,3))) THEN
+    ELSIF p_nuevo IS NULL OR p_nuevo<0 OR (rp_actual=0 AND rp_nuevo=0) THEN
         impedimento:='Seleccione otro RP o la desvinculacion del RP actual.';
     ELSIF rp_actual=0 AND NOT EXISTS (SELECT 1 FROM compras.requerimiento_correccion_vinculo_rp
                                      WHERE id_requerimiento=p_req AND vinculo_anterior IS NOT NULL) THEN
         impedimento:='El requerimiento no registra un vinculo a corregir.';
     ELSIF vinculo.id_requerimiento IS NOT NULL AND (vinculo.estado IS DISTINCT FROM 'VINCULADO'
-             OR vinculo.baja_fecha IS NOT NULL OR origen.id IS NULL OR origen.baja_fecha IS NOT NULL) THEN
+             OR vinculo.baja_fecha IS NOT NULL OR origen.id IS NULL OR origen.baja_fecha IS NOT NULL
+             OR (consulta_mismo_rp AND (vinculo.baja_usr IS NOT NULL OR vinculo.token_reserva IS NOT NULL
+                                       OR vinculo.ultimo_error IS NOT NULL))) THEN
         impedimento:='Revise el estado del vinculo y del RP en Autorizaciones.';
-    ELSIF EXISTS (SELECT 1 FROM compras.orden_compra WHERE baja_fecha IS NULL AND
-                  (id_requerimiento=p_req OR id_reclamo_prestacional IN (nullif(rp_actual,0),nullif(rp_nuevo,0)))) THEN
+    ELSIF NOT consulta_mismo_rp AND EXISTS (
+        SELECT 1 FROM compras.orden_compra o
+         WHERE o.baja_fecha IS NULL AND (o.id_requerimiento=p_req OR EXISTS (
+             SELECT 1 FROM compras.requerimiento_reclamo_prestacional v
+              WHERE v.id_requerimiento=o.id_requerimiento AND v.baja_fecha IS NULL
+                AND v.estado='VINCULADO' AND v.id_reclamo_prestacional IN (nullif(rp_actual,0),nullif(rp_nuevo,0)))
+             OR EXISTS (SELECT 1 FROM compras.orden_compra_externa e
+                         WHERE e.id_orden_compra=o.id_orden_compra
+                           AND e.id_reclamo_prestacional IN (nullif(rp_actual,0),nullif(rp_nuevo,0))))) THEN
         impedimento:='La compra o uno de los RP tiene una OC activa. Revise su rectificacion antes de corregir el vinculo.';
-    ELSIF (rp_actual>0 AND compras.tiene_imputacion_financiera_rp(rp_actual))
-       OR (rp_nuevo>0 AND compras.tiene_imputacion_financiera_rp(rp_nuevo)) THEN
+    ELSIF NOT consulta_mismo_rp AND ((rp_actual>0 AND compras.tiene_imputacion_financiera_rp(rp_actual))
+       OR (rp_nuevo>0 AND compras.tiene_imputacion_financiera_rp(rp_nuevo))) THEN
         impedimento:='Liquidaciones/Reintegros debe resolver los movimientos del RP antes de corregir el vinculo.';
-    ELSIF EXISTS (SELECT 1 FROM autorizaciones.reclamos_prestacionales_prestaciones
+    ELSIF NOT consulta_mismo_rp AND EXISTS (SELECT 1 FROM autorizaciones.reclamos_prestacionales_prestaciones
                    WHERE id_reclamo_prestacional IN (nullif(rp_actual,0),nullif(rp_nuevo,0)) AND baja_fecha IS NULL
                      AND upper(btrim(comprobante_tipo::text)) IN ('FCP','RCB')
                      AND nullif(ltrim(btrim(comprobante_nro::text),'0'),'') IS NOT NULL
@@ -2480,6 +2491,8 @@ BEGIN
         ELSIF EXISTS (SELECT 1 FROM compras.requerimiento_reclamo_prestacional
                       WHERE id_reclamo_prestacional=rp_nuevo AND id_requerimiento<>p_req) THEN
             impedimento:='El RP de destino ya pertenece a otro requerimiento.';
+        ELSIF consulta_mismo_rp THEN
+            impedimento:='El RP '||rp_actual||' ya figura vinculado a este requerimiento. No hay cambios para guardar.';
         ELSE
             SELECT count(*) INTO renglones FROM compras.requerimiento_detalle
              WHERE id_requerimiento=p_req AND baja_fecha IS NULL AND cantidad>0;
@@ -2499,6 +2512,10 @@ BEGIN
                 impedimento:='El RP de destino no coincide con las prestaciones, el prestador, las cantidades o los importes de Compras.';
             END IF;
         END IF;
+    END IF;
+    IF consulta_mismo_rp THEN
+        RETURN NEXT;
+        RETURN;
     END IF;
     consecuencia:=CASE WHEN rp_nuevo=0 THEN 'Se desvinculara el RP y el requerimiento volvera a ENVIADO A COTIZAR.'
                         WHEN rp_actual=rp_nuevo THEN 'Se conservara el RP y el requerimiento pasara a RECLAMO (RP).'

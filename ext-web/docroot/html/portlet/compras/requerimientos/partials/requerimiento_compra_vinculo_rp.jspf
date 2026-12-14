@@ -1,8 +1,32 @@
+<%@ page import="ar.com.ospim.compras.requerimientos.beans.RequerimientoCompraReclamoPrestacional" %>
+<%!
+private boolean mostrarGuardarRpActual(RequerimientoCompra req, RequerimientoCompraReclamoPrestacional relacion, boolean consultaOk) {
+    return consultaOk && req != null && req.isActivo() && WebKeysCompras.esACotizar(req.getEstado())
+            && relacion != null && relacion.isVinculado() && relacion.getBajaFecha() == null
+            && relacion.getIdRequerimientoCompra() == req.getIdRequerimientoCompra();
+}
+%>
 <% if (Boolean.TRUE.equals(renderRequest.getAttribute("compras.revisarVinculoRp"))) {
     boolean vinculoPopup = ar.com.ospim.compras.requerimientos.action.RectificacionCompraPopup.esPopup(renderRequest);
     int idVinculo = ParamUtil.getInteger(renderRequest,"id_requerimiento_compra");
-    ar.com.ospim.compras.requerimientos.beans.RequerimientoCompraReclamoPrestacional relacionVinculo =
-        (ar.com.ospim.compras.requerimientos.beans.RequerimientoCompraReclamoPrestacional)renderRequest.getAttribute(WebKeysCompras.RELACION_RECLAMO_PRESTACIONAL_COMPRA);
+    RequerimientoCompraReclamoPrestacional relacionVinculo =
+        (RequerimientoCompraReclamoPrestacional)renderRequest.getAttribute(WebKeysCompras.RELACION_RECLAMO_PRESTACIONAL_COMPRA);
+    RequerimientoCompra requerimientoVinculo = (RequerimientoCompra)renderRequest.getAttribute(WebKeysCompras.REQUERIMIENTO_COMPRA_EN_VIEW);
+    boolean vinculoActualEnCotizacion = mostrarGuardarRpActual(requerimientoVinculo, relacionVinculo,
+            Boolean.TRUE.equals(renderRequest.getAttribute(WebKeysCompras.RELACION_RECLAMO_PRESTACIONAL_CONSULTA_OK)));
+    int rpConsultableSinCambio = 0;
+    if (requerimientoVinculo != null && requerimientoVinculo.isActivo() && relacionVinculo != null
+            && relacionVinculo.isVinculado() && relacionVinculo.getBajaFecha() == null
+            && relacionVinculo.getIdRequerimientoCompra() == idVinculo
+            && Boolean.TRUE.equals(renderRequest.getAttribute(WebKeysCompras.RELACION_RECLAMO_PRESTACIONAL_CONSULTA_OK))) {
+        int estadoVinculo = requerimientoVinculo.getEstado();
+        if (WebKeysCompras.esReclamoRP(estadoVinculo) || WebKeysCompras.esParaAutorizar(estadoVinculo)
+                || WebKeysCompras.esAutorizado(estadoVinculo) || WebKeysCompras.esOrdenCompra(estadoVinculo)) {
+            rpConsultableSinCambio = relacionVinculo.getIdReclamoPrestacionalInt();
+        }
+    }
+    String errorMotivoVinculo = (String)renderRequest.getAttribute("compras.errorMotivoVinculo");
+    String errorGeneralVinculo = (String)renderRequest.getAttribute("compras.errorVinculoRp");
     PortletURL revisarVinculoURL = renderResponse.createActionURL();
     if (vinculoPopup) { revisarVinculoURL.setWindowState(LiferayWindowState.EXCLUSIVE);revisarVinculoURL.setParameter("rectificacion_popup","1"); }
     revisarVinculoURL.setParameter("struts_action", "/compras/ver_requerimiento");
@@ -10,10 +34,24 @@
     String numeroRpNuevo = ParamUtil.getString(renderRequest, "rp_nuevo");
     String motivoVinculo = ParamUtil.getString(renderRequest, "motivo_vinculo");
     java.util.Map<String,String> revisionVinculo = (java.util.Map<String,String>)renderRequest.getAttribute("compras.correccionVinculoRp");
+    if (vinculoActualEnCotizacion && renderRequest.getParameter("operacion_vinculo") == null
+            && renderRequest.getParameter("rp_nuevo") == null && renderRequest.getParameter("vinculo_revisado") == null
+            && renderRequest.getParameter("rectificacion_peticion") == null) {
+        operacionVinculo = "ASOCIAR";
+        numeroRpNuevo = String.valueOf(relacionVinculo.getIdReclamoPrestacionalInt());
+    }
 %>
-<form action="<%= HtmlUtil.escape(revisarVinculoURL.toString()) %>" method="post">
+<form action="<%= HtmlUtil.escape(revisarVinculoURL.toString()) %>" method="post" class="compras-rectificacion-editor compras-editor-vinculo-rp"
+      data-rp-consulta="<%= rpConsultableSinCambio %>" <% if (!vinculoPopup) { %>onsubmit="return <portlet:namespace />validarMotivoVinculoRp(this, true);"<% } %>>
     <fieldset class="block-labels">
         <legend>V&iacute;nculo de RP</legend>
+        <% if (errorGeneralVinculo != null && !errorGeneralVinculo.equals(errorMotivoVinculo)) { %>
+            <div class="portlet-msg-error" role="alert"><%= HtmlUtil.escape(errorGeneralVinculo) %></div>
+        <% } %>
+        <% if (vinculoActualEnCotizacion) { %>
+            <p>Para conservar el RP N&deg; <%= relacionVinculo.getIdReclamoPrestacionalInt() %>, mantenga ese n&uacute;mero e indique el motivo.
+                Para asociar otro RP, ingrese su n&uacute;mero.</p>
+        <% } %>
         <input type="hidden" name="<portlet:namespace />cmd" value="revisar_vinculo_rp" />
         <input type="hidden" name="<portlet:namespace />id_requerimiento_compra" value="<%= idVinculo %>" />
         <table class="lfr-table compras-campos-rectificacion">
@@ -21,13 +59,18 @@
             <tr><td><label for="<portlet:namespace />operacionVinculoRp">Operaci&oacute;n</label></td>
                 <td><select id="<portlet:namespace />operacionVinculoRp" name="<portlet:namespace />operacion_vinculo">
                     <option value="">Seleccione...</option>
-                    <option value="ASOCIAR" <%= "ASOCIAR".equals(operacionVinculo) ? "selected" : "" %>>Asociar el RP correcto</option>
+                    <option value="ASOCIAR" <%= "ASOCIAR".equals(operacionVinculo) ? "selected" : "" %>><%= vinculoActualEnCotizacion ? "Guardar el RP indicado" : "Asociar el RP correcto" %></option>
                     <option value="DESVINCULAR" <%= "DESVINCULAR".equals(operacionVinculo) ? "selected" : "" %>>Desvincular el RP actual</option>
                 </select></td></tr>
             <tr class="compras-rp-destino"><td><label for="<portlet:namespace />rpNuevoVinculo">RP de destino</label></td>
                 <td><input type="text" id="<portlet:namespace />rpNuevoVinculo" name="<portlet:namespace />rp_nuevo" maxlength="10" size="12" value="<%= HtmlUtil.escape(numeroRpNuevo) %>" /></td></tr>
-            <tr><td><label for="<portlet:namespace />motivoVinculoRp">Motivo</label></td>
-                <td><textarea id="<portlet:namespace />motivoVinculoRp" name="<portlet:namespace />motivo_vinculo" rows="3" cols="65" maxlength="500"><%= HtmlUtil.escape(motivoVinculo) %></textarea></td></tr>
+            <tr><td><label for="<portlet:namespace />motivoVinculoRp">Motivo (obligatorio para guardar cambios)</label></td>
+                <td><textarea id="<portlet:namespace />motivoVinculoRp" name="<portlet:namespace />motivo_vinculo" rows="3" cols="65" maxlength="500"
+                    aria-describedby="<portlet:namespace />ayudaMotivoVinculoRp <portlet:namespace />errorMotivoVinculoRp" aria-invalid="<%= errorMotivoVinculo != null %>"><%= HtmlUtil.escape(motivoVinculo) %></textarea>
+                    <div id="<portlet:namespace />ayudaMotivoVinculoRp">Hasta 500 caracteres.<% if (rpConsultableSinCambio > 0) { %>
+                        Puede consultar el v&iacute;nculo con el mismo RP N&deg; <%= rpConsultableSinCambio %> sin indicar un motivo.<% } %></div>
+                    <div id="<portlet:namespace />errorMotivoVinculoRp" class="portlet-msg-error compras-error-motivo-vinculo" role="alert"<% if (errorMotivoVinculo == null) { %> style="display:none;"<% } %>><%= HtmlUtil.escape(errorMotivoVinculo == null ? "" : errorMotivoVinculo) %></div>
+                </td></tr>
             <tr><td colspan="2"><input type="submit" value="Revisar correcci&oacute;n" /></td></tr>
         </table>
     </fieldset>
@@ -36,11 +79,13 @@
     <% if (revisionVinculo.get("impedimento") != null) { %>
         <div class="portlet-msg-info"><%= HtmlUtil.escape(revisionVinculo.get("impedimento")) %></div>
     <% } else { %>
-    <form action="<%= HtmlUtil.escape(revisarVinculoURL.toString()) %>" method="post"
+    <form action="<%= HtmlUtil.escape(revisarVinculoURL.toString()) %>" method="post" class="compras-rectificacion-revision"
           onsubmit="if (<%= vinculoPopup %>) return true; if(this.enviando)return false;this.enviando=true;this.elements['<portlet:namespace />confirmarCorreccionVinculo'].disabled=true;">
         <fieldset class="block-labels">
             <legend>Confirmar correcci&oacute;n</legend>
             <p><%= HtmlUtil.escape(revisionVinculo.get("consecuencia")) %></p>
+            <% if ("ASOCIAR".equals(operacionVinculo)) { %><p>RP a guardar: <strong><%= HtmlUtil.escape(revisionVinculo.get("rp_nuevo")) %></strong></p><% } %>
+            <p>Motivo: <%= HtmlUtil.escape(motivoVinculo) %></p>
             <input type="hidden" name="<portlet:namespace />cmd" value="corregir_vinculo_rp" />
             <input type="hidden" name="<portlet:namespace />id_requerimiento_compra" value="<%= idVinculo %>" />
             <input type="hidden" name="<portlet:namespace />operacion_vinculo" value="<%= HtmlUtil.escape(operacionVinculo) %>" />
@@ -50,6 +95,7 @@
             <input type="hidden" name="<portlet:namespace />compras_save_token" value="<%= HtmlUtil.escape((String)renderRequest.getAttribute("COMPRAS_SAVE_TOKEN")) %>" />
             <p class="compras-confirmacion"><label><input type="checkbox" name="<portlet:namespace />confirmar_vinculo" value="SI" required="required" />
                 Confirmo el RP y los efectos indicados.</label></p>
+            <% if (vinculoPopup) { %><input type="button" class="compras-rectificacion-editar" value="Modificar propuesta" /><% } %>
             <input type="submit" name="<portlet:namespace />confirmarCorreccionVinculo" value="Confirmar correcci&oacute;n" />
         </fieldset>
     </form>

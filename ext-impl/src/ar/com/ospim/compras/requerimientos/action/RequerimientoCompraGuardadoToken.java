@@ -55,6 +55,63 @@ public final class RequerimientoCompraGuardadoToken {
         consumirToken(request, valor);
     }
 
+    private static String contextoCotizacion(int id, int prestador, String revision) {
+        if (id <= 0 || prestador <= 0 || revision == null || !revision.matches("[a-f0-9]{32}")) {
+            throw new IllegalArgumentException("Vuelva a abrir la cotización que desea rectificar.");
+        }
+        return ".cotizacion." + id + "." + prestador + "." + revision;
+    }
+
+    static String emitirRectificacionCotizacion(PortletRequest request, int id, int prestador, String revision) {
+        return emitir(request, contextoCotizacion(id, prestador, revision));
+    }
+
+    static void consumirRectificacionCotizacion(ActionRequest request, String valor,
+            int id, int prestador, String revision) throws ValidacionCompraException {
+        if (valor == null || !valor.endsWith(contextoCotizacion(id, prestador, revision))) {
+            throw rechazoEnvio("El formulario no corresponde a la cotización revisada.");
+        }
+        consumirToken(request, valor);
+    }
+
+    private static String contextoEmpresa(int id, int documento, String revision) {
+        if (id <= 0 || documento < 0 || revision == null || !revision.matches("[a-f0-9]{32}")) {
+            throw new IllegalArgumentException("Vuelva a abrir la cotización de la empresa.");
+        }
+        return ".cotizacionEmpresa." + id + "." + documento + "." + revision;
+    }
+
+    static String emitirCotizacionEmpresa(PortletRequest request, int id, int documento, String revision) {
+        return emitir(request, contextoEmpresa(id, documento, revision));
+    }
+
+    static void consumirCotizacionEmpresa(ActionRequest request, String token, int id, int documento, String revision)
+            throws ValidacionCompraException {
+        if (token == null || !token.endsWith(contextoEmpresa(id, documento, revision))) {
+            throw rechazoEnvio("El formulario no corresponde a la cotización de empresa seleccionada.");
+        }
+        consumirToken(request, token);
+    }
+
+    private static String contextoAdjuntos(int id, String revision) {
+        if (id <= 0 || revision == null || !revision.matches("[a-f0-9]{64}")) {
+            throw new IllegalArgumentException("Vuelva a abrir los adjuntos del requerimiento.");
+        }
+        return ".adjuntos." + id + "." + revision;
+    }
+
+    static String emitirRectificacionAdjuntos(PortletRequest request, int id, String revision) {
+        return emitir(request, contextoAdjuntos(id, revision));
+    }
+
+    static void consumirRectificacionAdjuntos(ActionRequest request, String token, int id, String revision)
+            throws ValidacionCompraException {
+        if (token == null || !token.endsWith(contextoAdjuntos(id, revision))) {
+            throw rechazoEnvio("El formulario no corresponde a los adjuntos revisados.");
+        }
+        consumirToken(request, token);
+    }
+
     static String emitir(PortletRequest request) {
         return emitir(request, "");
     }
@@ -106,6 +163,12 @@ public final class RequerimientoCompraGuardadoToken {
     }
 
     public static void consumir(ActionRequest request, String valor) throws ValidacionCompraException {
+        if (valor != null && valor.indexOf(".adjuntos.") >= 0) {
+            throw rechazoEnvio("El formulario corresponde a la rectificación de adjuntos.");
+        }
+        if (valor != null && valor.indexOf(".cotizacion.") >= 0) {
+            throw rechazoEnvio("El formulario corresponde a una rectificación de cotización.");
+        }
         if (valor != null && valor.indexOf(".adjudicado.") >= 0) {
             throw rechazoEnvio("El formulario corresponde a un cambio de adjudicatario.");
         }
